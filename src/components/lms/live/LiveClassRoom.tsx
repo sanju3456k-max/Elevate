@@ -371,7 +371,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 isBottomNavVisible
                   ? 'bottom-[calc(72px+env(safe-area-inset-bottom,0px))] md:bottom-5'
                   : 'bottom-[calc(16px+env(safe-area-inset-bottom,0px))] md:bottom-5'
-              } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-[#16181d] text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-black/10 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden cursor-pointer ${
+              } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-slate-200/90 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden cursor-pointer ${
                 !isTestMode ? 'flex flex-col' : 'hidden'
               }`
             : 'fixed inset-x-0 bottom-0 top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] z-[48] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-2.5 lg:pb-2.5 overflow-hidden bg-[#e5e9f0] dark:bg-[#0b0c10]'
@@ -496,19 +496,21 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
 
           {/* Minimized Bottom Strip */}
           {isMinimized && !isInNativePip && (
-            <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#16181d] text-white">
+            <div className="px-3 py-2 flex items-center justify-between gap-2 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white border-t border-slate-100 dark:border-white/5 transition-colors">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold uppercase shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                   LIVE
                 </span>
-                <span className="text-xs font-bold truncate">{liveClass.title}</span>
+                <span className="text-xs font-bold truncate text-slate-900 dark:text-white">
+                  {liveClass.title}
+                </span>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={handleToggleMiniPlay}
-                  className="p-1.5 rounded-full hover:bg-white/10 text-white border-none outline-none cursor-pointer bg-transparent transition"
+                  className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white border-none outline-none cursor-pointer bg-transparent transition"
                   aria-label={isPlaying ? 'Pause' : 'Play'}
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -519,7 +521,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                     e.stopPropagation();
                     onExpand?.();
                   }}
-                  className="p-1.5 rounded-full hover:bg-white/10 text-white border-none outline-none cursor-pointer bg-transparent transition"
+                  className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white border-none outline-none cursor-pointer bg-transparent transition"
                   aria-label="Expand Live Class"
                 >
                   <ChevronUp className="w-3.5 h-3.5" />
@@ -640,7 +642,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                           {!isAdmin && msg.isGuest && (
                             <span
                               title="Guest Mode"
-                              className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-black shrink-0"
+                              className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-black shrink-0"
                             >
                               G
                             </span>
@@ -682,7 +684,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center space-x-1.5 bg-[#eef2f6] dark:bg-[#282a32] rounded-full px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-[#0b57d0]/30 transition">
+              <div className="flex items-center space-x-1.5 bg-[#e3e8f0] dark:bg-[#282a32] rounded-full px-2.5 py-1.5 transition">
                 <button
                   type="button"
                   onClick={() => setShowEmojiPicker((prev) => !prev)}
@@ -702,7 +704,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 <button
                   type="submit"
                   disabled={!chatInput.trim() || isSending}
-                  className="p-2 rounded-full bg-[#0b57d0] text-white disabled:opacity-40 border-none outline-none cursor-pointer transition hover:scale-105 active:scale-95 shrink-0"
+                  className="p-2 rounded-full bg-[#0b57d0] text-white disabled:opacity-65 border-none outline-none cursor-pointer transition hover:scale-105 active:scale-95 shrink-0"
                   title="Send Reply"
                 >
                   <Send className="w-3.5 h-3.5" />
