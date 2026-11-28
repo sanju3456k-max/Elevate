@@ -90,6 +90,9 @@ async function decryptLiveVideoPayload(token: string): Promise<string> {
 
 function sanitizeSession(session: LiveSessionRecord): Omit<LiveSessionRecord, "rawVideoId"> {
   const { rawVideoId: _omit, ...publicSession } = session;
+  if (publicSession.thumbnailUrl && publicSession.thumbnailUrl.includes("i.ytimg.com")) {
+    publicSession.thumbnailUrl = `/api/live/${encodeURIComponent(publicSession.id)}/thumbnail?instituteId=${encodeURIComponent(publicSession.instituteId || "elevate")}`;
+  }
   return publicSession;
 }
 const MAX_ROOM_MESSAGES = 200;
@@ -119,7 +122,7 @@ function extractYouTubeId(urlOrId: string): string | null {
   if (directIdWithParams && directIdWithParams[1]) return directIdWithParams[1];
 
   const regExp =
-    /(?:youtube\.com\/(?:[^/\n\s]+\/\S+\/|(?:v|e(?:mbed)?|live|shorts)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
+    /(?:youtube\.com\/(?:[^/\n\s]+\/\S+\/|(?:v|e(?:mbed)?|live|shorts)\/|\S*?[?&]v=)|youtu\.be\/|i\.ytimg\.com\/vi\/)([a-zA-Z0-9_-]{11})/;
   const match = trimmed.match(regExp);
   return match && match[1] ? match[1] : null;
 }
@@ -222,7 +225,8 @@ export class LiveDirectoryDO extends DurableObject<Env> {
       const liveClassId = url.searchParams.get("liveClassId") || "";
       const list = await this.readSessions();
       const found = list.find((s) => s.id === liveClassId);
-      return jsonResponse({ rawVideoId: found?.rawVideoId || null });
+      const fallbackId = found?.thumbnailUrl ? extractYouTubeId(found.thumbnailUrl) : null;
+      return jsonResponse({ rawVideoId: found?.rawVideoId || fallbackId || null });
     }
     return jsonResponse({ ok: true });
   }

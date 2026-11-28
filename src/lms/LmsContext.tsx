@@ -2403,9 +2403,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     refreshLiveClasses();
-    const timer = setInterval(refreshLiveClasses, 5000);
-
     let ws: WebSocket | null = null;
+    const timer = setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      refreshLiveClasses();
+    }, 60000);
+
     try {
       ws = new WebSocket(getLiveWsUrl({ instituteId: getActiveAppInstituteIdOrPrimary() }));
       ws.onmessage = (event) => {

@@ -1,3 +1,5 @@
+import { getLiveApiBaseUrl } from './liveApiConfig';
+
 /**
  * Security & Anti-Piracy Utilities
  * Provides:
@@ -201,7 +203,12 @@ export function getLectureThumbnailUrl(
   const hasValidYtId = Boolean(ytId && ytId !== 'WUvTyaaNkzM');
   const rawThumb = (lecture.thumbnailUrl || '').trim();
 
-  // 1. Legacy relative /api/video-thumbnail URLs fail on Capacitor Android (https://localhost).
+  // 1. Live thumbnail proxy URLs (/api/live/...) must resolve against the Cloudflare Live Worker base URL.
+  if (rawThumb.startsWith('/api/live/')) {
+    return `${getLiveApiBaseUrl()}${rawThumb}`;
+  }
+
+  // 2. Legacy relative /api/video-thumbnail URLs fail on Capacitor Android (https://localhost).
   //    Prefer direct YouTube hqdefault thumbnail when encryptedVideoId is available, or production origin.
   if (rawThumb.startsWith('/api/')) {
     if (hasValidYtId) {

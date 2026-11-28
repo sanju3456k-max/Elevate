@@ -1723,54 +1723,44 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
 
 
-      {/* 1e. Snipping Tool / Screen Recording Focus Loss Blackout Shield */}
+      {/* 1e. Focus Loss Blackout Shield */}
       {isWindowObscured && securitySettings?.enableDrmScreenProtection && isPlaying && (
         <div className="absolute inset-0 z-45 bg-black/95 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center text-white select-none animate-in fade-in duration-200">
-          <div className="w-14 h-14 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center mb-3 ring-4 ring-amber-500/10">
-            <ShieldAlert className="w-7 h-7" />
+          <div className="w-12 h-12 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center mb-3">
+            <ShieldAlert className="w-6 h-6" />
           </div>
           <h3 className="text-sm sm:text-base font-bold text-white mb-1">
-            Protected Lecture Stream
+            Playback Paused
           </h3>
-          <p className="text-[11px] text-slate-300 max-w-xs mb-3 leading-relaxed">
-            Screen capture utility or background window detected. Click or return focus to this window to resume playback.
+          <p className="text-xs text-slate-300 max-w-xs leading-relaxed">
+            Click or return to this window to continue watching.
           </p>
-          <div className="flex items-center space-x-2 text-[9px] font-medium text-amber-400/90 bg-amber-950/60 px-3 py-1 rounded-full border border-amber-500/30">
-            <span>DRM Shield Active</span>
-            <span>•</span>
-            <span>Anti-Piracy Enforcement</span>
-          </div>
         </div>
       )}
 
-      {/* 1f. Network Security Shield: Anti-Proxy / VPN Detection */}
+      {/* 1f. Network Proxy / VPN Pause Overlay */}
       {isProxyVpnDetected && (
         <div className="absolute inset-0 z-50 bg-black/95 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center text-white select-none animate-in fade-in duration-200">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center mb-4 ring-4 ring-amber-500/10">
-            <ShieldAlert className="w-8 h-8" />
+          <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-4">
+            <ShieldAlert className="w-7 h-7" />
           </div>
           <h3 className="text-base sm:text-lg font-bold text-white mb-2">
-            Network Security Protection
+            Playback Paused
           </h3>
-          <p className="text-xs sm:text-sm text-slate-300 max-w-sm mb-4 leading-relaxed">
-            An active proxy, VPN, or network inspection tool was detected. To protect proprietary course content, video playback and data streaming are paused while network interceptors are active.
+          <p className="text-xs sm:text-sm text-slate-300 max-w-sm mb-5 leading-relaxed">
+            Please turn off any VPN or proxy on your device, then tap below to continue watching.
           </p>
-          <div className="flex items-center space-x-2 text-[10px] font-medium text-amber-400/90 bg-amber-950/60 px-3 py-1.5 rounded-full border border-amber-500/30 mb-5">
-            <span>Anti-Inspection Shield</span>
-            <span>•</span>
-            <span>Disconnect Proxy or VPN to Continue</span>
-          </div>
           <button
             onClick={() => {
               const active = Boolean((window as any).__ELEVATE_NETWORK_SECURITY?.isProxyOrVpnActive);
               setIsProxyVpnDetected(active);
               if (!active) {
-                showNoticeWithDecay('Network verified. Resuming stream...', 3000);
+                showNoticeWithDecay('Resuming stream...', 3000);
               }
             }}
             className="px-5 py-2.5 rounded-xl bg-white text-black font-semibold text-xs sm:text-sm hover:bg-zinc-200 active:scale-95 transition-all shadow-md"
           >
-            Check & Resume
+            Check &amp; Resume
           </button>
         </div>
       )}
