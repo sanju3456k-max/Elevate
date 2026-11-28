@@ -10,6 +10,12 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../lms/LmsContext';
 import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
+import {
+  getCachedYouTubeAccessToken,
+  ensureYouTubeChatToken,
+  invalidateYouTubeAccessToken,
+  requestYouTubeTokenInteractive,
+} from '../../../lib/firebase';
 import { useBackHandler } from '../../../hooks/useBackNavigation';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
 import type { LiveChatMessage, LiveClassSession } from '../../../lms/types';
@@ -28,6 +34,8 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
   const [chatInput, setChatInput] = useState('');
   const [isStreamEnded, setIsStreamEnded] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [ytRelayHint, setYtRelayHint] = useState<string | null>(null);
+  const [hasUserYtToken, setHasUserYtToken] = useState<boolean>(() => Boolean(getCachedYouTubeAccessToken()));
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showEndConfirmModal, setShowEndConfirmModal] = useState(false);
   const [isEndingClass, setIsEndingClass] = useState(false);
@@ -69,6 +77,17 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
   }, []);
 
   useEffect(() => {
+    // Pre-warm YouTube OAuth token silently on mount (Android Play Services / Web GIS)
+    if (user.email) {
+      ensureYouTubeChatToken({ interactiveIfNeeded: false, userEmail: user.email })
+        .then((tok) => {
+          if (tok) setHasUserYtToken(true);
+        })
+        .catch(() => {});
+    }
+  }, [user.email]);
+
+  useEffect(() => {
     const el = chatScrollContainerRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
@@ -106,16 +125,32 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
       } catch {}
     };
 
-    fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!isMounted || !data) return;
-        if (Array.isArray(data.messages)) setMessages(data.messages);
-      })
-      .catch(() => {});
+    const fetchLatestMessages = () => {
+      fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!isMounted || !data) return;
+          if (Array.isArray(data.messages)) {
+            setMessages((prev) => {
+              const serverIds = new Set(data.messages.map((m: LiveChatMessage) => m.id));
+              const pendingOptimistic = prev.filter((m) => m.id.startsWith('temp_') && !serverIds.has(m.id));
+              return [...data.messages, ...pendingOptimistic];
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    fetchLatestMessages();
+    const fallbackPoll = setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        fetchLatestMessages();
+      }
+    }, 3000);
 
     return () => {
       isMounted = false;
+      clearInterval(fallbackPoll);
       if (ws.readyState <= 1) ws.close();
     };
   }, [liveClass.id]);
@@ -129,27 +164,75 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
     setChatInput('');
     setShowEmojiPicker(false);
 
+    const optimisticId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg: LiveChatMessage = {
+      id: optimisticId,
+      liveClassId: liveClass.id,
+      senderName: user.name || 'Student',
+      senderRole: user.role === 'admin' ? 'admin' : 'student',
+      message: text,
+      timestamp: new Date().toISOString(),
+      source: 'app',
+    };
+
+    // Show message immediately in the chat list without waiting for network/reload
+    setMessages((prev) => [...prev, optimisticMsg]);
+
+    const userOAuthToken =
+      (await ensureYouTubeChatToken({ interactiveIfNeeded: false, userEmail: user.email })) || undefined;
+    if (userOAuthToken) setHasUserYtToken(true);
+
     try {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({
-            type: 'chat_message',
-            liveClassId: liveClass.id,
-            senderName: user.name || 'Student',
-            senderRole: user.role,
-            message: text,
-          })
-        );
-      } else {
-        await fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            senderName: user.name || 'Student',
-            senderRole: user.role,
-            message: text,
-          }),
-        });
+      const res = await fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          senderName: user.name || 'Student',
+          senderRole: user.role,
+          message: text,
+          userOAuthToken,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        const saved: LiveChatMessage | undefined = data?.message;
+        if (saved) {
+          setMessages((prev) => {
+            const withoutOptimistic = prev.filter((m) => m.id !== optimisticId);
+            if (withoutOptimistic.some((m) => m.id === saved.id)) return withoutOptimistic;
+            return [...withoutOptimistic, saved];
+          });
+        }
+        // Silent 401 stale-token recovery: clear stale cache, fetch fresh token, and retry YouTube relay once
+        if (data?.ytRelayed === false && data?.ytRelayStatus === 401 && user.email) {
+          await invalidateYouTubeAccessToken(user.id);
+          const freshToken = await ensureYouTubeChatToken({
+            interactiveIfNeeded: false,
+            userEmail: user.email,
+          });
+          if (freshToken) {
+            setHasUserYtToken(true);
+            const retryRes = await fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat/relay`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                senderName: user.name || 'Student',
+                message: text,
+                userOAuthToken: freshToken,
+              }),
+            }).catch(() => null);
+            const retryData = retryRes && retryRes.ok ? await retryRes.json().catch(() => null) : null;
+            if (retryData?.ytRelayed) {
+              setYtRelayHint(null);
+            } else if (retryData?.ytRelayError) {
+              setYtRelayHint(retryData.ytRelayError);
+            }
+          }
+        } else if (data?.ytRelayed === false && data?.ytRelayError) {
+          setYtRelayHint(data.ytRelayError);
+        } else if (data?.ytRelayed) {
+          setYtRelayHint(null);
+        }
       }
     } finally {
       setIsSending(false);
@@ -199,7 +282,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
       className={
         isTheatreFullscreen
           ? 'fixed inset-0 z-[9999] w-screen h-screen bg-black flex flex-row overflow-hidden'
-          : 'w-full h-[100dvh] lg:h-[calc(100vh-4.25rem)] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-3 lg:pb-3 overflow-hidden bg-transparent'
+          : 'w-full h-[100dvh] lg:h-[calc(100vh-4.25rem)] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-2.5 lg:pb-2.5 overflow-hidden bg-transparent'
       }
     >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}
@@ -210,12 +293,12 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
             : 'flex-1 min-h-0 flex flex-col lg:flex-row lg:gap-5'
         }
       >
-        {/* LEFT / TOP: Cloaked Video Player + Title Card (Desktop has gentle safety scroll so title card always reads comfortably) */}
+        {/* LEFT / TOP: Cloaked Video Player + Title Card (Sized so title card never clips at bottom edge) */}
         <div
           className={
             isTheatreFullscreen
               ? 'flex-1 min-w-0 h-full flex flex-col bg-black relative'
-              : 'shrink-0 lg:flex-[999_1_0%] lg:min-w-0 lg:max-w-[calc((100vh-10rem)*16/9)] lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:pr-0.5 lg:pb-6 flex flex-col lg:space-y-2.5'
+              : 'shrink-0 lg:flex-[999_1_0%] lg:min-w-0 lg:max-w-[calc((100vh-11.75rem)*16/9)] lg:h-full lg:overflow-y-auto lg:overscroll-contain flex flex-col lg:space-y-2.5'
           }
         >
           {/* Video Player Frame (Left-aligned, strict 16:9 matching title card width) */}
@@ -293,13 +376,30 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
             }
           >
             {/* Chat Header (Borderless) */}
-            <div className="px-4 pt-3 pb-2 flex items-center justify-between shrink-0 bg-transparent">
+            <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0 bg-transparent">
               <div className="flex items-center space-x-2">
                 <MessageSquare className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
                 <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
                   Live Chat
                 </h3>
               </div>
+              {(!hasUserYtToken || ytRelayHint) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const tok = await requestYouTubeTokenInteractive(user.email);
+                    if (tok) {
+                      setHasUserYtToken(true);
+                      setYtRelayHint(null);
+                      showSecurityToast('YouTube Chat OAuth connected!');
+                    }
+                  }}
+                  title={ytRelayHint || 'Authorize Google YouTube Chat permission'}
+                  className="px-2.5 py-1 rounded-full bg-[#0b57d0]/10 hover:bg-[#0b57d0]/20 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-bold border-none outline-none cursor-pointer transition shrink-0"
+                >
+                  Connect YT Chat
+                </button>
+              )}
             </div>
 
             {/* Transparent Compact Messages Feed (Independent scroll only inside chat list) */}

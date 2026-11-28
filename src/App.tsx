@@ -161,25 +161,25 @@ const HomeLiveBannerSection: React.FC<{
   return (
     <>
       {liveClasses.length > 0 && (
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-3 space-y-2">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-2 space-y-2">
           {liveClasses.map((lc) => (
             <div
               key={lc.id}
               onClick={() => setActiveLiveClassId(lc.id)}
-              className="rounded-2xl bg-gradient-to-r from-red-600/15 via-red-500/10 to-white dark:to-[#1e2028] p-4 shadow-sm border border-red-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:shadow-md transition"
+              className="rounded-2xl bg-gradient-to-r from-red-600/12 via-red-500/8 to-white dark:to-[#1e2028] px-3.5 py-2.5 shadow-xs flex items-center justify-between gap-3 cursor-pointer hover:shadow-sm transition"
             >
-              <div className="flex items-center gap-3">
-                <span className="px-2.5 py-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
-                  ● LIVE NOW
+              <div className="flex flex-col items-start min-w-0 gap-0.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold uppercase tracking-wider">
+                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                  <span>LIVE</span>
                 </span>
-                <div>
-                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">{lc.title}</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{lc.instructorName}</div>
+                <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate max-w-full">
+                  {lc.title}
                 </div>
               </div>
               <button
                 type="button"
-                className="px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold border-0 cursor-pointer self-start sm:self-center"
+                className="px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold border-0 outline-none cursor-pointer shrink-0 transition active:scale-95"
               >
                 Join Live Class →
               </button>

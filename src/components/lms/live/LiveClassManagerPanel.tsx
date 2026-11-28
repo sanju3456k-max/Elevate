@@ -11,6 +11,7 @@ import {
   Power,
 } from 'lucide-react';
 import { useApp } from '../../../lms/LmsContext';
+import { getLiveApiBaseUrl } from '../../../lms/liveApiConfig';
 import { extractYouTubeId, obfuscateVideoKey, deobfuscateVideoKey } from '../../../lms/security';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
 
@@ -41,6 +42,20 @@ export const LiveClassManagerPanel: React.FC<{
   );
   const [isStartingLive, setIsStartingLive] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [oauthStatus, setOauthStatus] = useState<{
+    hasClientId: boolean;
+    hasClientSecret: boolean;
+    isServerRelayReady: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    fetch(`${getLiveApiBaseUrl()}/api/live/oauth/status`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setOauthStatus(d);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (liveTargetBatchIds.length === 0 && batches.length > 0) {
@@ -144,14 +159,27 @@ export const LiveClassManagerPanel: React.FC<{
       <div className="px-3.5 md:px-0 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Start New Live Class Form (6 cols) */}
         <div className="lg:col-span-6 bg-white dark:bg-[#1e2028] rounded-3xl p-4 sm:p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-1">
+          <div className="flex items-center justify-between gap-2 pb-1">
             <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center space-x-2">
               <Radio className="w-5 h-5 text-red-500 animate-pulse" />
               <span>Go Live (YouTube Unlisted)</span>
             </h2>
-            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-              Cloaked + Chat Sync
-            </span>
+            {oauthStatus?.isServerRelayReady ? (
+              <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold shrink-0">
+                YT Relay Connected
+              </span>
+            ) : oauthStatus?.hasClientId && oauthStatus?.hasClientSecret ? (
+              <a
+                href={`${getLiveApiBaseUrl()}/api/live/oauth/start`}
+                className="px-3 py-1 rounded-full bg-[#0b57d0] text-white text-[11px] font-bold no-underline shrink-0"
+              >
+                Connect YouTube OAuth
+              </a>
+            ) : (
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                Cloaked + Chat Sync
+              </span>
+            )}
           </div>
 
           <form onSubmit={handleStartLiveClass} className="space-y-4">

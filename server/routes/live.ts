@@ -1,4 +1,6 @@
 import { Router } from "express";
+import fs from "fs";
+import path from "path";
 import type { Server as HttpServer } from "http";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -10,6 +12,74 @@ function getYouTubeApiKey(): string {
 
 function getYouTubeOAuthToken(): string {
   return (process.env.YOUTUBE_OAUTH_TOKEN || "").trim();
+}
+
+function getYouTubeClientId(): string {
+  return (process.env.YOUTUBE_CLIENT_ID || "").trim();
+}
+
+function getYouTubeClientSecret(): string {
+  return (process.env.YOUTUBE_CLIENT_SECRET || "").trim();
+}
+
+function getYouTubeRefreshToken(): string {
+  return (process.env.YOUTUBE_REFRESH_TOKEN || "").trim();
+}
+
+let serverOAuthCache: { token: string; expiresAt: number } = { token: "", expiresAt: 0 };
+
+async function getServerYouTubeAccessToken(): Promise<string> {
+  const staticToken = getYouTubeOAuthToken();
+  if (staticToken) return staticToken;
+
+  if (serverOAuthCache.token && Date.now() < serverOAuthCache.expiresAt - 60_000) {
+    return serverOAuthCache.token;
+  }
+
+  const clientId = getYouTubeClientId();
+  const clientSecret = getYouTubeClientSecret();
+  const refreshToken = getYouTubeRefreshToken();
+  if (!clientId || !clientSecret || !refreshToken) return "";
+
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: "refresh_token",
+      }),
+    });
+    if (!res.ok) return "";
+    const data: any = await res.json();
+    if (data?.access_token) {
+      serverOAuthCache = {
+        token: data.access_token,
+        expiresAt: Date.now() + (Number(data.expires_in) || 3500) * 1000,
+      };
+      return data.access_token;
+    }
+  } catch {}
+  return "";
+}
+
+function persistRefreshTokenToEnv(refreshToken: string): boolean {
+  try {
+    const envPath = path.resolve(process.cwd(), ".env");
+    if (!fs.existsSync(envPath)) return false;
+    let content = fs.readFileSync(envPath, "utf8");
+    if (/^YOUTUBE_REFRESH_TOKEN=.*$/m.test(content)) {
+      content = content.replace(/^YOUTUBE_REFRESH_TOKEN=.*$/m, `YOUTUBE_REFRESH_TOKEN=${refreshToken}`);
+    } else {
+      content = `${content.trimEnd()}\nYOUTUBE_REFRESH_TOKEN=${refreshToken}\n`;
+    }
+    fs.writeFileSync(envPath, content, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function extractYouTubeId(urlOrId: string): string | null {
@@ -220,13 +290,12 @@ function startYouTubeChatPoller(session: LiveSessionRecord) {
   poll();
 }
 
-async function relayMessageToYouTube(
+async function postYouTubeChatMessage(
   activeLiveChatId: string,
-  senderName: string,
+  oauthToken: string,
   messageText: string
-): Promise<boolean> {
-  const oauthToken = getYouTubeOAuthToken();
-  if (!oauthToken || !activeLiveChatId) return false;
+): Promise<{ ok: boolean; ytMessageId?: string; error?: string; status?: number }> {
+  if (!oauthToken || !activeLiveChatId) return { ok: false, error: "missing_token_or_chat_id" };
   try {
     const res = await fetch("https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet", {
       method: "POST",
@@ -239,15 +308,65 @@ async function relayMessageToYouTube(
           liveChatId: activeLiveChatId,
           type: "textMessageEvent",
           textMessageDetails: {
-            messageText: `[${senderName}]: ${messageText}`,
+            messageText,
           },
         },
       }),
     });
-    return res.ok;
-  } catch {
-    return false;
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = data?.error?.message || `HTTP ${res.status}`;
+      console.warn(`[YT Live Chat] insert failed (${res.status}): ${errMsg}`);
+      return { ok: false, error: errMsg, status: res.status };
+    }
+    return { ok: true, ytMessageId: data?.id, status: res.status };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "network_error" };
   }
+}
+
+async function relayMessageToYouTube(
+  session: LiveSessionRecord,
+  senderName: string,
+  messageText: string,
+  userOAuthToken?: string
+): Promise<{ ok: boolean; mode: "user" | "server_fallback" | "none"; error?: string; status?: number }> {
+  if (!session.activeLiveChatId) return { ok: false, mode: "none", error: "no_active_live_chat" };
+
+  let lastError: string | undefined;
+  let lastStatus: number | undefined;
+
+  // 1. Primary: Logged-in Google user's own OAuth token (posts directly as their YouTube account)
+  const trimmedUserToken = (userOAuthToken || "").trim();
+  if (trimmedUserToken) {
+    const userRes = await postYouTubeChatMessage(session.activeLiveChatId, trimmedUserToken, messageText);
+    if (userRes.ok) {
+      if (userRes.ytMessageId) session.seenMessageIds.add(`yt_${userRes.ytMessageId}`);
+      return { ok: true, mode: "user", status: userRes.status };
+    }
+    lastError = userRes.error;
+    lastStatus = userRes.status;
+  } else {
+    lastError = "no_user_oauth_token";
+  }
+
+  // 2. Fallback: Server's permanent auto-refreshing OAuth token ([Sender Name]: message)
+  const serverToken = await getServerYouTubeAccessToken();
+  if (serverToken) {
+    const serverRes = await postYouTubeChatMessage(
+      session.activeLiveChatId,
+      serverToken,
+      `[${senderName}]: ${messageText}`
+    );
+    if (serverRes.ok) {
+      if (serverRes.ytMessageId) session.seenMessageIds.add(`yt_${serverRes.ytMessageId}`);
+      return { ok: true, mode: "server_fallback", status: serverRes.status };
+    }
+    lastError = serverRes.error;
+    lastStatus = serverRes.status;
+  }
+
+  return { ok: false, mode: "none", error: lastError, status: lastStatus };
 }
 
 const liveRouter = Router();
@@ -267,7 +386,92 @@ liveRouter.get("/health", (_req, res) => {
     ok: true,
     activeLiveCount: activeLiveClasses.size,
     hasYouTubeApiKey: Boolean(getYouTubeApiKey()),
+    hasYouTubeOAuthRelay: Boolean(
+      getYouTubeOAuthToken() || (getYouTubeClientId() && getYouTubeClientSecret() && getYouTubeRefreshToken())
+    ),
   });
+});
+
+liveRouter.get("/oauth/status", (_req, res) => {
+  const hasClientId = Boolean(getYouTubeClientId());
+  const hasClientSecret = Boolean(getYouTubeClientSecret());
+  const hasRefreshToken = Boolean(getYouTubeRefreshToken());
+  const hasLegacyOAuthToken = Boolean(getYouTubeOAuthToken());
+  res.json({
+    hasClientId,
+    hasClientSecret,
+    hasRefreshToken,
+    hasLegacyOAuthToken,
+    isServerRelayReady: hasLegacyOAuthToken || (hasClientId && hasClientSecret && hasRefreshToken),
+  });
+});
+
+liveRouter.get("/oauth/start", (req, res) => {
+  const clientId = getYouTubeClientId();
+  if (!clientId) {
+    return res.status(400).send("YOUTUBE_CLIENT_ID is not configured in .env");
+  }
+  const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
+  const host = req.headers["x-forwarded-host"] || req.get("host");
+  const redirectUri = `${proto}://${host}/api/live/oauth/callback`;
+  const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("scope", "https://www.googleapis.com/auth/youtube.force-ssl");
+  authUrl.searchParams.set("access_type", "offline");
+  authUrl.searchParams.set("prompt", "consent");
+  return res.redirect(authUrl.toString());
+});
+
+liveRouter.get("/oauth/callback", async (req, res) => {
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const clientId = getYouTubeClientId();
+  const clientSecret = getYouTubeClientSecret();
+  if (!code || !clientId || !clientSecret) {
+    return res.status(400).send("Missing OAuth code or YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET.");
+  }
+  const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
+  const host = req.headers["x-forwarded-host"] || req.get("host");
+  const redirectUri = `${proto}://${host}/api/live/oauth/callback`;
+
+  try {
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code",
+      }),
+    });
+    const data: any = await tokenRes.json();
+    if (!tokenRes.ok || !data?.refresh_token) {
+      return res.status(400).send(`OAuth token exchange failed: ${JSON.stringify(data)}`);
+    }
+
+    process.env.YOUTUBE_REFRESH_TOKEN = data.refresh_token;
+    if (data.access_token) {
+      serverOAuthCache = {
+        token: data.access_token,
+        expiresAt: Date.now() + (Number(data.expires_in) || 3500) * 1000,
+      };
+    }
+    const savedToEnv = persistRefreshTokenToEnv(data.refresh_token);
+
+    return res.send(`
+      <html><body style="font-family:system-ui,sans-serif;padding:32px;max-width:560px;margin:auto;">
+        <h2 style="color:#0b57d0;">YouTube Live Chat Relay Connected!</h2>
+        <p>${savedToEnv ? "Permanent <code>YOUTUBE_REFRESH_TOKEN</code> saved to <code>.env</code>." : "Copy this <code>YOUTUBE_REFRESH_TOKEN</code> into your Vercel Environment Variables:"}</p>
+        ${savedToEnv ? "" : `<pre style="background:#f1f5f9;padding:12px;border-radius:8px;overflow:auto;">${data.refresh_token}</pre>`}
+        <a href="/" style="display:inline-block;margin-top:16px;padding:10px 20px;background:#0b57d0;color:#fff;border-radius:999px;text-decoration:none;font-weight:700;">Return to Elevate</a>
+      </body></html>
+    `);
+  } catch (err: any) {
+    return res.status(500).send(`OAuth callback error: ${err?.message || err}`);
+  }
 });
 
 liveRouter.post("/start", async (req, res) => {
@@ -387,7 +591,7 @@ liveRouter.post("/:id/chat", async (req, res) => {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
 
-  const { senderName, senderRole, message } = req.body || {};
+  const { senderName, senderRole, message, userOAuthToken } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: "Message cannot be empty." });
   }
@@ -404,11 +608,42 @@ liveRouter.post("/:id/chat", async (req, res) => {
 
   appendChatMessage(session, msgObj);
 
-  if (session.activeLiveChatId && getYouTubeOAuthToken()) {
-    relayMessageToYouTube(session.activeLiveChatId, msgObj.senderName, msgObj.message);
+  const relay = await relayMessageToYouTube(session, msgObj.senderName, msgObj.message, userOAuthToken);
+  if (!relay.ok) {
+    console.warn(`[YT Live Chat] relay skipped/failed for "${msgObj.senderName}": ${relay.error || "unknown"}`);
   }
 
-  res.status(201).json({ message: msgObj });
+  res.status(201).json({
+    message: msgObj,
+    ytRelayed: relay.ok,
+    ytRelayMode: relay.mode,
+    ytRelayStatus: relay.status,
+    ytRelayError: relay.ok ? undefined : relay.error,
+  });
+});
+
+// Retry YouTube relay only (used after silent 401 token refresh without duplicating Elevate chat message)
+liveRouter.post("/:id/chat/relay", async (req, res) => {
+  const session = activeLiveClasses.get(req.params.id);
+  if (!session) {
+    return res.status(404).json({ error: "Live class not found or ended." });
+  }
+  const { senderName, message, userOAuthToken } = req.body || {};
+  if (!message || !String(message).trim()) {
+    return res.status(400).json({ error: "Message cannot be empty." });
+  }
+  const relay = await relayMessageToYouTube(
+    session,
+    String(senderName || "Student").trim(),
+    String(message).trim().slice(0, 500),
+    userOAuthToken
+  );
+  return res.json({
+    ytRelayed: relay.ok,
+    ytRelayMode: relay.mode,
+    ytRelayStatus: relay.status,
+    ytRelayError: relay.ok ? undefined : relay.error,
+  });
 });
 
 export function attachLiveWebSocket(server: HttpServer) {
@@ -451,9 +686,7 @@ export function attachLiveWebSocket(server: HttpServer) {
 
           appendChatMessage(session, msgObj);
 
-          if (session.activeLiveChatId && getYouTubeOAuthToken()) {
-            relayMessageToYouTube(session.activeLiveChatId, msgObj.senderName, msgObj.message);
-          }
+          relayMessageToYouTube(session, msgObj.senderName, msgObj.message, data.userOAuthToken);
         }
       } catch {
         // ignore malformed packets

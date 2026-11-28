@@ -1,7 +1,7 @@
 // server.ts
 import express from "express";
-import path3 from "path";
-import fs2 from "fs";
+import path4 from "path";
+import fs3 from "fs";
 import dotenv from "dotenv";
 import { fileURLToPath } from "url";
 
@@ -3880,6 +3880,8 @@ var videoThumbnail_default = router10;
 
 // server/routes/live.ts
 import { Router as Router11 } from "express";
+import fs2 from "fs";
+import path2 from "path";
 import { WebSocketServer } from "ws";
 var OBFUSCATION_SALT3 = "EDUPULSE_SECURE_TOKEN_v1";
 function getYouTubeApiKey() {
@@ -3887,6 +3889,68 @@ function getYouTubeApiKey() {
 }
 function getYouTubeOAuthToken() {
   return (process.env.YOUTUBE_OAUTH_TOKEN || "").trim();
+}
+function getYouTubeClientId() {
+  return (process.env.YOUTUBE_CLIENT_ID || "").trim();
+}
+function getYouTubeClientSecret() {
+  return (process.env.YOUTUBE_CLIENT_SECRET || "").trim();
+}
+function getYouTubeRefreshToken() {
+  return (process.env.YOUTUBE_REFRESH_TOKEN || "").trim();
+}
+var serverOAuthCache = { token: "", expiresAt: 0 };
+async function getServerYouTubeAccessToken() {
+  const staticToken = getYouTubeOAuthToken();
+  if (staticToken) return staticToken;
+  if (serverOAuthCache.token && Date.now() < serverOAuthCache.expiresAt - 6e4) {
+    return serverOAuthCache.token;
+  }
+  const clientId = getYouTubeClientId();
+  const clientSecret = getYouTubeClientSecret();
+  const refreshToken = getYouTubeRefreshToken();
+  if (!clientId || !clientSecret || !refreshToken) return "";
+  try {
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: "refresh_token"
+      })
+    });
+    if (!res.ok) return "";
+    const data = await res.json();
+    if (data?.access_token) {
+      serverOAuthCache = {
+        token: data.access_token,
+        expiresAt: Date.now() + (Number(data.expires_in) || 3500) * 1e3
+      };
+      return data.access_token;
+    }
+  } catch {
+  }
+  return "";
+}
+function persistRefreshTokenToEnv(refreshToken) {
+  try {
+    const envPath = path2.resolve(process.cwd(), ".env");
+    if (!fs2.existsSync(envPath)) return false;
+    let content = fs2.readFileSync(envPath, "utf8");
+    if (/^YOUTUBE_REFRESH_TOKEN=.*$/m.test(content)) {
+      content = content.replace(/^YOUTUBE_REFRESH_TOKEN=.*$/m, `YOUTUBE_REFRESH_TOKEN=${refreshToken}`);
+    } else {
+      content = `${content.trimEnd()}
+YOUTUBE_REFRESH_TOKEN=${refreshToken}
+`;
+    }
+    fs2.writeFileSync(envPath, content, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }
 function extractYouTubeId2(urlOrId) {
   if (!urlOrId) return null;
@@ -4040,9 +4104,8 @@ function startYouTubeChatPoller(session) {
   };
   poll();
 }
-async function relayMessageToYouTube(activeLiveChatId, senderName, messageText) {
-  const oauthToken = getYouTubeOAuthToken();
-  if (!oauthToken || !activeLiveChatId) return false;
+async function postYouTubeChatMessage(activeLiveChatId, oauthToken, messageText) {
+  if (!oauthToken || !activeLiveChatId) return { ok: false, error: "missing_token_or_chat_id" };
   try {
     const res = await fetch("https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet", {
       method: "POST",
@@ -4055,15 +4118,53 @@ async function relayMessageToYouTube(activeLiveChatId, senderName, messageText) 
           liveChatId: activeLiveChatId,
           type: "textMessageEvent",
           textMessageDetails: {
-            messageText: `[${senderName}]: ${messageText}`
+            messageText
           }
         }
       })
     });
-    return res.ok;
-  } catch {
-    return false;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = data?.error?.message || `HTTP ${res.status}`;
+      console.warn(`[YT Live Chat] insert failed (${res.status}): ${errMsg}`);
+      return { ok: false, error: errMsg, status: res.status };
+    }
+    return { ok: true, ytMessageId: data?.id, status: res.status };
+  } catch (err) {
+    return { ok: false, error: err?.message || "network_error" };
   }
+}
+async function relayMessageToYouTube(session, senderName, messageText, userOAuthToken) {
+  if (!session.activeLiveChatId) return { ok: false, mode: "none", error: "no_active_live_chat" };
+  let lastError;
+  let lastStatus;
+  const trimmedUserToken = (userOAuthToken || "").trim();
+  if (trimmedUserToken) {
+    const userRes = await postYouTubeChatMessage(session.activeLiveChatId, trimmedUserToken, messageText);
+    if (userRes.ok) {
+      if (userRes.ytMessageId) session.seenMessageIds.add(`yt_${userRes.ytMessageId}`);
+      return { ok: true, mode: "user", status: userRes.status };
+    }
+    lastError = userRes.error;
+    lastStatus = userRes.status;
+  } else {
+    lastError = "no_user_oauth_token";
+  }
+  const serverToken = await getServerYouTubeAccessToken();
+  if (serverToken) {
+    const serverRes = await postYouTubeChatMessage(
+      session.activeLiveChatId,
+      serverToken,
+      `[${senderName}]: ${messageText}`
+    );
+    if (serverRes.ok) {
+      if (serverRes.ytMessageId) session.seenMessageIds.add(`yt_${serverRes.ytMessageId}`);
+      return { ok: true, mode: "server_fallback", status: serverRes.status };
+    }
+    lastError = serverRes.error;
+    lastStatus = serverRes.status;
+  }
+  return { ok: false, mode: "none", error: lastError, status: lastStatus };
 }
 var liveRouter = Router11();
 liveRouter.use((req, res, next) => {
@@ -4079,8 +4180,87 @@ liveRouter.get("/health", (_req, res) => {
   res.json({
     ok: true,
     activeLiveCount: activeLiveClasses.size,
-    hasYouTubeApiKey: Boolean(getYouTubeApiKey())
+    hasYouTubeApiKey: Boolean(getYouTubeApiKey()),
+    hasYouTubeOAuthRelay: Boolean(
+      getYouTubeOAuthToken() || getYouTubeClientId() && getYouTubeClientSecret() && getYouTubeRefreshToken()
+    )
   });
+});
+liveRouter.get("/oauth/status", (_req, res) => {
+  const hasClientId = Boolean(getYouTubeClientId());
+  const hasClientSecret = Boolean(getYouTubeClientSecret());
+  const hasRefreshToken = Boolean(getYouTubeRefreshToken());
+  const hasLegacyOAuthToken = Boolean(getYouTubeOAuthToken());
+  res.json({
+    hasClientId,
+    hasClientSecret,
+    hasRefreshToken,
+    hasLegacyOAuthToken,
+    isServerRelayReady: hasLegacyOAuthToken || hasClientId && hasClientSecret && hasRefreshToken
+  });
+});
+liveRouter.get("/oauth/start", (req, res) => {
+  const clientId = getYouTubeClientId();
+  if (!clientId) {
+    return res.status(400).send("YOUTUBE_CLIENT_ID is not configured in .env");
+  }
+  const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
+  const host = req.headers["x-forwarded-host"] || req.get("host");
+  const redirectUri = `${proto}://${host}/api/live/oauth/callback`;
+  const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("scope", "https://www.googleapis.com/auth/youtube.force-ssl");
+  authUrl.searchParams.set("access_type", "offline");
+  authUrl.searchParams.set("prompt", "consent");
+  return res.redirect(authUrl.toString());
+});
+liveRouter.get("/oauth/callback", async (req, res) => {
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const clientId = getYouTubeClientId();
+  const clientSecret = getYouTubeClientSecret();
+  if (!code || !clientId || !clientSecret) {
+    return res.status(400).send("Missing OAuth code or YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET.");
+  }
+  const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
+  const host = req.headers["x-forwarded-host"] || req.get("host");
+  const redirectUri = `${proto}://${host}/api/live/oauth/callback`;
+  try {
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code"
+      })
+    });
+    const data = await tokenRes.json();
+    if (!tokenRes.ok || !data?.refresh_token) {
+      return res.status(400).send(`OAuth token exchange failed: ${JSON.stringify(data)}`);
+    }
+    process.env.YOUTUBE_REFRESH_TOKEN = data.refresh_token;
+    if (data.access_token) {
+      serverOAuthCache = {
+        token: data.access_token,
+        expiresAt: Date.now() + (Number(data.expires_in) || 3500) * 1e3
+      };
+    }
+    const savedToEnv = persistRefreshTokenToEnv(data.refresh_token);
+    return res.send(`
+      <html><body style="font-family:system-ui,sans-serif;padding:32px;max-width:560px;margin:auto;">
+        <h2 style="color:#0b57d0;">YouTube Live Chat Relay Connected!</h2>
+        <p>${savedToEnv ? "Permanent <code>YOUTUBE_REFRESH_TOKEN</code> saved to <code>.env</code>." : "Copy this <code>YOUTUBE_REFRESH_TOKEN</code> into your Vercel Environment Variables:"}</p>
+        ${savedToEnv ? "" : `<pre style="background:#f1f5f9;padding:12px;border-radius:8px;overflow:auto;">${data.refresh_token}</pre>`}
+        <a href="/" style="display:inline-block;margin-top:16px;padding:10px 20px;background:#0b57d0;color:#fff;border-radius:999px;text-decoration:none;font-weight:700;">Return to Elevate</a>
+      </body></html>
+    `);
+  } catch (err) {
+    return res.status(500).send(`OAuth callback error: ${err?.message || err}`);
+  }
 });
 liveRouter.post("/start", async (req, res) => {
   const { title, description, youtubeUrl, batchIds, instructorName } = req.body || {};
@@ -4179,7 +4359,7 @@ liveRouter.post("/:id/chat", async (req, res) => {
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
-  const { senderName, senderRole, message } = req.body || {};
+  const { senderName, senderRole, message, userOAuthToken } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: "Message cannot be empty." });
   }
@@ -4193,10 +4373,39 @@ liveRouter.post("/:id/chat", async (req, res) => {
     source: "app"
   };
   appendChatMessage(session, msgObj);
-  if (session.activeLiveChatId && getYouTubeOAuthToken()) {
-    relayMessageToYouTube(session.activeLiveChatId, msgObj.senderName, msgObj.message);
+  const relay = await relayMessageToYouTube(session, msgObj.senderName, msgObj.message, userOAuthToken);
+  if (!relay.ok) {
+    console.warn(`[YT Live Chat] relay skipped/failed for "${msgObj.senderName}": ${relay.error || "unknown"}`);
   }
-  res.status(201).json({ message: msgObj });
+  res.status(201).json({
+    message: msgObj,
+    ytRelayed: relay.ok,
+    ytRelayMode: relay.mode,
+    ytRelayStatus: relay.status,
+    ytRelayError: relay.ok ? void 0 : relay.error
+  });
+});
+liveRouter.post("/:id/chat/relay", async (req, res) => {
+  const session = activeLiveClasses.get(req.params.id);
+  if (!session) {
+    return res.status(404).json({ error: "Live class not found or ended." });
+  }
+  const { senderName, message, userOAuthToken } = req.body || {};
+  if (!message || !String(message).trim()) {
+    return res.status(400).json({ error: "Message cannot be empty." });
+  }
+  const relay = await relayMessageToYouTube(
+    session,
+    String(senderName || "Student").trim(),
+    String(message).trim().slice(0, 500),
+    userOAuthToken
+  );
+  return res.json({
+    ytRelayed: relay.ok,
+    ytRelayMode: relay.mode,
+    ytRelayStatus: relay.status,
+    ytRelayError: relay.ok ? void 0 : relay.error
+  });
 });
 function attachLiveWebSocket(server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
@@ -4231,9 +4440,7 @@ function attachLiveWebSocket(server) {
             source: "app"
           };
           appendChatMessage(session, msgObj);
-          if (session.activeLiveChatId && getYouTubeOAuthToken()) {
-            relayMessageToYouTube(session.activeLiveChatId, msgObj.senderName, msgObj.message);
-          }
+          relayMessageToYouTube(session, msgObj.senderName, msgObj.message, data.userOAuthToken);
         }
       } catch {
       }
@@ -4328,11 +4535,11 @@ var routes_default = router11;
 
 // server/routes/pwa.ts
 import { Router as Router13 } from "express";
-import path2 from "path";
+import path3 from "path";
 var router12 = Router13();
 router12.get(["/manifest.webmanifest", "/manifest.json"], (_req, res) => {
   const isWebManifest = _req.path.endsWith(".webmanifest");
-  const filePath = path2.join(process.cwd(), isWebManifest ? "public/manifest.webmanifest" : "public/manifest.json");
+  const filePath = path3.join(process.cwd(), isWebManifest ? "public/manifest.webmanifest" : "public/manifest.json");
   res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.sendFile(filePath, (err) => {
@@ -4342,7 +4549,7 @@ router12.get(["/manifest.webmanifest", "/manifest.json"], (_req, res) => {
   });
 });
 router12.get("/sw.js", (_req, res) => {
-  const filePath = path2.join(process.cwd(), "public/sw.js");
+  const filePath = path3.join(process.cwd(), "public/sw.js");
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
   res.setHeader("Service-Worker-Allowed", "/");
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -4357,7 +4564,7 @@ var pwa_default = router12;
 // server.ts
 dotenv.config();
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path3.dirname(__filename);
+var __dirname = path4.dirname(__filename);
 async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3e3;
@@ -4367,16 +4574,16 @@ async function startServer() {
     res.json({ status: "ok", timestamp: (/* @__PURE__ */ new Date()).toISOString(), service: "Theta Notes Backend" });
   });
   app.get("/api/audit-reports", (_req, res) => {
-    const reportsDir = path3.resolve(process.cwd(), "scripts", "synthetic-tester", "reports");
+    const reportsDir = path4.resolve(process.cwd(), "scripts", "synthetic-tester", "reports");
     const readReport = (filename) => {
       try {
-        const full = path3.join(reportsDir, filename);
-        if (!fs2.existsSync(full)) return null;
-        const parsed = JSON.parse(fs2.readFileSync(full, "utf8"));
+        const full = path4.join(reportsDir, filename);
+        if (!fs3.existsSync(full)) return null;
+        const parsed = JSON.parse(fs3.readFileSync(full, "utf8"));
         if (Array.isArray(parsed.screenshots)) {
           parsed.screenshots = parsed.screenshots.map((s) => ({
             ...s,
-            url: `/api/audit-screenshot?file=${encodeURIComponent(path3.basename(String(s.path || "")))}`
+            url: `/api/audit-screenshot?file=${encodeURIComponent(path4.basename(String(s.path || "")))}`
           }));
         }
         return parsed;
@@ -4392,24 +4599,24 @@ async function startServer() {
   });
   app.get("/api/audit-screenshot", (req, res) => {
     const rawFile = String(req.query.file || "");
-    const safeName = path3.basename(rawFile);
+    const safeName = path4.basename(rawFile);
     if (!safeName || !safeName.endsWith(".png")) {
       return res.status(400).send("Invalid screenshot file");
     }
-    const imgPath = path3.resolve(process.cwd(), "scripts", "synthetic-tester", "reports", "screenshots", safeName);
-    if (!fs2.existsSync(imgPath)) {
+    const imgPath = path4.resolve(process.cwd(), "scripts", "synthetic-tester", "reports", "screenshots", safeName);
+    if (!fs3.existsSync(imgPath)) {
       return res.status(404).send("Screenshot not found");
     }
     return res.sendFile(imgPath);
   });
   app.use("/api", routes_default);
   app.use("/", pwa_default);
-  const katexDistPath = path3.join(process.cwd(), "node_modules", "katex", "dist");
-  if (fs2.existsSync(katexDistPath)) {
+  const katexDistPath = path4.join(process.cwd(), "node_modules", "katex", "dist");
+  if (fs3.existsSync(katexDistPath)) {
     app.use("/katex", express.static(katexDistPath));
   }
-  const distIndexPath = path3.join(process.cwd(), "dist", "index.html");
-  const hasDist = fs2.existsSync(distIndexPath);
+  const distIndexPath = path4.join(process.cwd(), "dist", "index.html");
+  const hasDist = fs3.existsSync(distIndexPath);
   const isProduction = process.env.NODE_ENV === "production" || hasDist && process.env.VITE_DEV !== "true";
   if (!isProduction) {
     try {
@@ -4425,9 +4632,9 @@ async function startServer() {
       app.use("*", async (req, res, next) => {
         const url = req.originalUrl;
         try {
-          const indexHtmlPath = path3.resolve(process.cwd(), "index.html");
-          if (fs2.existsSync(indexHtmlPath)) {
-            let template = fs2.readFileSync(indexHtmlPath, "utf-8");
+          const indexHtmlPath = path4.resolve(process.cwd(), "index.html");
+          if (fs3.existsSync(indexHtmlPath)) {
+            let template = fs3.readFileSync(indexHtmlPath, "utf-8");
             template = await vite.transformIndexHtml(url, template);
             res.status(200).set({ "Content-Type": "text/html" }).end(template);
           } else {
@@ -4440,13 +4647,13 @@ async function startServer() {
       });
     } catch (viteErr) {
       console.warn("Vite middleware failed to initialize, falling back to static build:", viteErr);
-      const distPath = path3.join(process.cwd(), "dist");
-      if (fs2.existsSync(distPath)) {
+      const distPath = path4.join(process.cwd(), "dist");
+      if (fs3.existsSync(distPath)) {
         app.use(express.static(distPath));
       }
       app.get("*", (_req, res) => {
-        const indexPath = path3.join(distPath, "index.html");
-        if (fs2.existsSync(indexPath)) {
+        const indexPath = path4.join(distPath, "index.html");
+        if (fs3.existsSync(indexPath)) {
           res.sendFile(indexPath);
         } else {
           res.status(200).send("<!DOCTYPE html><html><head><title>Theta Notes Studio</title></head><body><div id='root'></div></body></html>");
@@ -4455,18 +4662,18 @@ async function startServer() {
     }
   } else {
     const candidatePaths = [
-      path3.join(process.cwd(), "dist"),
-      path3.join(process.cwd(), "build"),
-      path3.resolve(__dirname, "dist"),
-      path3.resolve(__dirname, "build")
+      path4.join(process.cwd(), "dist"),
+      path4.join(process.cwd(), "build"),
+      path4.resolve(__dirname, "dist"),
+      path4.resolve(__dirname, "build")
     ];
-    const distPath = candidatePaths.find((p) => fs2.existsSync(path3.join(p, "index.html"))) || path3.join(process.cwd(), "dist");
-    if (fs2.existsSync(distPath)) {
+    const distPath = candidatePaths.find((p) => fs3.existsSync(path4.join(p, "index.html"))) || path4.join(process.cwd(), "dist");
+    if (fs3.existsSync(distPath)) {
       app.use(express.static(distPath));
     }
     app.get("*", (_req, res) => {
-      const indexPath = path3.join(distPath, "index.html");
-      if (fs2.existsSync(indexPath)) {
+      const indexPath = path4.join(distPath, "index.html");
+      if (fs3.existsSync(indexPath)) {
         res.sendFile(indexPath, (err) => {
           if (err && !res.headersSent) {
             res.status(500).send("Error loading app");
