@@ -25,3 +25,4 @@ android/release.keystore
 android/keystore.properties
 dist-tenants/
 android/app/src/*/assets/public/
+.wrangler/

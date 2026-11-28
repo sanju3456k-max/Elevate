@@ -347,8 +347,6 @@ export const GOOGLE_OAUTH_CLIENT_ID: string =
 export const GOOGLE_DRIVE_SCOPES =
   'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/documents';
 
-export const GOOGLE_YOUTUBE_CHAT_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
-
 let cachedAccessToken: string | null = null;
 let gisScriptLoadingPromise: Promise<boolean> | null = null;
 let activeSilentRefreshPromise: Promise<string | null> | null = null;
@@ -676,164 +674,6 @@ export async function requestGoogleDriveTokenInteractive(userEmail?: string): Pr
       }
     }
   });
-}
-
-// Separate YouTube-only OAuth token cache & GIS helpers (Google forbids combining youtube.force-ssl with drive scopes)
-let cachedYouTubeAccessToken: string | null = null;
-
-function getYouTubeTokenStorageKey(uid?: string | null): string {
-  const effectiveUid = uid || auth.currentUser?.uid || 'user';
-  return `mockmc_yt_token_${effectiveUid.trim()}`;
-}
-
-function getYouTubeTokenExpiryKey(uid?: string | null): string {
-  const effectiveUid = uid || auth.currentUser?.uid || 'user';
-  return `mockmc_yt_token_exp_${effectiveUid.trim()}`;
-}
-
-export function getCachedYouTubeAccessToken(uid?: string | null): string | null {
-  const effectiveUid = uid || auth.currentUser?.uid;
-  if (!effectiveUid || effectiveUid === 'guest-user' || effectiveUid === 'anonymous') {
-    return null;
-  }
-  try {
-    const expStr = localStorage.getItem(getYouTubeTokenExpiryKey(effectiveUid));
-    if (expStr && Date.now() >= parseInt(expStr, 10) - 60_000) {
-      cachedYouTubeAccessToken = null;
-      return null;
-    }
-    if (cachedYouTubeAccessToken) return cachedYouTubeAccessToken;
-    const stored = localStorage.getItem(getYouTubeTokenStorageKey(effectiveUid));
-    if (stored) {
-      cachedYouTubeAccessToken = stored;
-      return stored;
-    }
-  } catch {}
-  return null;
-}
-
-function setCachedYouTubeAccessToken(token: string, uid: string, expiresInSec: number): void {
-  cachedYouTubeAccessToken = token;
-  try {
-    localStorage.setItem(getYouTubeTokenStorageKey(uid), token);
-    localStorage.setItem(getYouTubeTokenExpiryKey(uid), String(Date.now() + expiresInSec * 1000));
-  } catch {}
-}
-
-async function requestYouTubeScopeToken(prompt: '' | 'consent', userEmail?: string): Promise<string | null> {
-  if (typeof window === 'undefined') return null;
-  const user = auth.currentUser;
-  const email = userEmail || user?.email || (user ? localStorage.getItem(getDriveTokenEmailStorageKey(user.uid)) : null);
-  const gisLoaded = await loadGoogleIdentityServices();
-  if (!gisLoaded || !(window as any).google?.accounts?.oauth2) return null;
-
-  return new Promise<string | null>((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(null);
-      }
-    }, 15000);
-    try {
-      const client = (window as any).google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_OAUTH_CLIENT_ID,
-        scope: GOOGLE_YOUTUBE_CHAT_SCOPE,
-        include_granted_scopes: false,
-        callback: (response: any) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (response?.access_token) {
-            const expiresIn = response.expires_in ? parseInt(response.expires_in, 10) : 3600;
-            setCachedYouTubeAccessToken(response.access_token, user?.uid || 'user', expiresIn);
-            resolve(response.access_token);
-          } else {
-            resolve(null);
-          }
-        },
-        error_callback: () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          resolve(null);
-        },
-      });
-      client.requestAccessToken({ prompt, login_hint: email || undefined });
-    } catch {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(null);
-      }
-    }
-  });
-}
-
-export function refreshYouTubeTokenSilently(userEmail?: string): Promise<string | null> {
-  return requestYouTubeScopeToken('', userEmail);
-}
-
-export function requestYouTubeTokenInteractive(userEmail?: string): Promise<string | null> {
-  return requestYouTubeScopeToken('consent', userEmail);
-}
-
-export async function invalidateYouTubeAccessToken(uid?: string | null): Promise<void> {
-  const oldToken = getCachedYouTubeAccessToken(uid);
-  cachedYouTubeAccessToken = null;
-  try {
-    localStorage.removeItem(getYouTubeTokenStorageKey(uid));
-    localStorage.removeItem(getYouTubeTokenExpiryKey(uid));
-  } catch {}
-  if (oldToken && isNativeAndroid()) {
-    try {
-      const pipPlugin = (window as any).Capacitor?.Plugins?.PipBridge;
-      if (pipPlugin && typeof pipPlugin.nativeClearGoogleDriveToken === 'function') {
-        await pipPlugin.nativeClearGoogleDriveToken({ token: oldToken });
-      }
-    } catch {}
-  }
-}
-
-/**
- * Acquires or silently refreshes a YouTube Live Chat OAuth token across Android APK (GoogleAuthUtil)
- * and Web (GIS), keeping the user signed in for months without re-login.
- */
-export async function ensureYouTubeChatToken(options?: {
-  interactiveIfNeeded?: boolean;
-  userEmail?: string;
-}): Promise<string | null> {
-  const user = auth.currentUser;
-  if (!user || user.isAnonymous) return null;
-
-  const cached = getCachedYouTubeAccessToken(user.uid);
-  if (cached) return cached;
-
-  if (isNativeAndroid()) {
-    try {
-      const pipPlugin = (window as any).Capacitor?.Plugins?.PipBridge;
-      if (pipPlugin && typeof pipPlugin.nativeGetGoogleDriveAccessToken === 'function') {
-        const res = await pipPlugin.nativeGetGoogleDriveAccessToken({
-          scopes: `oauth2:${GOOGLE_YOUTUBE_CHAT_SCOPE}`,
-        });
-        if (res?.success && res?.accessToken) {
-          const expiresIn = Number(res.expiresIn) || 3500;
-          setCachedYouTubeAccessToken(res.accessToken, user.uid, expiresIn);
-          return res.accessToken;
-        }
-      }
-    } catch {}
-    return null;
-  }
-
-  const email = options?.userEmail || user.email || undefined;
-  const silent = await refreshYouTubeTokenSilently(email);
-  if (silent) return silent;
-
-  if (options?.interactiveIfNeeded) {
-    return requestYouTubeTokenInteractive(email);
-  }
-  return null;
 }
 
 /**
@@ -1210,12 +1050,6 @@ export async function signInWithGoogle(): Promise<User | null> {
                   console.warn('Background sync user profile warning:', err);
                 });
 
-                // Acquire one-time YouTube Live Chat scope via Play Services so future Live Classes stay silent
-                ensureYouTubeChatToken({
-                  interactiveIfNeeded: true,
-                  userEmail: userCred.user.email || undefined,
-                }).catch(() => {});
-
                 return userCred.user;
               }
             }
@@ -1273,12 +1107,6 @@ export async function signInWithGoogle(): Promise<User | null> {
           syncUserProfile(result.user).catch((err) => {
             console.warn('Background sync user profile warning:', err);
           });
-
-          // Acquire one-time YouTube Live Chat permission at login (separate from Drive scopes)
-          ensureYouTubeChatToken({
-            interactiveIfNeeded: true,
-            userEmail: result.user.email || undefined,
-          }).catch(() => {});
         }
         return result.user;
       } catch (error: any) {

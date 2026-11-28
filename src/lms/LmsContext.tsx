@@ -2346,7 +2346,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
       const batchParam = encodeURIComponent(Array.from(enrolledSet).join(','));
-      const res = await fetch(`${getLiveApiBaseUrl()}/api/live/active?role=${effectiveRole}&batchIds=${batchParam}`);
+      const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
+      const res = await fetch(`${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`);
       if (!res.ok) return;
       const data = await res.json();
       const fetched: LiveClassSession[] = Array.isArray(data.liveClasses) ? data.liveClasses : [];
@@ -2391,7 +2392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(getLiveWsUrl());
+      ws = new WebSocket(getLiveWsUrl({ instituteId: getActiveAppInstituteIdOrPrimary() }));
       ws.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);
@@ -2429,7 +2430,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch(`${getLiveApiBaseUrl()}/api/live/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
+        body: JSON.stringify({
+          ...params,
+          instituteId: getActiveAppInstituteIdOrPrimary(),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -2447,7 +2451,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await fetch(`${getLiveApiBaseUrl()}/api/live/stop`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ liveClassId }),
+        body: JSON.stringify({
+          liveClassId,
+          instituteId: getActiveAppInstituteIdOrPrimary(),
+        }),
       });
       if (res.ok) {
         await refreshLiveClasses();

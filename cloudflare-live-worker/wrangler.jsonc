@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "elevate-live-chat",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-04-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LIVE_DIRECTORY",
+        "class_name": "LiveDirectoryDO"
+      },
+      {
+        "name": "LIVE_ROOM",
+        "class_name": "LiveRoomDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["LiveDirectoryDO", "LiveRoomDO"]
+    }
+  ]
+}
