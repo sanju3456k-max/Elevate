@@ -151,6 +151,8 @@ interface AppContextType {
   liveClasses: LiveClassSession[];
   activeLiveClassId: string | null;
   setActiveLiveClassId: (id: string | null) => void;
+  isLiveClassMinimized: boolean;
+  setIsLiveClassMinimized: (minimized: boolean) => void;
   startLiveClass: (params: {
     title: string;
     description: string;
@@ -2328,9 +2330,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [announcements, activeAppInstituteId]
   );
 
-  // Live Classes (Local Server + YouTube Sync) — declared after isEnrolled & globalGuestAccessMode
+  // Live Classes (Local Server + Cloudflare Durable Objects) — declared after isEnrolled & globalGuestAccessMode
   const [liveClasses, setLiveClasses] = useState<LiveClassSession[]>([]);
-  const [activeLiveClassId, setActiveLiveClassId] = useState<string | null>(null);
+  const [activeLiveClassId, setActiveLiveClassIdState] = useState<string | null>(null);
+  const [isLiveClassMinimized, setIsLiveClassMinimized] = useState<boolean>(false);
+  const setActiveLiveClassId = useCallback(
+    (idOrUpdater: string | null | ((prev: string | null) => string | null)) => {
+      setActiveLiveClassIdState((prev) => {
+        const next = typeof idOrUpdater === 'function' ? idOrUpdater(prev) : idOrUpdater;
+        if (next) setIsLiveClassMinimized(false);
+        return next;
+      });
+    },
+    []
+  );
   const notifiedLiveIdsRef = useRef<Set<string>>(new Set());
 
   const refreshLiveClasses = useCallback(async () => {
@@ -2539,6 +2552,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         liveClasses,
         activeLiveClassId,
         setActiveLiveClassId,
+        isLiveClassMinimized,
+        setIsLiveClassMinimized,
         startLiveClass,
         stopLiveClass,
         refreshLiveClasses,

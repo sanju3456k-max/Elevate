@@ -141,23 +141,58 @@ import { LiveClassRoom } from './components/lms/live/LiveClassRoom';
 import { LiveClassManagerPanel } from './components/lms/live/LiveClassManagerPanel';
 import { PullToRefreshWrapper } from './components/ui/PullToRefreshWrapper';
 
+const PersistentLiveClassHost: React.FC<{
+  activeTab: string;
+  isInsideBatch: boolean;
+}> = ({ activeTab, isInsideBatch }) => {
+  const {
+    liveClasses,
+    activeLiveClassId,
+    setActiveLiveClassId,
+    isLiveClassMinimized,
+    setIsLiveClassMinimized,
+  } = useApp();
+  const activeLive = liveClasses.find((lc) => lc.id === activeLiveClassId);
+  const prevTabRef = useRef(activeTab);
+
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab) {
+      prevTabRef.current = activeTab;
+      if (activeLive && !isLiveClassMinimized) {
+        setIsLiveClassMinimized(true);
+      }
+    }
+  }, [activeTab, activeLive, isLiveClassMinimized, setIsLiveClassMinimized]);
+
+  if (!activeLive) return null;
+
+  return (
+    <LiveClassRoom
+      liveClass={activeLive}
+      onBack={() => setActiveLiveClassId(null)}
+      isMinimized={isLiveClassMinimized}
+      onMinimize={() => setIsLiveClassMinimized(true)}
+      onExpand={() => setIsLiveClassMinimized(false)}
+      activeTab={activeTab}
+      isInsideBatch={isInsideBatch}
+    />
+  );
+};
+
 const HomeLiveBannerSection: React.FC<{
   children: React.ReactNode;
   onLiveRoomActiveChange?: (active: boolean) => void;
 }> = ({ children, onLiveRoomActiveChange }) => {
-  const { liveClasses, activeLiveClassId, setActiveLiveClassId } = useApp();
+  const { liveClasses, activeLiveClassId, setActiveLiveClassId, isLiveClassMinimized } = useApp();
   const activeLive = liveClasses.find((lc) => lc.id === activeLiveClassId);
 
   useEffect(() => {
-    onLiveRoomActiveChange?.(Boolean(activeLive));
+    onLiveRoomActiveChange?.(Boolean(activeLive && !isLiveClassMinimized));
     return () => {
       onLiveRoomActiveChange?.(false);
     };
-  }, [activeLive, onLiveRoomActiveChange]);
+  }, [activeLive, isLiveClassMinimized, onLiveRoomActiveChange]);
 
-  if (activeLive) {
-    return <LiveClassRoom liveClass={activeLive} onBack={() => setActiveLiveClassId(null)} />;
-  }
   return (
     <>
       {liveClasses.length > 0 && (
@@ -814,15 +849,12 @@ export default function App() {
       let statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
       if (!isAppLoaded) {
         statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
-      } else if (isLiveRoomActive) {
-        // Mobile LiveClassRoom starts edge-to-edge with black video player; Desktop keeps Navbar surface
-        statusBarColor = isDesktop ? (isDarkMode ? '#0b0c10' : '#e5e9f0') : '#000000';
+      } else if (isLiveRoomActive || isFullVideoPlayerActive) {
+        statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
       } else if (isSettingsModalOpen) {
         statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (activeTab === 'master-console') {
         statusBarColor = isDarkMode ? '#16181f' : '#ffffff';
-      } else if (isFullVideoPlayerActive) {
-        statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
       } else if (activeTab === 'notifications' || (activeTab === 'batches' && isInsideBatch)) {
         statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (activeTab === 'chatbot') {
@@ -838,11 +870,11 @@ export default function App() {
       // Update iOS status bar appearance
       const appleStatusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
       if (appleStatusBar) {
-        appleStatusBar.setAttribute('content', (isDarkMode || (isLiveRoomActive && !isDesktop)) ? 'black-translucent' : 'default');
+        appleStatusBar.setAttribute('content', isDarkMode ? 'black-translucent' : 'default');
       }
 
-      // Synchronize Android Edge-to-Edge Status Bar with current theme (light icons on black mobile player)
-      syncNativeStatusBarTheme(isLiveRoomActive && !isDesktop ? true : isDarkMode);
+      // Synchronize Android Edge-to-Edge Status Bar with current theme
+      syncNativeStatusBarTheme(isDarkMode);
     } catch (e) {
       console.warn('Theme storage and status bar sync error:', e);
     }
@@ -3798,6 +3830,9 @@ export default function App() {
         user={currentUser || cachedUser || { id: 'guest', name: 'Student', role: 'student' }}
         isInsideBatch={isInsideBatch}
       />
+
+      {/* Persistent Single-Instance Live Class Player (Supports In-App MiniPlayer & Android OS PiP) */}
+      <PersistentLiveClassHost activeTab={activeTab} isInsideBatch={isInsideBatch} />
 
       {/* Strict Single-Device Security Barrier Modal */}
       {deviceLockStatus && !deviceLockStatus.allowed && (

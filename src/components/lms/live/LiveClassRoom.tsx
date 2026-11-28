@@ -7,23 +7,44 @@ import {
   Clock,
   Layers,
   Smile,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  PictureInPicture2,
+  Play,
+  Pause,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../../lms/LmsContext';
 import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
 import { getActiveAppInstituteIdOrPrimary } from '../../../lib/masterWorkspace';
 import { getGuestDisplayName } from '../../../lib/guestIdentity';
-import { useBackHandler } from '../../../hooks/useBackNavigation';
+import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
+import { enterNativePip, isNativeAndroid, setNativePlaybackPlaying } from '../../../lib/nativeHardwareBridge';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
 import type { LiveChatMessage, LiveClassSession } from '../../../lms/types';
 
 interface LiveClassRoomProps {
   liveClass: LiveClassSession;
   onBack: () => void;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  onExpand?: () => void;
+  activeTab?: string;
+  isInsideBatch?: boolean;
 }
 
 const QUICK_EMOJIS = ['🙏', '❤️', '🔥', '👏', '😂', '🎉', '👍', '🙌', '💯', '✨', '🥳', '🚀'];
 
-export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack }) => {
+export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
+  liveClass,
+  onBack,
+  isMinimized = false,
+  onMinimize,
+  onExpand,
+  activeTab = 'home',
+  isInsideBatch = false,
+}) => {
   const { user, batches, stopLiveClass, showSecurityToast, isGuestAllowedForBatch } = useApp();
 
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
@@ -33,6 +54,12 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showEndConfirmModal, setShowEndConfirmModal] = useState(false);
   const [isEndingClass, setIsEndingClass] = useState(false);
+  const [isMobileChatCollapsed, setIsMobileChatCollapsed] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isInNativePip, setIsInNativePip] = useState(false);
+  const [isMiniControlsActive, setIsMiniControlsActive] = useState(false);
+  const wasInNativePipRef = useRef(false);
+  const miniControlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Desktop Theatre Fullscreen + Toggleable Side Chat
   const theatreRef = useRef<HTMLDivElement | null>(null);
@@ -47,12 +74,75 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
 
   useBackHandler({
     id: `live_class_room_${liveClass.id}`,
-    isOpen: true,
+    isOpen: !isMinimized && !isInNativePip,
     priority: 50,
     onBack: () => {
-      onBack();
+      if (isBrowserFullscreen()) {
+        exitBrowserFullscreen();
+        return;
+      }
+      if (onMinimize) {
+        onMinimize();
+      } else {
+        onBack();
+      }
     },
   });
+
+  // Keep native Android PiP bridge informed of active live playback
+  useEffect(() => {
+    setNativePlaybackPlaying(Boolean(isPlaying && !isStreamEnded));
+    return () => {
+      setNativePlaybackPlaying(false);
+    };
+  }, [isPlaying, isStreamEnded]);
+
+  // Listen for Android OS PiP mode changes (outside-app floating PiP window)
+  useEffect(() => {
+    const handleNativePip = (e: any) => {
+      const inPip = Boolean(e?.detail?.inPip);
+      setIsInNativePip(inPip);
+      if (wasInNativePipRef.current && !inPip) {
+        onExpand?.();
+      }
+      wasInNativePipRef.current = inPip;
+    };
+    window.addEventListener('nativePipChanged', handleNativePip);
+    return () => window.removeEventListener('nativePipChanged', handleNativePip);
+  }, [onExpand]);
+
+  const showMiniControlsForDuration = (duration = 5000) => {
+    setIsMiniControlsActive(true);
+    if (miniControlsTimeoutRef.current) clearTimeout(miniControlsTimeoutRef.current);
+    miniControlsTimeoutRef.current = setTimeout(() => {
+      setIsMiniControlsActive(false);
+      miniControlsTimeoutRef.current = null;
+    }, duration);
+  };
+
+  const handleToggleMiniPlay = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    showMiniControlsForDuration(5000);
+    const nextIsPlaying = !isPlaying;
+    try {
+      const iframes = document.querySelectorAll('iframe');
+      iframes.forEach((ifr) => {
+        if (ifr.src && (ifr.src.includes('youtube') || ifr.src.includes('youtu.be'))) {
+          ifr.contentWindow?.postMessage(
+            JSON.stringify({ event: 'command', func: nextIsPlaying ? 'playVideo' : 'pauseVideo', args: [] }),
+            '*'
+          );
+        }
+      });
+    } catch {}
+    try {
+      window.dispatchEvent(new CustomEvent('elevate_player_toggle_play', { detail: { isPlaying: nextIsPlaying } }));
+    } catch {}
+    setIsPlaying(nextIsPlaying);
+  };
+
+  const isTestMode = activeTab === 'take-test' || activeTab === 'omr-test';
+  const isBottomNavVisible = !isInsideBatch && ['home', 'batches', 'tests', 'analytics'].includes(activeTab);
 
   useEffect(() => {
     const onResize = () => setIsDesktop(window.innerWidth >= 1024);
@@ -263,38 +353,125 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
   }
 
   return (
-    <div
-      ref={theatreRef}
-      className={
-        isTheatreFullscreen
-          ? 'fixed inset-0 z-[9999] w-screen h-screen bg-black flex flex-row overflow-hidden'
-          : 'w-full h-[100dvh] lg:h-[calc(100vh-4.25rem)] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-2.5 lg:pb-2.5 overflow-hidden bg-transparent'
-      }
-    >
+    <>
+      {/* Mobile Status Bar Background Guard (Matches Video Player top safe-area) */}
+      {!isMinimized && !isInNativePip && !isTheatreFullscreen && (
+        <div className="fixed top-0 inset-x-0 h-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] bg-[#e5e9f0] dark:bg-[#0b0c10] z-50 pointer-events-none transition-colors lg:hidden" />
+      )}
+      <div
+        ref={theatreRef}
+        onClick={isMinimized && !isInNativePip ? () => onExpand?.() : undefined}
+        className={
+          isInNativePip
+            ? 'is-native-pip fixed inset-0 w-full h-full z-[99999] bg-black overflow-hidden flex items-center justify-center p-0 m-0'
+            : isTheatreFullscreen
+            ? 'fixed inset-0 z-[9999] w-screen h-screen bg-black flex flex-row overflow-hidden'
+            : isMinimized
+            ? `is-minimized fixed right-3 sm:right-5 md:right-6 ${
+                isBottomNavVisible
+                  ? 'bottom-[calc(72px+env(safe-area-inset-bottom,0px))] md:bottom-5'
+                  : 'bottom-[calc(16px+env(safe-area-inset-bottom,0px))] md:bottom-5'
+              } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-[#16181d] text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-black/10 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden cursor-pointer ${
+                !isTestMode ? 'flex flex-col' : 'hidden'
+              }`
+            : 'fixed inset-x-0 bottom-0 top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] z-[48] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-2.5 lg:pb-2.5 overflow-hidden bg-[#e5e9f0] dark:bg-[#0b0c10]'
+        }
+      >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}
       <div
         className={
-          isTheatreFullscreen
+          isInNativePip
+            ? 'w-full h-full flex items-center justify-center bg-black'
+            : isMinimized
+            ? 'w-full flex flex-col'
+            : isTheatreFullscreen
             ? 'flex-1 flex flex-row min-h-0 min-w-0 w-full h-full'
             : 'flex-1 min-h-0 flex flex-col lg:flex-row lg:gap-5'
         }
       >
-        {/* LEFT / TOP: Cloaked Video Player + Title Card (Sized so title card never clips at bottom edge) */}
+        {/* LEFT / TOP: Cloaked Video Player + Title Card (Never unmounts across Expanded / MiniPlayer / PiP) */}
         <div
           className={
-            isTheatreFullscreen
+            isInNativePip
+              ? 'w-full h-full flex items-center justify-center bg-black'
+              : isMinimized
+              ? 'w-full flex flex-col'
+              : isTheatreFullscreen
               ? 'flex-1 min-w-0 h-full flex flex-col bg-black relative'
               : 'shrink-0 lg:flex-[999_1_0%] lg:min-w-0 lg:max-w-[calc((100vh-11.75rem)*16/9)] lg:h-full lg:overflow-y-auto lg:overscroll-contain flex flex-col lg:space-y-2.5'
           }
         >
-          {/* Video Player Frame (Left-aligned, strict 16:9 matching title card width) */}
+          {/* Video Player Frame */}
           <div
             className={
-              isTheatreFullscreen
+              isInNativePip
+                ? 'w-full h-full bg-black flex items-center justify-center p-0 m-0 overflow-hidden'
+                : isMinimized
+                ? 'w-full aspect-video shrink-0 rounded-t-2xl md:rounded-t-3xl overflow-hidden relative bg-black group/minivid'
+                : isTheatreFullscreen
                 ? 'flex-1 min-h-0 w-full h-full flex items-center justify-center bg-black'
-                : 'w-full aspect-video bg-black lg:rounded-3xl overflow-hidden shrink-0'
+                : 'w-full aspect-video bg-black lg:rounded-3xl overflow-hidden shrink-0 relative'
             }
           >
+            {isMinimized && !isInNativePip && (
+              <div
+                className={`absolute inset-0 z-30 transition-opacity duration-200 pointer-events-auto select-none ${
+                  !isPlaying || isMiniControlsActive
+                    ? 'opacity-100'
+                    : 'opacity-0 group-hover/minivid:opacity-100'
+                }`}
+                onMouseEnter={() => showMiniControlsForDuration(5000)}
+                onTouchStart={() => showMiniControlsForDuration(5000)}
+                onClick={handleToggleMiniPlay}
+              >
+                <div
+                  className="absolute top-0 inset-x-0 h-14 bg-gradient-to-b from-black/80 via-black/40 to-transparent flex items-start justify-between px-2.5 pt-2 z-10"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onExpand?.();
+                    }}
+                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                    title="Expand Live Class"
+                    aria-label="Expand Live Class"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {isNativeAndroid() && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          enterNativePip();
+                        }}
+                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                        title="Float on Android Home Screen (OS PiP)"
+                        aria-label="Float on Android Home Screen"
+                      >
+                        <PictureInPicture2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onBack();
+                      }}
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-rose-600 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                      title="Leave Live Class"
+                      aria-label="Leave Live Class"
+                    >
+                      <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <CloakedVideoPlayer
               encryptedVideoId={liveClass.encryptedVideoId}
               title={liveClass.title}
@@ -303,7 +480,11 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
               lectureId={liveClass.id}
               isGuestAllowed={isGuestAllowedForLive}
               isLive={true}
+              isMini={isMinimized && !isInNativePip}
               autoPlay={true}
+              isPlayingProp={isPlaying}
+              onPlayStateChange={setIsPlaying}
+              onMinimize={onMinimize ? () => onMinimize() : undefined}
               externalFullscreenContainerRef={isDesktop ? theatreRef : undefined}
               onFullscreenChange={(fs) => {
                 if (isDesktop) setIsTheatreFullscreen(fs);
@@ -313,8 +494,42 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
             />
           </div>
 
+          {/* Minimized Bottom Strip */}
+          {isMinimized && !isInNativePip && (
+            <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#16181d] text-white">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold uppercase shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                  LIVE
+                </span>
+                <span className="text-xs font-bold truncate">{liveClass.title}</span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleMiniPlay}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-white border-none outline-none cursor-pointer bg-transparent transition"
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onExpand?.();
+                  }}
+                  className="p-1.5 rounded-full hover:bg-white/10 text-white border-none outline-none cursor-pointer bg-transparent transition"
+                  aria-label="Expand Live Class"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Compact Metadata & Status Card (Live Stream Active + End Class live here on Desktop) */}
-          {!isTheatreFullscreen && (
+          {!isTheatreFullscreen && !isMinimized && !isInNativePip && (
             <div className="px-3.5 py-2.5 lg:px-4 lg:py-3 bg-white dark:bg-[#16181f] lg:dark:bg-[#1e2028] lg:rounded-2xl shrink-0">
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center space-x-2.5 min-w-0">
@@ -353,12 +568,12 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
         </div>
 
         {/* RIGHT / BOTTOM: White Card on Desktop (Fixed height, adapts remaining width), Plain White on Mobile */}
-        {(!isTheatreFullscreen || isFullscreenChatOpen) && (
+        {!isMinimized && !isInNativePip && (!isTheatreFullscreen || isFullscreenChatOpen) && (
           <div
             className={
               isTheatreFullscreen
                 ? 'w-[300px] xl:w-[320px] h-full flex flex-col bg-white/95 dark:bg-[#12141a] text-slate-900 dark:text-white shrink-0'
-                : 'flex-1 min-h-0 lg:flex-[1_0_320px] xl:flex-[1_0_340px] 2xl:flex-[1_0_380px] lg:max-w-[440px] flex flex-col lg:h-full bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] lg:rounded-3xl lg:shadow-sm overflow-hidden'
+                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-1 lg:min-h-0' : 'flex-1 min-h-0'} lg:flex-[1_0_320px] xl:flex-[1_0_340px] 2xl:flex-[1_0_380px] lg:max-w-[440px] flex flex-col lg:h-full bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] lg:rounded-3xl lg:shadow-sm overflow-hidden`
             }
           >
             {/* Chat Header (Borderless) */}
@@ -369,12 +584,29 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
                   Live Chat
                 </h3>
               </div>
+              {!isTheatreFullscreen && (
+                <button
+                  type="button"
+                  onClick={() => setIsMobileChatCollapsed((prev) => !prev)}
+                  className="lg:hidden p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 border-none outline-none cursor-pointer bg-transparent transition"
+                  aria-label={isMobileChatCollapsed ? 'Expand Live Chat' : 'Collapse Live Chat'}
+                  title={isMobileChatCollapsed ? 'Expand Live Chat' : 'Collapse Live Chat'}
+                >
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      isMobileChatCollapsed ? '-rotate-90' : 'rotate-0'
+                    }`}
+                  />
+                </button>
+              )}
             </div>
 
             {/* Transparent Compact Messages Feed (Independent scroll only inside chat list) */}
             <div
               ref={chatScrollContainerRef}
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-1 space-y-0.5"
+              className={`${
+                isMobileChatCollapsed && !isTheatreFullscreen ? 'hidden lg:block' : ''
+              } flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-1 space-y-0.5`}
             >
               {messages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center text-xs text-slate-400 space-y-1.5">
@@ -431,7 +663,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
             {/* Pinned Bottom Borderless Chat Input Bar with Emoji Picker */}
             <form
               onSubmit={handleSendMessage}
-              className="relative px-2.5 py-2 shrink-0 bg-transparent pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+              className={`${
+                isMobileChatCollapsed && !isTheatreFullscreen ? 'hidden lg:block' : ''
+              } relative px-2.5 py-2 shrink-0 bg-transparent pb-[max(0.5rem,env(safe-area-inset-bottom))]`}
             >
               {showEmojiPicker && (
                 <div className="absolute bottom-14 left-2.5 right-2.5 p-2 rounded-2xl bg-white dark:bg-[#1e2028] shadow-lg flex flex-wrap gap-1.5 z-20">
@@ -526,5 +760,6 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
         </div>
       )}
     </div>
+    </>
   );
 };
