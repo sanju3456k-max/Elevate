@@ -202,38 +202,33 @@ export function getLectureThumbnailUrl(
   const ytId = lecture.encryptedVideoId ? deobfuscateVideoKey(lecture.encryptedVideoId) : '';
   const hasValidYtId = Boolean(ytId && ytId !== 'WUvTyaaNkzM');
   const rawThumb = (lecture.thumbnailUrl || '').trim();
+  const isYtCdnThumb = rawThumb.includes('i.ytimg.com') || rawThumb.includes('img.youtube.com');
 
   // 1. Live thumbnail proxy URLs (/api/live/...) must resolve against the Cloudflare Live Worker base URL.
   if (rawThumb.startsWith('/api/live/')) {
     return `${getLiveApiBaseUrl()}${rawThumb}`;
   }
 
-  // 2. Legacy relative /api/video-thumbnail URLs fail on Capacitor Android (https://localhost).
-  //    Prefer direct YouTube hqdefault thumbnail when encryptedVideoId is available, or production origin.
-  if (rawThumb.startsWith('/api/')) {
-    if (hasValidYtId) {
-      return `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+  // 2. Legacy relative /api/video-thumbnail URLs or YouTube CDN thumbnails:
+  //    Route via stateless Cloudflare Worker /api/live/thumb?t=<encryptedVideoId> so i.ytimg.com/vi/<ID> never leaks on client.
+  if (lecture.encryptedVideoId && (rawThumb.startsWith('/api/') || isYtCdnThumb || rawThumb === '' || rawThumb === '/assets/default-course-banner.png')) {
+    if (hasValidYtId || lecture.encryptedVideoId.trim().startsWith('enc_v2:')) {
+      return `${getLiveApiBaseUrl()}/api/live/thumb?t=${encodeURIComponent(lecture.encryptedVideoId.trim())}`;
     }
-    if (
-      typeof window !== 'undefined' &&
-      Boolean((window as any).Capacitor?.isNativePlatform?.())
-    ) {
-      return `https://labselevate.vercel.app${rawThumb}`;
-    }
-    return rawThumb;
   }
 
-  // 2. If an inline Base64 data URL, custom uploaded thumbnail (Firebase Storage, Cloudinary), or valid URL exists:
+  // 3. If an inline Base64 data URL or custom uploaded thumbnail (Firebase Storage, Cloudinary) exists:
   if (
     rawThumb !== '' &&
-    rawThumb !== '/assets/default-course-banner.png'
+    rawThumb !== '/assets/default-course-banner.png' &&
+    !isYtCdnThumb
   ) {
     return rawThumb;
   }
 
-  // 3. High-res YouTube thumbnail resolution fallback (native Android and web compatible)
-  if (hasValidYtId) {
-    return `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+  // 4. Fallback for sample/demo video if needed
+  if (ytId === 'WUvTyaaNkzM' && lecture.encryptedVideoId) {
+    return `${getLiveApiBaseUrl()}/api/live/thumb?t=${encodeURIComponent(lecture.encryptedVideoId.trim())}`;
   }
 
   return '/assets/default-course-banner.png';

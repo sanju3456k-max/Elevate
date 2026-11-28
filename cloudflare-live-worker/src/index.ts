@@ -145,6 +145,28 @@ function obfuscateVideoKey(rawId: string): string {
   return btoa(binary);
 }
 
+function deobfuscateVideoKey(encryptedKey: string): string {
+  const trimmed = String(encryptedKey || "").trim();
+  if (!trimmed) return "";
+  const direct = extractYouTubeId(trimmed);
+  if (direct) return direct;
+  try {
+    const decoded = atob(trimmed);
+    let xorStr = "";
+    for (let i = 0; i < decoded.length; i++) {
+      const charCode = decoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
+      xorStr += String.fromCharCode(charCode);
+    }
+    const uriDecoded = decodeURIComponent(xorStr);
+    const id = extractYouTubeId(uriDecoded);
+    if (id) return id;
+    const plain = extractYouTubeId(decoded);
+    return plain || "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Per-institute directory of active live classes + global live-start/end WebSocket listeners.
  */
@@ -389,6 +411,78 @@ export default {
 
     if (pathname === "/api/live/health" && request.method === "GET") {
       return jsonResponse({ ok: true, engine: "cloudflare-durable-objects" });
+    }
+
+    // Stateless thumbnail proxy for recorded & live lectures (zero Durable Object usage)
+    if (pathname === "/api/live/thumb" && request.method === "GET") {
+      const token = (url.searchParams.get("t") || "").trim();
+      if (!token) return jsonResponse({ error: "Missing token." }, 400);
+      const raw = token.startsWith("enc_v2:")
+        ? await decryptLiveVideoPayload(token)
+        : deobfuscateVideoKey(token);
+      const videoId = extractYouTubeId(raw);
+      if (!videoId) return jsonResponse({ error: "Invalid thumbnail token." }, 404);
+      let ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
+      if (!ytImg.ok) {
+        ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
+      }
+      if (!ytImg.ok) {
+        return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502);
+      }
+      return new Response(ytImg.body, {
+        status: 200,
+        headers: {
+          "Content-Type": ytImg.headers.get("Content-Type") || "image/jpeg",
+          "Cache-Control": "public, max-age=604800, immutable",
+          ...CORS_HEADERS,
+        },
+      });
+    }
+
+    // Stateless Google Drive PDF/document proxy (zero Durable Object usage)
+    if (pathname === "/api/live/doc" && request.method === "GET") {
+      const token = (url.searchParams.get("t") || "").trim();
+      if (!token) return jsonResponse({ error: "Missing token." }, 400);
+      const fileId = (token.startsWith("enc_v2:") ? await decryptLiveVideoPayload(token) : token).trim();
+      if (!/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
+        return jsonResponse({ error: "Invalid document token." }, 404);
+      }
+      const ucUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+      let docRes = await fetch(ucUrl, { redirect: "follow" });
+      if (!docRes.ok) {
+        return jsonResponse({ error: "Upstream document unavailable." }, 502);
+      }
+      const ct = (docRes.headers.get("Content-Type") || "").toLowerCase();
+      if (ct.includes("text/html")) {
+        const htmlSnippet = await docRes.text();
+        if (htmlSnippet.includes("download-form") || htmlSnippet.includes("confirm=")) {
+          const actionMatch = htmlSnippet.match(/<form[^>]*id="download-form"[^>]*action="([^"]+)"/i);
+          const baseAction = (actionMatch?.[1] || "https://drive.usercontent.google.com/download").replace(/&amp;/g, "&");
+          const params = new URLSearchParams();
+          const inputMatches = htmlSnippet.matchAll(/<input[^>]*type="hidden"[^>]*>/gi);
+          for (const m of inputMatches) {
+            const tag = m[0];
+            const nameMatch = tag.match(/name="([^"]+)"/i);
+            const valMatch = tag.match(/value="([^"]*)"/i);
+            if (nameMatch?.[1]) params.set(nameMatch[1], valMatch?.[1] || "");
+          }
+          if (!params.has("id")) params.set("id", fileId);
+          if (!params.has("export")) params.set("export", "download");
+          if (!params.has("confirm")) params.set("confirm", "t");
+          const confirmUrl = `${baseAction}${baseAction.includes("?") ? "&" : "?"}${params.toString()}`;
+          docRes = await fetch(confirmUrl, { redirect: "follow" });
+        } else {
+          return jsonResponse({ error: "Document requires authentication or is not public." }, 403);
+        }
+      }
+      return new Response(docRes.body, {
+        status: docRes.status,
+        headers: {
+          "Content-Type": docRes.headers.get("Content-Type") || "application/pdf",
+          "Cache-Control": "public, max-age=86400",
+          ...CORS_HEADERS,
+        },
+      });
     }
 
     if (pathname === "/api/live/active" && request.method === "GET") {

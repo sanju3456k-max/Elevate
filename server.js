@@ -3882,6 +3882,7 @@ var videoThumbnail_default = router10;
 import { Router as Router11 } from "express";
 import { WebSocketServer } from "ws";
 import crypto2 from "crypto";
+var OBFUSCATION_SALT3 = "EDUPULSE_SECURE_TOKEN_v1";
 var LIVE_AES_KEY = crypto2.createHash("sha256").update("EDUPULSE_LIVE_AES256_KEY_v2").digest();
 function encryptLiveVideoPayload(plainText) {
   const iv = crypto2.randomBytes(12);
@@ -3915,6 +3916,24 @@ function extractYouTubeId2(urlOrId) {
   const regExp = /(?:youtube\.com\/(?:[^/\n\s]+\/\S+\/|(?:v|e(?:mbed)?|live|shorts)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
   const match = trimmed.match(regExp);
   return match && match[1] ? match[1] : null;
+}
+function deobfuscateVideoKey2(encryptedKey) {
+  const trimmed = String(encryptedKey || "").trim();
+  if (!trimmed) return "";
+  const direct = extractYouTubeId2(trimmed);
+  if (direct) return direct;
+  try {
+    const decoded = Buffer.from(trimmed, "base64").toString("binary");
+    let xorStr = "";
+    for (let i = 0; i < decoded.length; i++) {
+      const charCode = decoded.charCodeAt(i) ^ OBFUSCATION_SALT3.charCodeAt(i % OBFUSCATION_SALT3.length);
+      xorStr += String.fromCharCode(charCode);
+    }
+    const id = extractYouTubeId2(decodeURIComponent(xorStr));
+    return id || extractYouTubeId2(decoded) || "";
+  } catch {
+    return "";
+  }
 }
 var activeLiveClasses = /* @__PURE__ */ new Map();
 var roomClients = /* @__PURE__ */ new Map();
@@ -3989,6 +4008,23 @@ liveRouter.get("/health", (_req, res) => {
     ok: true,
     activeLiveCount: activeLiveClasses.size
   });
+});
+liveRouter.get("/thumb", async (req, res) => {
+  const token = String(req.query.t || "").trim();
+  if (!token) return res.status(400).json({ error: "Missing token." });
+  const raw = token.startsWith("enc_v2:") ? decryptLiveVideoPayload(token) : deobfuscateVideoKey2(token);
+  const videoId = extractYouTubeId2(raw);
+  if (!videoId) return res.status(404).json({ error: "Invalid thumbnail token." });
+  try {
+    let ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
+    if (!ytImg.ok) ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
+    if (!ytImg.ok) return res.status(502).json({ error: "Upstream thumbnail unavailable." });
+    res.setHeader("Content-Type", ytImg.headers.get("Content-Type") || "image/jpeg");
+    res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+    return res.send(Buffer.from(await ytImg.arrayBuffer()));
+  } catch {
+    return res.status(502).json({ error: "Upstream thumbnail unavailable." });
+  }
 });
 liveRouter.post("/start", async (req, res) => {
   const { title, description, youtubeUrl, encryptedPayload, batchIds, instructorName, autoSaveAsLecture, targetChapterIds: rawTargets } = req.body || {};

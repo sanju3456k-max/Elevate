@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { motion, AnimatePresence } from 'motion/react';
+import { encryptLiveVideoPayload } from '../../../lms/security';
+import { getLiveApiBaseUrl } from '../../../lms/liveApiConfig';
 import {
   ArrowLeft,
   X,
@@ -130,7 +132,20 @@ async function fetchDriveBinaryOnNative(
   driveId: string,
   driveToken: string | null
 ): Promise<{ arrayBuffer: ArrayBuffer; contentType: string } | null> {
-  // 1. Direct Drive uc?export=download via Capacitor native HTTP (no CORS)
+  // 0. Encrypted Cloudflare Worker proxy (/api/live/doc?t=enc_v2:...) so drive.google.com & file ID never leak
+  try {
+    const encToken = await encryptLiveVideoPayload(driveId);
+    const proxyUrl = `${getLiveApiBaseUrl()}/api/live/doc?t=${encodeURIComponent(encToken)}`;
+    const proxyRes = await fetchBinaryNativeHttp(proxyUrl);
+    if (proxyRes) {
+      const pMagic = inspectMagicBytesStatic(proxyRes.arrayBuffer);
+      if (pMagic === 'pdf' || pMagic === 'image') {
+        return { arrayBuffer: proxyRes.arrayBuffer, contentType: proxyRes.contentType };
+      }
+    }
+  } catch {}
+
+  // 1. Direct Drive uc?export=download via Capacitor native HTTP (fallback)
   const ucUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveId)}`;
   const ucRes = await fetchBinaryNativeHttp(ucUrl);
   if (ucRes) {
@@ -933,7 +948,7 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
   }, []);
 
   // Direct Download
-  const handleDownload = useCallback(() => {
+  const handleDownload = useCallback(async () => {
     if (docBlobUrl) {
       const a = document.createElement('a');
       a.href = docBlobUrl;
@@ -943,10 +958,12 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
       document.body.removeChild(a);
       return;
     }
-    const dl = driveId
-      ? `https://drive.google.com/uc?export=download&id=${driveId}`
-      : rawUrl;
-    window.open(dl, '_blank');
+    if (driveId) {
+      const encToken = await encryptLiveVideoPayload(driveId);
+      window.open(`${getLiveApiBaseUrl()}/api/live/doc?t=${encodeURIComponent(encToken)}`, '_blank');
+      return;
+    }
+    window.open(rawUrl, '_blank');
   }, [docBlobUrl, driveId, rawUrl, currentItem?.title, detectedKind]);
 
   // Print

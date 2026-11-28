@@ -55,6 +55,25 @@ function obfuscateVideoKey(rawId: string): string {
   return Buffer.from(output, "binary").toString("base64");
 }
 
+function deobfuscateVideoKey(encryptedKey: string): string {
+  const trimmed = String(encryptedKey || "").trim();
+  if (!trimmed) return "";
+  const direct = extractYouTubeId(trimmed);
+  if (direct) return direct;
+  try {
+    const decoded = Buffer.from(trimmed, "base64").toString("binary");
+    let xorStr = "";
+    for (let i = 0; i < decoded.length; i++) {
+      const charCode = decoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
+      xorStr += String.fromCharCode(charCode);
+    }
+    const id = extractYouTubeId(decodeURIComponent(xorStr));
+    return id || extractYouTubeId(decoded) || "";
+  } catch {
+    return "";
+  }
+}
+
 export interface LiveChatMessageRecord {
   id: string;
   liveClassId: string;
@@ -166,6 +185,24 @@ liveRouter.get("/health", (_req, res) => {
     ok: true,
     activeLiveCount: activeLiveClasses.size,
   });
+});
+
+liveRouter.get("/thumb", async (req, res) => {
+  const token = String(req.query.t || "").trim();
+  if (!token) return res.status(400).json({ error: "Missing token." });
+  const raw = token.startsWith("enc_v2:") ? decryptLiveVideoPayload(token) : deobfuscateVideoKey(token);
+  const videoId = extractYouTubeId(raw);
+  if (!videoId) return res.status(404).json({ error: "Invalid thumbnail token." });
+  try {
+    let ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
+    if (!ytImg.ok) ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
+    if (!ytImg.ok) return res.status(502).json({ error: "Upstream thumbnail unavailable." });
+    res.setHeader("Content-Type", ytImg.headers.get("Content-Type") || "image/jpeg");
+    res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+    return res.send(Buffer.from(await ytImg.arrayBuffer()));
+  } catch {
+    return res.status(502).json({ error: "Upstream thumbnail unavailable." });
+  }
 });
 
 liveRouter.post("/start", async (req, res) => {
