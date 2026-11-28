@@ -159,6 +159,8 @@ interface AppContextType {
     youtubeUrl: string;
     batchIds: string[];
     instructorName: string;
+    autoSaveAsLecture?: boolean;
+    targetChapterIds?: Record<string, string>;
   }) => Promise<{ success: boolean; liveClass?: LiveClassSession; error?: string }>;
   stopLiveClass: (liveClassId: string) => Promise<boolean>;
   refreshLiveClasses: () => Promise<void>;
@@ -2438,13 +2440,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     youtubeUrl: string;
     batchIds: string[];
     instructorName: string;
+    autoSaveAsLecture?: boolean;
+    targetChapterIds?: Record<string, string>;
   }) => {
     try {
+      const { encryptLiveVideoPayload } = await import('./security');
+      const encryptedPayload = await encryptLiveVideoPayload(params.youtubeUrl);
       const res = await fetch(`${getLiveApiBaseUrl()}/api/live/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...params,
+          title: params.title,
+          description: params.description,
+          batchIds: params.batchIds,
+          instructorName: params.instructorName,
+          autoSaveAsLecture: params.autoSaveAsLecture,
+          targetChapterIds: params.targetChapterIds,
+          encryptedPayload,
           instituteId: getActiveAppInstituteIdOrPrimary(),
         }),
       });
@@ -2460,6 +2472,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const stopLiveClass = async (liveClassId: string) => {
+    const targetLiveClass = liveClasses.find((lc) => lc.id === liveClassId);
     try {
       const res = await fetch(`${getLiveApiBaseUrl()}/api/live/stop`, {
         method: 'POST',
@@ -2470,6 +2483,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }),
       });
       if (res.ok) {
+        if (
+          targetLiveClass &&
+          targetLiveClass.autoSaveAsLecture !== false &&
+          (user.role === 'admin' || isMasterUser(auth.currentUser))
+        ) {
+          const startedMs = Date.parse(targetLiveClass.startedAt);
+          const durationMinutes = Number.isFinite(startedMs)
+            ? Math.max(1, Math.round((Date.now() - startedMs) / 60000))
+            : 1;
+          const savedTargetNames: string[] = [];
+
+          for (const batchId of targetLiveClass.batchIds) {
+            const alreadySaved = lectures.some(
+              (l) =>
+                l.batchId === batchId &&
+                (l.sourceLiveClassId === targetLiveClass.id ||
+                  (l.encryptedVideoId === targetLiveClass.encryptedVideoId &&
+                    Date.parse(l.createdAt) >= (Number.isFinite(startedMs) ? startedMs - 60000 : 0)))
+            );
+            if (alreadySaved) continue;
+
+            const preferredChapterId = targetLiveClass.targetChapterIds?.[batchId];
+            let targetChapter =
+              (preferredChapterId
+                ? chapters.find((c) => c.id === preferredChapterId && c.batchId === batchId)
+                : undefined) ||
+              chapters.find(
+                (c) => c.batchId === batchId && /^(recorded\s+)?live\s+classes$/i.test(c.title.trim())
+              );
+
+            if (!targetChapter) {
+              targetChapter = addFolder({
+                batchId,
+                title: 'Recorded Live Classes',
+                description: 'Auto-saved recordings from Live Classes',
+              });
+            }
+
+            const order =
+              lectures.filter((l) => l.batchId === batchId && l.chapterId === targetChapter!.id).length + 1;
+
+            addLecture({
+              batchId,
+              subjectId: targetChapter.subjectId || 'sub_general',
+              chapterId: targetChapter.id,
+              title: targetLiveClass.title,
+              description: targetLiveClass.description || 'Recorded Live Class Session',
+              durationMinutes,
+              videoSourceType: 'youtube',
+              encryptedVideoId: targetLiveClass.encryptedVideoId,
+              thumbnailUrl: targetLiveClass.thumbnailUrl?.startsWith('/')
+                ? `${getLiveApiBaseUrl()}${targetLiveClass.thumbnailUrl}`
+                : targetLiveClass.thumbnailUrl || '',
+              order,
+              isFreePreview: false,
+              pdfNotes: [],
+              sourceLiveClassId: targetLiveClass.id,
+              faculty: {
+                name: targetLiveClass.instructorName || 'Elevate Labs Faculty',
+                designation: 'Live Faculty',
+                avatarUrl: '',
+              },
+            });
+
+            const batchTitle = batches.find((b) => b.id === batchId)?.title || batchId;
+            savedTargetNames.push(`${batchTitle} / ${targetChapter.title}`);
+          }
+
+          if (savedTargetNames.length > 0) {
+            showSecurityToast(`Live class ended and saved as a lecture in ${savedTargetNames.join(', ')}.`);
+          }
+        }
+
         await refreshLiveClasses();
         if (activeLiveClassId === liveClassId) setActiveLiveClassId(null);
         return true;

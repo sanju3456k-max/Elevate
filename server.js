@@ -3881,7 +3881,31 @@ var videoThumbnail_default = router10;
 // server/routes/live.ts
 import { Router as Router11 } from "express";
 import { WebSocketServer } from "ws";
-var OBFUSCATION_SALT3 = "EDUPULSE_SECURE_TOKEN_v1";
+import crypto2 from "crypto";
+var LIVE_AES_KEY = crypto2.createHash("sha256").update("EDUPULSE_LIVE_AES256_KEY_v2").digest();
+function encryptLiveVideoPayload(plainText) {
+  const iv = crypto2.randomBytes(12);
+  const cipher = crypto2.createCipheriv("aes-256-gcm", LIVE_AES_KEY, iv);
+  const enc = Buffer.concat([cipher.update(plainText, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc_v2:${Buffer.concat([iv, enc, tag]).toString("base64")}`;
+}
+function decryptLiveVideoPayload(token) {
+  const trimmed = String(token || "").trim();
+  if (!trimmed.startsWith("enc_v2:")) return trimmed;
+  try {
+    const buf = Buffer.from(trimmed.slice(7), "base64");
+    if (buf.length <= 28) return "";
+    const iv = buf.subarray(0, 12);
+    const tag = buf.subarray(buf.length - 16);
+    const enc = buf.subarray(12, buf.length - 16);
+    const decipher = crypto2.createDecipheriv("aes-256-gcm", LIVE_AES_KEY, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
+}
 function extractYouTubeId2(urlOrId) {
   if (!urlOrId) return null;
   const trimmed = String(urlOrId).trim();
@@ -3891,15 +3915,6 @@ function extractYouTubeId2(urlOrId) {
   const regExp = /(?:youtube\.com\/(?:[^/\n\s]+\/\S+\/|(?:v|e(?:mbed)?|live|shorts)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
   const match = trimmed.match(regExp);
   return match && match[1] ? match[1] : null;
-}
-function obfuscateVideoKey(rawId) {
-  const encoded = encodeURIComponent(rawId);
-  let output = "";
-  for (let i = 0; i < encoded.length; i++) {
-    const charCode = encoded.charCodeAt(i) ^ OBFUSCATION_SALT3.charCodeAt(i % OBFUSCATION_SALT3.length);
-    output += String.fromCharCode(charCode);
-  }
-  return Buffer.from(output, "binary").toString("base64");
 }
 var activeLiveClasses = /* @__PURE__ */ new Map();
 var roomClients = /* @__PURE__ */ new Map();
@@ -3940,7 +3955,9 @@ function sanitizeSessionForClient(session) {
     thumbnailUrl: session.thumbnailUrl,
     startedAt: session.startedAt,
     isLive: session.isLive,
-    ytChatSyncStatus: session.ytChatSyncStatus
+    ytChatSyncStatus: session.ytChatSyncStatus,
+    autoSaveAsLecture: session.autoSaveAsLecture,
+    targetChapterIds: session.targetChapterIds
   };
 }
 function appendChatMessage(session, msg) {
@@ -3974,8 +3991,17 @@ liveRouter.get("/health", (_req, res) => {
   });
 });
 liveRouter.post("/start", async (req, res) => {
-  const { title, description, youtubeUrl, batchIds, instructorName } = req.body || {};
-  const videoId = extractYouTubeId2(youtubeUrl);
+  const { title, description, youtubeUrl, encryptedPayload, batchIds, instructorName, autoSaveAsLecture, targetChapterIds: rawTargets } = req.body || {};
+  const targetChapterIds = {};
+  if (rawTargets && typeof rawTargets === "object" && !Array.isArray(rawTargets)) {
+    for (const [bId, chId] of Object.entries(rawTargets)) {
+      if (typeof bId === "string" && typeof chId === "string" && chId.trim()) {
+        targetChapterIds[bId] = chId.trim();
+      }
+    }
+  }
+  const rawInput = encryptedPayload ? decryptLiveVideoPayload(String(encryptedPayload)) : String(youtubeUrl || "");
+  const videoId = extractYouTubeId2(rawInput);
   if (!videoId) {
     return res.status(400).json({ error: "Invalid YouTube stream URL or Video ID." });
   }
@@ -3992,11 +4018,14 @@ liveRouter.post("/start", async (req, res) => {
     description: String(description || "Interactive Live Class Session").trim(),
     instructorName: String(instructorName || "Elevate Labs Faculty").trim(),
     batchIds,
-    encryptedVideoId: obfuscateVideoKey(videoId),
-    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    encryptedVideoId: encryptLiveVideoPayload(videoId),
+    rawVideoId: videoId,
+    thumbnailUrl: `/api/live/${encodeURIComponent(liveClassId)}/thumbnail`,
     startedAt: (/* @__PURE__ */ new Date()).toISOString(),
     isLive: true,
     ytChatSyncStatus: "no_api_key",
+    autoSaveAsLecture: autoSaveAsLecture !== false,
+    targetChapterIds,
     messages: [],
     seenMessageIds: /* @__PURE__ */ new Set()
   };
@@ -4016,6 +4045,22 @@ liveRouter.post("/start", async (req, res) => {
     liveClass: clientSession
   });
   return res.status(201).json({ liveClass: clientSession });
+});
+liveRouter.get("/:liveClassId/thumbnail", async (req, res) => {
+  const session = activeLiveClasses.get(req.params.liveClassId);
+  if (!session?.rawVideoId) {
+    return res.status(404).json({ error: "Thumbnail not found." });
+  }
+  try {
+    const ytImg = await fetch(`https://i.ytimg.com/vi/${session.rawVideoId}/hqdefault.jpg`);
+    if (!ytImg.ok) return res.status(502).json({ error: "Upstream thumbnail unavailable." });
+    res.setHeader("Content-Type", ytImg.headers.get("Content-Type") || "image/jpeg");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    const buf = Buffer.from(await ytImg.arrayBuffer());
+    return res.send(buf);
+  } catch {
+    return res.status(502).json({ error: "Upstream thumbnail unavailable." });
+  }
 });
 liveRouter.post("/stop", (req, res) => {
   const { liveClassId } = req.body || {};

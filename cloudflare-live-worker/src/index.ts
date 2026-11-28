@@ -13,10 +13,13 @@ export interface LiveSessionRecord {
   instructorName: string;
   batchIds: string[];
   encryptedVideoId: string;
+  rawVideoId?: string;
   thumbnailUrl: string;
   startedAt: string;
   isLive: boolean;
   ytChatSyncStatus: "no_api_key";
+  autoSaveAsLecture?: boolean;
+  targetChapterIds?: Record<string, string>;
 }
 
 export interface LiveChatMessageRecord {
@@ -32,7 +35,63 @@ export interface LiveChatMessageRecord {
 }
 
 const OBFUSCATION_SALT = "EDUPULSE_SECURE_TOKEN_v1";
+const LIVE_AES_KEY_SEED = "EDUPULSE_LIVE_AES256_KEY_v2";
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
+let cachedAesKeyPromise: Promise<CryptoKey> | null = null;
+function getLiveAesKey(): Promise<CryptoKey> {
+  if (!cachedAesKeyPromise) {
+    cachedAesKeyPromise = (async () => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(LIVE_AES_KEY_SEED));
+      return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    })();
+  }
+  return cachedAesKeyPromise;
+}
+
+async function encryptLiveVideoPayload(plainText: string): Promise<string> {
+  const key = await getLiveAesKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipherBuf = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    new TextEncoder().encode(plainText)
+  );
+  const cipherBytes = new Uint8Array(cipherBuf);
+  const combined = new Uint8Array(iv.length + cipherBytes.length);
+  combined.set(iv, 0);
+  combined.set(cipherBytes, iv.length);
+  let binary = "";
+  for (let i = 0; i < combined.length; i++) {
+    binary += String.fromCharCode(combined[i]);
+  }
+  return `enc_v2:${btoa(binary)}`;
+}
+
+async function decryptLiveVideoPayload(token: string): Promise<string> {
+  const trimmed = String(token || "").trim();
+  if (!trimmed.startsWith("enc_v2:")) return trimmed;
+  try {
+    const binary = atob(trimmed.slice(7));
+    const combined = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      combined[i] = binary.charCodeAt(i);
+    }
+    if (combined.length <= 12) return "";
+    const iv = combined.slice(0, 12);
+    const ciphertext = combined.slice(12);
+    const key = await getLiveAesKey();
+    const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+    return new TextDecoder().decode(plainBuf);
+  } catch {
+    return "";
+  }
+}
+
+function sanitizeSession(session: LiveSessionRecord): Omit<LiveSessionRecord, "rawVideoId"> {
+  const { rawVideoId: _omit, ...publicSession } = session;
+  return publicSession;
+}
 const MAX_ROOM_MESSAGES = 200;
 
 const CORS_HEADERS: Record<string, string> = {
@@ -106,7 +165,7 @@ export class LiveDirectoryDO extends DurableObject<Env> {
     const next = [session, ...list.filter((s) => s.id !== session.id)];
     await this.ctx.storage.put("sessions", next);
     await this.ctx.storage.setAlarm(Date.now() + SIX_HOURS_MS);
-    this.broadcast({ type: "live_class_started", liveClass: session });
+    this.broadcast({ type: "live_class_started", liveClass: sanitizeSession(session) });
   }
 
   async removeSession(liveClassId: string): Promise<boolean> {
@@ -156,8 +215,14 @@ export class LiveDirectoryDO extends DurableObject<Env> {
       const role = url.searchParams.get("role") || "student";
       const batchIdsParam = url.searchParams.get("batchIds") || "";
       const enrolledBatchIds = batchIdsParam ? batchIdsParam.split(",").filter(Boolean) : [];
-      const liveClasses = await this.listActive(role, enrolledBatchIds);
+      const liveClasses = (await this.listActive(role, enrolledBatchIds)).map(sanitizeSession);
       return jsonResponse({ liveClasses });
+    }
+    if (url.pathname === "/raw-video" && request.method === "GET") {
+      const liveClassId = url.searchParams.get("liveClassId") || "";
+      const list = await this.readSessions();
+      const found = list.find((s) => s.id === liveClassId);
+      return jsonResponse({ rawVideoId: found?.rawVideoId || null });
     }
     return jsonResponse({ ok: true });
   }
@@ -337,7 +402,10 @@ export default {
         typeof body.instituteId === "string" && body.instituteId.trim()
           ? body.instituteId.trim()
           : instituteId;
-      const videoId = extractYouTubeId(String(body.youtubeUrl || ""));
+      const rawInput = body.encryptedPayload
+        ? await decryptLiveVideoPayload(String(body.encryptedPayload))
+        : String(body.youtubeUrl || "");
+      const videoId = extractYouTubeId(rawInput);
       if (!videoId) {
         return jsonResponse({ error: "Invalid YouTube stream URL or Video ID." }, 400);
       }
@@ -350,7 +418,18 @@ export default {
         return jsonResponse({ error: "Select at least one target batch." }, 400);
       }
 
+      const rawTargets = body.targetChapterIds;
+      const targetChapterIds: Record<string, string> = {};
+      if (rawTargets && typeof rawTargets === "object" && !Array.isArray(rawTargets)) {
+        for (const [bId, chId] of Object.entries(rawTargets as Record<string, unknown>)) {
+          if (typeof bId === "string" && typeof chId === "string" && chId.trim()) {
+            targetChapterIds[bId] = chId.trim();
+          }
+        }
+      }
+
       const liveClassId = `live_${Date.now()}`;
+      const encryptedVideoId = await encryptLiveVideoPayload(videoId);
       const session: LiveSessionRecord = {
         id: liveClassId,
         instituteId: targetInstituteId,
@@ -358,11 +437,14 @@ export default {
         description: String(body.description || "Interactive Live Class Session").trim(),
         instructorName: String(body.instructorName || "Elevate Labs Faculty").trim(),
         batchIds,
-        encryptedVideoId: obfuscateVideoKey(videoId),
-        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        encryptedVideoId,
+        rawVideoId: videoId,
+        thumbnailUrl: `/api/live/${encodeURIComponent(liveClassId)}/thumbnail?instituteId=${encodeURIComponent(targetInstituteId)}`,
         startedAt: new Date().toISOString(),
         isLive: true,
         ytChatSyncStatus: "no_api_key",
+        autoSaveAsLecture: body.autoSaveAsLecture !== false,
+        targetChapterIds,
       };
 
       const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(targetInstituteId));
@@ -385,7 +467,30 @@ export default {
         }),
       });
 
-      return jsonResponse({ liveClass: session }, 201);
+      return jsonResponse({ liveClass: sanitizeSession(session) }, 201);
+    }
+
+    const thumbMatch = pathname.match(/^\/api\/live\/([^/]+)\/thumbnail$/);
+    if (thumbMatch && request.method === "GET") {
+      const liveClassId = decodeURIComponent(thumbMatch[1]);
+      const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
+      const rawRes = await dirStub.fetch(`https://do/raw-video?liveClassId=${encodeURIComponent(liveClassId)}`);
+      const rawData = (await rawRes.json().catch(() => ({}))) as { rawVideoId?: string | null };
+      if (!rawData.rawVideoId) {
+        return jsonResponse({ error: "Thumbnail not found." }, 404);
+      }
+      const ytImg = await fetch(`https://i.ytimg.com/vi/${rawData.rawVideoId}/hqdefault.jpg`);
+      if (!ytImg.ok) {
+        return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502);
+      }
+      return new Response(ytImg.body, {
+        status: 200,
+        headers: {
+          "Content-Type": ytImg.headers.get("Content-Type") || "image/jpeg",
+          "Cache-Control": "public, max-age=3600",
+          ...CORS_HEADERS,
+        },
+      });
     }
 
     if (pathname === "/api/live/stop" && request.method === "POST") {

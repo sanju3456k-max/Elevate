@@ -38,6 +38,7 @@ export interface PersonalNote {
   createdAt: string;
   updatedAt?: string;
   workspaceId?: string;
+  sourceLiveClassId?: string;
 }
 
 export interface Lecture {
@@ -65,6 +66,7 @@ export interface Lecture {
   createdAt: string;
   updatedAt?: string;
   workspaceId?: string;
+  sourceLiveClassId?: string;
 }
 
 export interface Chapter {
@@ -241,6 +243,8 @@ export interface LiveClassSession {
   startedAt: string;
   isLive: boolean;
   ytChatSyncStatus: 'synced' | 'no_api_key' | 'no_active_chat' | 'error';
+  autoSaveAsLecture?: boolean;
+  targetChapterIds?: Record<string, string>;
 }
 
 export interface LiveChatMessage {

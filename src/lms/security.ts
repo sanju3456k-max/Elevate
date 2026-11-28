@@ -8,6 +8,77 @@
 
 // Secret seed for client-side obfuscation
 const OBFUSCATION_SALT = 'EDUPULSE_SECURE_TOKEN_v1';
+const LIVE_AES_KEY_SEED = 'EDUPULSE_LIVE_AES256_KEY_v2';
+
+let cachedLiveAesKeyPromise: Promise<CryptoKey> | null = null;
+function getLiveAesKey(): Promise<CryptoKey> {
+  if (!cachedLiveAesKeyPromise) {
+    cachedLiveAesKeyPromise = (async () => {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(LIVE_AES_KEY_SEED));
+      return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    })();
+  }
+  return cachedLiveAesKeyPromise;
+}
+
+/**
+ * Encrypts a live YouTube URL or Video ID using AES-256-GCM with a random 12-byte IV.
+ * Produces `enc_v2:<base64>` so HTTP captures never see identical tokens or raw IDs.
+ */
+export async function encryptLiveVideoPayload(plainText: string): Promise<string> {
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle) {
+      return obfuscateVideoKey(plainText);
+    }
+    const key = await getLiveAesKey();
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipherBuf = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      new TextEncoder().encode(plainText)
+    );
+    const cipherBytes = new Uint8Array(cipherBuf);
+    const combined = new Uint8Array(iv.length + cipherBytes.length);
+    combined.set(iv, 0);
+    combined.set(cipherBytes, iv.length);
+    let binary = '';
+    for (let i = 0; i < combined.length; i++) {
+      binary += String.fromCharCode(combined[i]);
+    }
+    return `enc_v2:${btoa(binary)}`;
+  } catch {
+    return obfuscateVideoKey(plainText);
+  }
+}
+
+/**
+ * Decrypts `enc_v2:<base64>` AES-256-GCM tokens in memory, falling back to legacy deobfuscation.
+ */
+export async function decryptLiveVideoPayload(token: string): Promise<string> {
+  if (!token || typeof token !== 'string') return 'WUvTyaaNkzM';
+  const trimmed = token.trim();
+  if (!trimmed.startsWith('enc_v2:')) {
+    return deobfuscateVideoKey(trimmed);
+  }
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle) {
+      return 'WUvTyaaNkzM';
+    }
+    const binary = atob(trimmed.slice(7));
+    const combined = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      combined[i] = binary.charCodeAt(i);
+    }
+    if (combined.length <= 12) return 'WUvTyaaNkzM';
+    const iv = combined.slice(0, 12);
+    const ciphertext = combined.slice(12);
+    const key = await getLiveAesKey();
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
+    return new TextDecoder().decode(plainBuf);
+  } catch {
+    return 'WUvTyaaNkzM';
+  }
+}
 
 /**
  * Extracts YouTube Video ID from any normal or unlisted YouTube link.

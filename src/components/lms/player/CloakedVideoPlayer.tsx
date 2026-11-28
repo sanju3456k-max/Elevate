@@ -24,7 +24,7 @@ import {
   ChevronDown,
   MessageSquare,
 } from 'lucide-react';
-import { deobfuscateVideoKey, extractYouTubeId, formatDuration, getLectureThumbnailUrl, initDevToolsDetector, initFocusLossProtector } from '../../../lms/security';
+import { deobfuscateVideoKey, decryptLiveVideoPayload, extractYouTubeId, formatDuration, getLectureThumbnailUrl, initDevToolsDetector, initFocusLossProtector } from '../../../lms/security';
 import { requestPlaybackToken } from '../../../lms/playbackTokenService';
 import { useApp } from '../../../lms/LmsContext';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
@@ -375,7 +375,24 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     };
   }, [safeCallPlayer]);
 
-  const rawVideoId = deobfuscateVideoKey(encryptedVideoId);
+  const [rawVideoId, setRawVideoId] = useState<string>(() =>
+    encryptedVideoId?.trim().startsWith('enc_v2:') ? '' : deobfuscateVideoKey(encryptedVideoId)
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (encryptedVideoId?.trim().startsWith('enc_v2:')) {
+      decryptLiveVideoPayload(encryptedVideoId).then((id) => {
+        if (!cancelled) setRawVideoId(id);
+      });
+    } else {
+      setRawVideoId(deobfuscateVideoKey(encryptedVideoId));
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [encryptedVideoId]);
+
   const safeVideoId =
     extractYouTubeId(rawVideoId) ||
     (/^[a-zA-Z0-9_-]{11}$/.test(rawVideoId) ? rawVideoId : 'WUvTyaaNkzM');
@@ -591,6 +608,8 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
       }
       return;
     }
+
+    if (!rawVideoId) return;
 
     if (!autoPlay && !isMini) {
       setHasEverPlayed(false);

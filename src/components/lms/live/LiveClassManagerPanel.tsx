@@ -23,6 +23,7 @@ export const LiveClassManagerPanel: React.FC<{
 }) => {
   const {
     batches,
+    chapters,
     user,
     liveClasses,
     startLiveClass,
@@ -39,6 +40,8 @@ export const LiveClassManagerPanel: React.FC<{
   const [liveTargetBatchIds, setLiveTargetBatchIds] = useState<string[]>(() =>
     batches[0]?.id ? [batches[0].id] : []
   );
+  const [autoSaveAsLecture, setAutoSaveAsLecture] = useState(true);
+  const [targetChapterIds, setTargetChapterIds] = useState<Record<string, string>>({});
   const [isStartingLive, setIsStartingLive] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -78,6 +81,8 @@ export const LiveClassManagerPanel: React.FC<{
       youtubeUrl: liveUrlInput.trim(),
       batchIds: liveTargetBatchIds,
       instructorName: liveInstructorInput.trim() || 'Elevate Labs Faculty',
+      autoSaveAsLecture,
+      targetChapterIds: autoSaveAsLecture ? targetChapterIds : undefined,
     });
     setIsStartingLive(false);
 
@@ -89,6 +94,7 @@ export const LiveClassManagerPanel: React.FC<{
       setDetectedLiveYtId(null);
       setLiveTitleInput('');
       setLiveDescInput('');
+      setTargetChapterIds({});
     } else {
       const errMsg = res.error || 'Could not start live class';
       setStatusBanner({ type: 'error', text: errMsg });
@@ -246,6 +252,59 @@ export const LiveClassManagerPanel: React.FC<{
                   );
                 })}
               </div>
+            </div>
+
+            {/* Auto-Save as Recorded Lecture Option + Per-Batch Target Folder */}
+            <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-[#16181f] space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setAutoSaveAsLecture((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-2 text-left border-none outline-none cursor-pointer bg-transparent p-0"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    Auto-save as Lecture when Live Ends
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Automatically adds this recording to the selected batch folder on End Class.
+                  </div>
+                </div>
+                {autoSaveAsLecture ? (
+                  <CheckSquare className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+                ) : (
+                  <Square className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+              </button>
+
+              {autoSaveAsLecture && liveTargetBatchIds.length > 0 && (
+                <div className="space-y-2 pt-1 border-t border-slate-200/70 dark:border-white/10">
+                  {liveTargetBatchIds.map((bId) => {
+                    const batchObj = batches.find((b) => b.id === bId);
+                    const batchFolders = chapters.filter((c) => c.batchId === bId);
+                    return (
+                      <div key={bId} className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate sm:w-1/3">
+                          {batchObj?.title || bId}
+                        </span>
+                        <select
+                          value={targetChapterIds[bId] || ''}
+                          onChange={(e) =>
+                            setTargetChapterIds((prev) => ({ ...prev, [bId]: e.target.value }))
+                          }
+                          className="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1e2028] text-xs text-slate-900 dark:text-white border-none outline-none cursor-pointer"
+                        >
+                          <option value="">Auto: Recorded Live Classes folder</option>
+                          {batchFolders.map((ch) => (
+                            <option key={ch.id} value={ch.id}>
+                              {ch.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <button

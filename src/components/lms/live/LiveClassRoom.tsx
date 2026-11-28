@@ -490,7 +490,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 if (isDesktop) setIsTheatreFullscreen(fs);
               }}
               isChatOpen={isFullscreenChatOpen}
-              onToggleChat={() => setIsFullscreenChatOpen((prev) => !prev)}
+              onToggleChat={isDesktop ? () => setIsFullscreenChatOpen((prev) => !prev) : undefined}
             />
           </div>
 
