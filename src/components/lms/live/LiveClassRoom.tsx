@@ -11,6 +11,7 @@ import {
 import { useApp } from '../../../lms/LmsContext';
 import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
 import { getActiveAppInstituteIdOrPrimary } from '../../../lib/masterWorkspace';
+import { getGuestDisplayName } from '../../../lib/guestIdentity';
 import { useBackHandler } from '../../../hooks/useBackNavigation';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
 import type { LiveChatMessage, LiveClassSession } from '../../../lms/types';
@@ -142,6 +143,20 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
     };
   }, [liveClass.id]);
 
+  const isGuestSender =
+    user.role !== 'admin' &&
+    (!user.id ||
+      user.id === 'usr_guest_001' ||
+      user.id === 'guest' ||
+      user.id === 'guest-user' ||
+      user.id.startsWith('guest_') ||
+      user.email === 'guest@elevatelabs.in' ||
+      user.name === 'Guest Student');
+
+  const resolvedSenderName = isGuestSender
+    ? getGuestDisplayName() || (user.name && user.name !== 'Guest Student' ? user.name : 'Guest Student')
+    : user.name || 'Student';
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
@@ -155,8 +170,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
     const optimisticMsg: LiveChatMessage = {
       id: optimisticId,
       liveClassId: liveClass.id,
-      senderName: user.name || 'Student',
+      senderName: resolvedSenderName,
       senderRole: user.role === 'admin' ? 'admin' : 'student',
+      isGuest: isGuestSender,
       message: text,
       timestamp: new Date().toISOString(),
       source: 'app',
@@ -173,8 +189,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
             type: 'chat_message',
             clientMsgId: optimisticId,
             liveClassId: liveClass.id,
-            senderName: user.name || 'Student',
+            senderName: resolvedSenderName,
             senderRole: user.role,
+            isGuest: isGuestSender,
             message: text,
           })
         );
@@ -185,8 +202,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
           body: JSON.stringify({
             instituteId: getActiveAppInstituteIdOrPrimary(),
             clientMsgId: optimisticId,
-            senderName: user.name || 'Student',
+            senderName: resolvedSenderName,
             senderRole: user.role,
+            isGuest: isGuestSender,
             message: text,
           }),
         });
@@ -384,7 +402,15 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
                           </span>
                           {isAdmin && (
                             <span className="px-1.5 py-0.2 rounded-full bg-[#0b57d0] text-white text-[9px] font-extrabold uppercase shrink-0">
-                              Educator
+                              Admin
+                            </span>
+                          )}
+                          {!isAdmin && msg.isGuest && (
+                            <span
+                              title="Guest Mode"
+                              className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-black shrink-0"
+                            >
+                              G
                             </span>
                           )}
                         </div>
@@ -435,7 +461,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({ liveClass, onBack 
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder={`Chat as ${user.name || 'Student'}...`}
+                  placeholder={`Chat as ${resolvedSenderName}...`}
                   maxLength={500}
                   className="flex-1 px-1.5 py-1 bg-transparent text-xs text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 border-none outline-none"
                 />

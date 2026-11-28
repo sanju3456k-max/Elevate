@@ -248,6 +248,7 @@ export interface LiveChatMessage {
   liveClassId: string;
   senderName: string;
   senderRole: 'admin' | 'student';
+  isGuest?: boolean;
   message: string;
   timestamp: string;
   source: 'app' | 'youtube';

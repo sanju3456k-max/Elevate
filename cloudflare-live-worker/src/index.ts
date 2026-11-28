@@ -25,6 +25,7 @@ export interface LiveChatMessageRecord {
   liveClassId: string;
   senderName: string;
   senderRole: "admin" | "student";
+  isGuest?: boolean;
   message: string;
   timestamp: string;
   source: "app";
@@ -271,12 +272,14 @@ export class LiveRoomDO extends DurableObject<Env> {
         const cleanMsg = String(data.message).trim().slice(0, 500);
         if (!cleanMsg) return;
 
+        const senderRole = data.senderRole === "admin" ? "admin" : "student";
         const msgObj: LiveChatMessageRecord = {
           id: `app_${now}_${Math.random().toString(36).slice(2, 7)}`,
           clientMsgId: typeof data.clientMsgId === "string" ? data.clientMsgId : undefined,
           liveClassId: String(data.liveClassId),
           senderName: String(data.senderName || "Student").trim().slice(0, 80),
-          senderRole: data.senderRole === "admin" ? "admin" : "student",
+          senderRole,
+          isGuest: senderRole !== "admin" && Boolean(data.isGuest),
           message: cleanMsg,
           timestamp: new Date(now).toISOString(),
           source: "app",
@@ -436,6 +439,7 @@ export default {
             ? roomStub
             : env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
 
+        const senderRole = body.senderRole === "admin" ? "admin" : "student";
         return targetRoom.fetch("https://do/append", {
           method: "POST",
           body: JSON.stringify({
@@ -443,7 +447,8 @@ export default {
             clientMsgId: typeof body.clientMsgId === "string" ? body.clientMsgId : undefined,
             liveClassId,
             senderName: String(body.senderName || "Student").trim().slice(0, 80),
-            senderRole: body.senderRole === "admin" ? "admin" : "student",
+            senderRole,
+            isGuest: senderRole !== "admin" && Boolean(body.isGuest),
             message: cleanMsg,
             timestamp: new Date().toISOString(),
             source: "app",
