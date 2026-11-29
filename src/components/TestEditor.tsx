@@ -77,6 +77,7 @@ import {
 } from '../utils/testFormatConverter';
 import { encodeTestToShareUrl, createShareUrlAsync } from '../utils/shareUtils';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { OmrQuestionPaper } from './OmrQuestionPaper';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { EditorDiagramResizable } from './EditorDiagramResizable';
@@ -868,6 +869,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     explanation: 'Provide a question in the JSON schema.',
     points: 1,
   };
+  const previewQuestion: MathQuestion = interpolateQuestionWithFixedVars(currentQuestion);
 
   // Synchronous references to avoid stale closures in history operations
   const currentQIndexRef = useRef(currentQIndex);
@@ -3380,7 +3382,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           {currentQIndex + 1}.
                         </span>
                         <div className="flex-1 min-w-0 max-w-full text-[18px] sm:text-[19px] font-medium leading-relaxed overflow-x-auto overflow-y-hidden">
-                          <MathRenderer content={currentQuestion.text} />
+                          <MathRenderer content={previewQuestion.text} />
                         </div>
                       </div>
 
@@ -3478,7 +3480,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                                   {letter}
                                 </div>
                                 <div className="flex-1 min-w-0 max-w-full text-[17px] sm:text-[18px] font-medium leading-snug text-slate-900 dark:text-zinc-100 py-0.5">
-                                  <MathRenderer content={opt} />
+                                  <MathRenderer content={previewQuestion.options?.[optIdx] ?? opt} />
                                 </div>
 
                                 {/* Option Diagram Quick Attach / Edit Button */}
@@ -3529,7 +3531,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           <span className="w-5.5 h-5.5 rounded-full bg-[#0b57d0] text-white flex items-center justify-center font-bold text-xs">✓</span>
                         </div>
                         <div className="text-[18px] sm:text-[19px] font-medium text-slate-900 dark:text-zinc-100">
-                          <MathRenderer content={String(currentQuestion.correctAnswer ?? '')} />
+                          <MathRenderer content={String(previewQuestion.correctAnswer ?? '')} />
                         </div>
                       </div>
                     )}
@@ -3539,7 +3541,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                       <div className="p-3.5 sm:p-4 bg-amber-50/80 dark:bg-amber-950/40 rounded-2xl border-0 ring-1 ring-amber-300/40 dark:ring-amber-700/40 shadow-xs text-[18px] sm:text-[19px] font-medium text-amber-950 dark:text-amber-200 space-y-1">
                         <span className="font-bold block text-xs tracking-wider uppercase text-amber-700 dark:text-amber-400">💡 Hint:</span>
                         <div className="pt-0.5 leading-relaxed overflow-x-auto overflow-y-hidden">
-                          <MathRenderer content={currentQuestion.hint} />
+                          <MathRenderer content={previewQuestion.hint || ''} />
                         </div>
                       </div>
                     )}
@@ -3572,7 +3574,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
                         {currentQuestion.explanation && (
                           <div className="pt-0.5 text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full overflow-x-auto overflow-y-hidden text-slate-800 dark:text-zinc-200">
-                            <MathRenderer content={currentQuestion.explanation} className="text-slate-700 dark:text-zinc-300 leading-relaxed text-[18px] sm:text-[19px] font-medium" />
+                            <MathRenderer content={previewQuestion.explanation || previewQuestion.solution || ''} className="text-slate-700 dark:text-zinc-300 leading-relaxed text-[18px] sm:text-[19px] font-medium" />
                           </div>
                         )}
 

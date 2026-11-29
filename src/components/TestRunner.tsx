@@ -25,6 +25,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import type { MathTest, QuestionAnswer, TestAttempt, ActiveTestSession, MathQuestion } from '../types';
 import { isMcqQuestion, checkIsOptionCorrect, checkIsOptionSelected, normalizeQuestions } from '../types';
@@ -88,10 +89,10 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
   // Resilient Question Catalog State: Ensures questions are NEVER 0 or blank
   const [activeQuestions, setActiveQuestions] = useState<MathQuestion[]>(() => {
     if (test.questions && Array.isArray(test.questions) && test.questions.length > 0) {
-      return normalizeQuestions(test.questions);
+      return normalizeQuestions(test.questions).map(interpolateQuestionWithFixedVars);
     }
     const count = test.questionCount || 10;
-    return hydrateQuestionsForTest(test, count);
+    return hydrateQuestionsForTest(test, count).map(interpolateQuestionWithFixedVars);
   });
 
   useEffect(() => {
@@ -100,11 +101,11 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
   useEffect(() => {
     if (test.questions && Array.isArray(test.questions) && test.questions.length > 0) {
-      setActiveQuestions(normalizeQuestions(test.questions));
+      setActiveQuestions(normalizeQuestions(test.questions).map(interpolateQuestionWithFixedVars));
     } else if (test.id) {
       loadFullTestOnDemand(test.id, undefined, currentUser?.uid, (test as any).batchId).then((full) => {
         if (full && Array.isArray(full.questions) && full.questions.length > 0) {
-          setActiveQuestions(normalizeQuestions(full.questions));
+          setActiveQuestions(normalizeQuestions(full.questions).map(interpolateQuestionWithFixedVars));
         }
       });
     }

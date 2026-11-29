@@ -59,6 +59,28 @@ export function interpolateVariables(
 }
 
 /**
+ * Interpolate a MathQuestion's text, options, explanation, solution, hint, and string correctAnswer
+ * using its own `fixedVars` (or inline `{var = val}` defaults).
+ */
+export function interpolateQuestionWithFixedVars(q: MathQuestion): MathQuestion {
+  if (!q) return q;
+  const scope: Record<string, number | string> =
+    q.fixedVars && typeof q.fixedVars === 'object' ? q.fixedVars : {};
+  return {
+    ...q,
+    text: interpolateVariables(q.text, scope),
+    options: Array.isArray(q.options) ? q.options.map((opt) => interpolateVariables(opt, scope)) : [],
+    explanation: q.explanation ? interpolateVariables(q.explanation, scope) : undefined,
+    solution: q.solution ? interpolateVariables(q.solution, scope) : undefined,
+    hint: q.hint ? interpolateVariables(q.hint, scope) : undefined,
+    correctAnswer:
+      typeof q.correctAnswer === 'string'
+        ? interpolateVariables(q.correctAnswer, scope)
+        : q.correctAnswer,
+  };
+}
+
+/**
  * Pseudo-random number generator with optional seed support for reproducibility
  */
 function createRandom(seed?: number) {

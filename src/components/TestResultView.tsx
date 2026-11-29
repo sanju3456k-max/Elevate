@@ -57,7 +57,7 @@ import {
 import { TestLeaderboardModal } from './TestLeaderboardModal';
 import { explainMathQuestionHybrid } from '../lib/geminiClientService';
 import { loadScopedAttempts, saveScopedAttempts, loadFullTestOnDemand } from '../lib/storage';
-import { interpolateVariables } from '../lib/dynamicMathEngine/localMathEngine';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { MathRenderer } from './MathRenderer';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { DriveFileManager } from './DriveFileManager';
@@ -114,19 +114,6 @@ interface TestResultViewProps {
 // Using UserCustomNote imported from ../types
 
 type QuestionFilterTab = 'all' | 'attempted' | 'unattempted' | 'correct' | 'incorrect' | 'marked';
-
-function interpolateQuestionWithFixedVars(q: MathQuestion): MathQuestion {
-  if (!q) return q;
-  const scope: Record<string, number | string> = (q.fixedVars && typeof q.fixedVars === 'object') ? q.fixedVars : {};
-  return {
-    ...q,
-    text: interpolateVariables(q.text, scope),
-    options: Array.isArray(q.options) ? q.options.map((opt) => interpolateVariables(opt, scope)) : [],
-    explanation: q.explanation ? interpolateVariables(q.explanation, scope) : undefined,
-    solution: q.solution ? interpolateVariables(q.solution, scope) : undefined,
-    hint: q.hint ? interpolateVariables(q.hint, scope) : undefined,
-  };
-}
 
 export const TestResultView: React.FC<TestResultViewProps> = ({
   test,
