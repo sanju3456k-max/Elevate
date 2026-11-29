@@ -109,6 +109,8 @@ interface LiveSessionRecord {
   targetChapterIds?: Record<string, string>;
   messages: LiveChatMessageRecord[];
   seenMessageIds: Set<string>;
+  pinnedMessage?: LiveChatMessageRecord | null;
+  isChatMuted?: boolean;
 }
 
 const activeLiveClasses = new Map<string, LiveSessionRecord>();
@@ -485,14 +487,38 @@ export function attachLiveWebSocket(server: HttpServer) {
                 type: "chat_history",
                 messages: session.messages,
                 ytChatSyncStatus: session.ytChatSyncStatus,
+                pinnedMessage: session.pinnedMessage || null,
+                isChatMuted: Boolean(session.isChatMuted),
               })
             );
           }
         }
 
+        if (data.type === "pin_message" && data.liveClassId && verifiedRole === "admin") {
+          const session = activeLiveClasses.get(data.liveClassId);
+          if (!session) return;
+          session.pinnedMessage = data.message || null;
+          broadcastToRoom(session.id, { type: "chat_pinned", message: session.pinnedMessage });
+        }
+
+        if (data.type === "unpin_message" && data.liveClassId && verifiedRole === "admin") {
+          const session = activeLiveClasses.get(data.liveClassId);
+          if (!session) return;
+          session.pinnedMessage = null;
+          broadcastToRoom(session.id, { type: "chat_unpinned" });
+        }
+
+        if (data.type === "set_chat_muted" && data.liveClassId && verifiedRole === "admin") {
+          const session = activeLiveClasses.get(data.liveClassId);
+          if (!session) return;
+          session.isChatMuted = Boolean(data.muted);
+          broadcastToRoom(session.id, { type: "chat_mute_state", muted: session.isChatMuted });
+        }
+
         if (data.type === "chat_message" && data.liveClassId && data.message) {
           const session = activeLiveClasses.get(data.liveClassId);
           if (!session) return;
+          if (session.isChatMuted && verifiedRole !== "admin") return;
 
           const msgObj: LiveChatMessageRecord = {
             id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,

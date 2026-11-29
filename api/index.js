@@ -3974,7 +3974,8 @@ function isOriginAllowed(origin) {
   if (origin === "https://localhost" || origin === "capacitor://localhost") return true;
   const allowed = /* @__PURE__ */ new Set([
     "https://mock-math-test.web.app",
-    "https://mock-math-test.firebaseapp.com"
+    "https://mock-math-test.firebaseapp.com",
+    "https://labselevate.vercel.app"
   ]);
   const extra = process.env.ALLOWED_ORIGINS || "";
   for (const item of extra.split(",")) {

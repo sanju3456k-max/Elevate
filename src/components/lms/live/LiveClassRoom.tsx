@@ -15,6 +15,9 @@ import {
   Pause,
   X,
   Trash2,
+  Pin,
+  PinOff,
+  MessageSquareOff,
 } from 'lucide-react';
 import { useApp } from '../../../lms/LmsContext';
 import { auth } from '../../../lib/firebase';
@@ -53,6 +56,8 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [isStreamEnded, setIsStreamEnded] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [pinnedMessage, setPinnedMessage] = useState<LiveChatMessage | null>(null);
+  const [isChatMuted, setIsChatMuted] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showEndConfirmModal, setShowEndConfirmModal] = useState(false);
   const [isEndingClass, setIsEndingClass] = useState(false);
@@ -222,6 +227,8 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
           const data = JSON.parse(event.data);
           if (data.type === 'chat_history' && Array.isArray(data.messages)) {
             setMessages(data.messages);
+            if (data.pinnedMessage !== undefined) setPinnedMessage(data.pinnedMessage);
+            if (typeof data.isChatMuted === 'boolean') setIsChatMuted(data.isChatMuted);
           } else if (data.type === 'chat_message' && data.message) {
             setMessages((prev) => {
               const incoming = data.message as LiveChatMessage & { clientMsgId?: string };
@@ -233,6 +240,13 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             });
           } else if (data.type === 'chat_message_deleted' && data.messageId) {
             setMessages((prev) => prev.filter((m) => m.id !== data.messageId));
+            setPinnedMessage((prev) => (prev?.id === data.messageId ? null : prev));
+          } else if (data.type === 'chat_pinned') {
+            setPinnedMessage(data.message || null);
+          } else if (data.type === 'chat_unpinned') {
+            setPinnedMessage(null);
+          } else if (data.type === 'chat_mute_state' && typeof data.muted === 'boolean') {
+            setIsChatMuted(data.muted);
           } else if (data.type === 'live_class_ended' && data.liveClassId === liveClass.id) {
             setIsStreamEnded(true);
           }
@@ -291,6 +305,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     if (!messageId || isStreamEnded) return;
     // 1-tap instant removal
     setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    setPinnedMessage((prev) => (prev?.id === messageId ? null : prev));
     if (messageId.startsWith('temp_')) return;
 
     try {
@@ -326,10 +341,42 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     } catch {}
   };
 
+  const handleTogglePinMessage = (msg: LiveChatMessage) => {
+    if (user.role !== 'admin' || isStreamEnded) return;
+    const isAlreadyPinned = pinnedMessage?.id === msg.id;
+    const nextPinned = isAlreadyPinned ? null : msg;
+    setPinnedMessage(nextPinned);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify(
+          isAlreadyPinned
+            ? { type: 'unpin_message', liveClassId: liveClass.id }
+            : { type: 'pin_message', liveClassId: liveClass.id, message: msg }
+        )
+      );
+    }
+  };
+
+  const handleToggleMuteChat = () => {
+    if (user.role !== 'admin' || isStreamEnded) return;
+    const nextMuted = !isChatMuted;
+    setIsChatMuted(nextMuted);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'set_chat_muted',
+          liveClassId: liveClass.id,
+          muted: nextMuted,
+        })
+      );
+    }
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
     if (!text || isStreamEnded || isSending) return;
+    if (isChatMuted && user.role !== 'admin') return;
 
     setIsSending(true);
     setChatInput('');
@@ -672,29 +719,86 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             }
           >
             {/* Chat Header (Borderless) */}
-            <div className="px-4 pt-3 pb-2 flex items-center justify-between shrink-0 bg-transparent">
-              <div className="flex items-center space-x-2">
-                <MessageSquare className="w-[18px] h-[18px] lg:w-4 lg:h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
-                <h3 className="text-[15px] sm:text-base lg:text-sm font-extrabold text-slate-900 dark:text-white">
+            <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0 bg-transparent">
+              <div className="flex items-center space-x-2 min-w-0">
+                <MessageSquare className="w-[18px] h-[18px] lg:w-4 lg:h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+                <h3 className="text-[15px] sm:text-base lg:text-sm font-extrabold text-slate-900 dark:text-white truncate">
                   Live Chat
                 </h3>
+                {isChatMuted && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold shrink-0">
+                    <MessageSquareOff className="w-3 h-3" />
+                    <span>Muted</span>
+                  </span>
+                )}
               </div>
-              {!isTheatreFullscreen && (
-                <button
-                  type="button"
-                  onClick={() => setIsMobileChatCollapsed((prev) => !prev)}
-                  className="lg:hidden p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 border-none outline-none cursor-pointer bg-transparent transition"
-                  aria-label={isMobileChatCollapsed ? 'Expand Live Chat' : 'Collapse Live Chat'}
-                  title={isMobileChatCollapsed ? 'Expand Live Chat' : 'Collapse Live Chat'}
-                >
-                  <ChevronDown
-                    className={`w-4.5 h-4.5 transition-transform duration-200 ${
-                      isMobileChatCollapsed ? '-rotate-90' : 'rotate-0'
+              <div className="flex items-center gap-1.5 shrink-0">
+                {user.role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={handleToggleMuteChat}
+                    title={isChatMuted ? 'Unmute chat for students' : 'Mute chat for students'}
+                    aria-label={isChatMuted ? 'Unmute chat for students' : 'Mute chat for students'}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border-none outline-none cursor-pointer transition ${
+                      isChatMuted
+                        ? 'bg-amber-500 text-white hover:bg-amber-600'
+                        : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/15'
                     }`}
-                  />
-                </button>
-              )}
+                  >
+                    <MessageSquareOff className="w-3.5 h-3.5" />
+                    <span>{isChatMuted ? 'Unmute Chat' : 'Mute Chat'}</span>
+                  </button>
+                )}
+                {!isTheatreFullscreen && (
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileChatCollapsed((prev) => !prev)}
+                    className="lg:hidden p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 border-none outline-none cursor-pointer bg-transparent transition"
+                    aria-label={isMobileChatCollapsed ? 'Expand Live Chat' : 'Collapse Live Chat'}
+                    title={isMobileChatCollapsed ? 'Expand Live Chat' : 'Collapse Live Chat'}
+                  >
+                    <ChevronDown
+                      className={`w-4.5 h-4.5 transition-transform duration-200 ${
+                        isMobileChatCollapsed ? '-rotate-90' : 'rotate-0'
+                      }`}
+                    />
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Pinned Message Banner */}
+            {pinnedMessage && (!isMobileChatCollapsed || isTheatreFullscreen) && (
+              <div className="mx-2.5 mb-1.5 px-3 py-2 rounded-2xl bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/10 border border-[#0b57d0]/20 dark:border-[#a8c7fa]/20 flex items-start justify-between gap-2 shrink-0">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <Pin className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0b57d0] dark:text-[#a8c7fa]">
+                        Pinned
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">
+                        {pinnedMessage.senderName}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-800 dark:text-slate-100 break-words leading-snug mt-0.5">
+                      {pinnedMessage.message}
+                    </p>
+                  </div>
+                </div>
+                {user.role === 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePinMessage(pinnedMessage)}
+                    title="Unpin message"
+                    aria-label="Unpin message"
+                    className="p-1 rounded-full text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 border-none outline-none cursor-pointer bg-transparent shrink-0 transition"
+                  >
+                    <PinOff className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Transparent Compact Messages Feed (Independent scroll only inside chat list) */}
             <div
@@ -757,17 +861,38 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                               minute: '2-digit',
                             })}
                           </span>
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMessage(msg.id)}
-                              title="Delete message"
-                              aria-label="Delete message"
-                              className="p-1 rounded-full text-slate-400 hover:text-red-500 hover:bg-red-500/10 border-none outline-none cursor-pointer bg-transparent transition active:scale-90"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
-                            </button>
-                          )}
+                          <div className="flex items-center gap-0.5">
+                            {user.role === 'admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePinMessage(msg)}
+                                title={pinnedMessage?.id === msg.id ? 'Unpin message' : 'Pin message'}
+                                aria-label={pinnedMessage?.id === msg.id ? 'Unpin message' : 'Pin message'}
+                                className={`p-1 rounded-full border-none outline-none cursor-pointer bg-transparent transition active:scale-90 ${
+                                  pinnedMessage?.id === msg.id
+                                    ? 'text-[#0b57d0] dark:text-[#a8c7fa] bg-[#0b57d0]/10'
+                                    : 'text-slate-400 hover:text-[#0b57d0] hover:bg-[#0b57d0]/10'
+                                }`}
+                              >
+                                {pinnedMessage?.id === msg.id ? (
+                                  <PinOff className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
+                                ) : (
+                                  <Pin className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
+                                )}
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMessage(msg.id)}
+                                title="Delete message"
+                                aria-label="Delete message"
+                                className="p-1 rounded-full text-slate-400 hover:text-red-500 hover:bg-red-500/10 border-none outline-none cursor-pointer bg-transparent transition active:scale-90"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -798,32 +923,39 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center space-x-1.5 bg-[#e3e8f0] dark:bg-[#282a32] rounded-full px-3 py-1.5 lg:px-2.5 transition">
-                <button
-                  type="button"
-                  onClick={() => setShowEmojiPicker((prev) => !prev)}
-                  className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 border-none outline-none cursor-pointer bg-transparent transition shrink-0"
-                  title="Add Emoji"
-                >
-                  <Smile className="w-[18px] h-[18px] lg:w-4 lg:h-4" />
-                </button>
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder={`Chat as ${resolvedSenderName}...`}
-                  maxLength={500}
-                  className="flex-1 px-1.5 py-1 bg-transparent text-sm lg:text-xs text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 border-none outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!chatInput.trim() || isSending}
-                  className="p-2 rounded-full bg-[#0b57d0] text-white disabled:opacity-65 border-none outline-none cursor-pointer transition hover:scale-105 active:scale-95 shrink-0"
-                  title="Send Reply"
-                >
-                  <Send className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
-                </button>
-              </div>
+              {isChatMuted && user.role !== 'admin' ? (
+                <div className="flex items-center justify-center gap-2 bg-amber-500/10 text-amber-800 dark:text-amber-200 rounded-full px-3.5 py-2.5 text-xs font-semibold">
+                  <MessageSquareOff className="w-4 h-4 shrink-0" />
+                  <span>Chat is muted by the instructor.</span>
+                </div>
+              ) : (
+                <div className="flex items-center space-x-1.5 bg-[#e3e8f0] dark:bg-[#282a32] rounded-full px-3 py-1.5 lg:px-2.5 transition">
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojiPicker((prev) => !prev)}
+                    className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 border-none outline-none cursor-pointer bg-transparent transition shrink-0"
+                    title="Add Emoji"
+                  >
+                    <Smile className="w-[18px] h-[18px] lg:w-4 lg:h-4" />
+                  </button>
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder={`Chat as ${resolvedSenderName}...`}
+                    maxLength={500}
+                    className="flex-1 px-1.5 py-1 bg-transparent text-sm lg:text-xs text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 border-none outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatInput.trim() || isSending}
+                    className="p-2 rounded-full bg-[#0b57d0] text-white disabled:opacity-65 border-none outline-none cursor-pointer transition hover:scale-105 active:scale-95 shrink-0"
+                    title="Send Reply"
+                  >
+                    <Send className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         )}

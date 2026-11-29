@@ -286,10 +286,20 @@ export class LiveRoomDO extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     await this.ctx.storage.delete("messages");
+    await this.ctx.storage.delete("pinnedMessage");
+    await this.ctx.storage.delete("isChatMuted");
   }
 
   async getMessages(): Promise<LiveChatMessageRecord[]> {
     return (await this.ctx.storage.get<LiveChatMessageRecord[]>("messages")) || [];
+  }
+
+  async getPinnedMessage(): Promise<LiveChatMessageRecord | null> {
+    return (await this.ctx.storage.get<LiveChatMessageRecord | null>("pinnedMessage")) || null;
+  }
+
+  async getIsChatMuted(): Promise<boolean> {
+    return Boolean(await this.ctx.storage.get<boolean>("isChatMuted"));
   }
 
   async appendMessage(msg: LiveChatMessageRecord): Promise<LiveChatMessageRecord> {
@@ -324,6 +334,8 @@ export class LiveRoomDO extends DurableObject<Env> {
       } catch {}
     }
     await this.ctx.storage.delete("messages");
+    await this.ctx.storage.delete("pinnedMessage");
+    await this.ctx.storage.delete("isChatMuted");
   }
 
   private broadcast(payload: unknown): void {
@@ -349,9 +361,13 @@ export class LiveRoomDO extends DurableObject<Env> {
         name: verifiedName,
         role: verifiedRole,
       });
-      const history = await this.getMessages();
+      const [history, pinnedMessage, isChatMuted] = await Promise.all([
+        this.getMessages(),
+        this.getPinnedMessage(),
+        this.getIsChatMuted(),
+      ]);
       try {
-        server.send(JSON.stringify({ type: "chat_history", messages: history }));
+        server.send(JSON.stringify({ type: "chat_history", messages: history, pinnedMessage, isChatMuted }));
       } catch {}
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -388,8 +404,38 @@ export class LiveRoomDO extends DurableObject<Env> {
       const data = JSON.parse(text);
 
       if (data?.type === "subscribe") {
-        const history = await this.getMessages();
-        ws.send(JSON.stringify({ type: "chat_history", messages: history }));
+        const [history, pinnedMessage, isChatMuted] = await Promise.all([
+          this.getMessages(),
+          this.getPinnedMessage(),
+          this.getIsChatMuted(),
+        ]);
+        ws.send(JSON.stringify({ type: "chat_history", messages: history, pinnedMessage, isChatMuted }));
+        return;
+      }
+
+      if (data?.type === "pin_message" && data?.liveClassId) {
+        const att = (ws.deserializeAttachment() as { role?: "admin" | "student" } | null) || {};
+        if (att.role !== "admin") return;
+        const msg = (data.message as LiveChatMessageRecord | null) || null;
+        await this.ctx.storage.put("pinnedMessage", msg);
+        this.broadcast({ type: "chat_pinned", message: msg });
+        return;
+      }
+
+      if (data?.type === "unpin_message" && data?.liveClassId) {
+        const att = (ws.deserializeAttachment() as { role?: "admin" | "student" } | null) || {};
+        if (att.role !== "admin") return;
+        await this.ctx.storage.delete("pinnedMessage");
+        this.broadcast({ type: "chat_unpinned" });
+        return;
+      }
+
+      if (data?.type === "set_chat_muted" && data?.liveClassId) {
+        const att = (ws.deserializeAttachment() as { role?: "admin" | "student" } | null) || {};
+        if (att.role !== "admin") return;
+        const muted = Boolean(data.muted);
+        await this.ctx.storage.put("isChatMuted", muted);
+        this.broadcast({ type: "chat_mute_state", muted });
         return;
       }
 
@@ -403,6 +449,9 @@ export class LiveRoomDO extends DurableObject<Env> {
           } | null) || {};
         if (!att.uid) return; // Reject unauthenticated sockets
         const senderRole: "admin" | "student" = att.role === "admin" ? "admin" : "student";
+        if (senderRole !== "admin" && (await this.getIsChatMuted())) {
+          return;
+        }
         const now = Date.now();
         // Per-socket anti-flood throttle (900ms) for 4,000-student rooms
         if (att.lastSentMs && now - att.lastSentMs < 900 && senderRole !== "admin") {
