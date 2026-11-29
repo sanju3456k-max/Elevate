@@ -65,6 +65,11 @@ export const PullToRefreshWrapper: React.FC<PullToRefreshWrapperProps> = ({
 
     const onTouchStart = (e: TouchEvent) => {
       if (isRefreshingRef.current || e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-no-pull-refresh="true"]')) {
+        pullStateRef.current.active = false;
+        return;
+      }
       if (getTopScroll() <= 2) {
         pullStateRef.current = {
           active: true,

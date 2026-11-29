@@ -3279,7 +3279,8 @@ export default function App() {
               ['home', 'batches', 'tests', 'analytics'].includes(activeTab) &&
               !isInsideBatch &&
               !isLiveRoomActive &&
-              !isFullVideoPlayerActive
+              !isFullVideoPlayerActive &&
+              !isReportAnalysisActive
             }
             onRefresh={async () => {
               await Promise.allSettled([

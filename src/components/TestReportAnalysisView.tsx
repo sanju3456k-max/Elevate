@@ -1274,7 +1274,10 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
   }, [attempt]);
 
   return (
-    <div className={`fixed inset-0 z-50 ${APP_STYLES.page} overflow-y-auto flex flex-col font-sans select-text [scrollbar-width:thin]`}>
+    <div
+      data-no-pull-refresh="true"
+      className={`fixed inset-0 z-50 ${APP_STYLES.page} overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin]`}
+    >
       {/* Anti-Screenshot & Screen Blackout Veil */}
       {isWindowObscured && (
         <div
@@ -2216,7 +2219,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         <div
           role="region"
           aria-label={`Full Page Analysis for ${fullScreenChapter.topic}`}
-          className="fixed inset-0 z-[60] bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
+          className="fixed inset-0 z-[60] bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
         >
           {/* Transparent Clean Header Banner - Seamless with Page Body (No border line, plain surface) */}
           <header className="sticky top-0 z-30 bg-[#e5e9f0] dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0">
@@ -2485,7 +2488,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         <div
           role="dialog"
           aria-label={`Questions & Solutions for ${selectedSubtopicQuestionsModal.subtopic}`}
-          className="fixed inset-0 z-[70] bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
+          className="fixed inset-0 z-[70] bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
         >
           {/* Header Bar - Seamless with Page Body (No border line, plain surface) */}
           <header className="sticky top-0 z-30 bg-[#e5e9f0] dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0">
