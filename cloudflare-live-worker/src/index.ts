@@ -280,8 +280,32 @@ export class LiveDirectoryDO extends DurableObject<Env> {
  * Handles 3,000-4,000+ concurrent students per class with $0 outgoing broadcast fees.
  */
 export class LiveRoomDO extends DurableObject<Env> {
+  private senderRateWindow = new Map<string, number[]>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+  }
+
+  private isStudentRateLimited(senderId?: string, senderRole?: string): boolean {
+    if (senderRole === "admin" || !senderId) return false;
+    const now = Date.now();
+    const windowMs = 10_000;
+    const maxPerWindow = 5;
+    const timestamps = (this.senderRateWindow.get(senderId) || []).filter((t) => now - t < windowMs);
+    if (timestamps.length >= maxPerWindow) {
+      this.senderRateWindow.set(senderId, timestamps);
+      return true;
+    }
+    timestamps.push(now);
+    this.senderRateWindow.set(senderId, timestamps);
+    if (this.senderRateWindow.size > 1000) {
+      for (const [k, v] of this.senderRateWindow.entries()) {
+        if (v.length === 0 || now - v[v.length - 1] >= windowMs) {
+          this.senderRateWindow.delete(k);
+        }
+      }
+    }
+    return false;
   }
 
   async alarm(): Promise<void> {
@@ -382,6 +406,9 @@ export class LiveRoomDO extends DurableObject<Env> {
     }
     if (url.pathname === "/append" && request.method === "POST") {
       const msg = (await request.json()) as LiveChatMessageRecord;
+      if (this.isStudentRateLimited(msg.senderId, msg.senderRole)) {
+        return jsonResponse({ error: "Slow down! Too many messages sent." }, 429);
+      }
       const saved = await this.appendMessage(msg);
       return jsonResponse({ message: saved }, 201);
     }
@@ -457,8 +484,11 @@ export class LiveRoomDO extends DurableObject<Env> {
           return;
         }
         const now = Date.now();
-        // Per-socket anti-flood throttle (900ms) for 4,000-student rooms
+        // Per-socket anti-flood throttle (900ms) + per-UID 10s sliding window for 4,000-student rooms
         if (att.lastSentMs && now - att.lastSentMs < 900 && senderRole !== "admin") {
+          return;
+        }
+        if (this.isStudentRateLimited(att.uid, senderRole)) {
           return;
         }
         ws.serializeAttachment({ ...att, lastSentMs: now });
@@ -572,27 +602,88 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
   return null;
 }
 
-    // Stateless thumbnail proxy for recorded & live lectures (zero Durable Object usage)
+    // Stateless thumbnail proxy for recorded & live lectures (zero Durable Object usage + Edge Cached)
     if (pathname === "/api/live/thumb" && request.method === "GET") {
       const token = (url.searchParams.get("t") || "").trim();
-      if (!token) return jsonResponse({ error: "Missing token." }, 400);
+      if (!token) return jsonResponse({ error: "Missing token." }, 400, corsHeaders);
+      const cache = (caches as unknown as { default: Cache }).default;
+      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cachedRes = await cache.match(cacheKey);
+      if (cachedRes) {
+        const hitHeaders = new Headers(cachedRes.headers);
+        Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+        return new Response(cachedRes.body, { status: cachedRes.status, headers: hitHeaders });
+      }
       const raw = token.startsWith("enc_v2:")
         ? await decryptLiveVideoPayload(token)
         : deobfuscateVideoKey(token);
       const videoId = extractYouTubeId(raw);
-      if (!videoId) return jsonResponse({ error: "Invalid thumbnail token." }, 404);
+      if (!videoId) return jsonResponse({ error: "Invalid thumbnail token." }, 404, corsHeaders);
       const ytImg = await fetchYouTubeThumbnail(videoId);
       if (!ytImg) {
-        return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502);
+        return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502, corsHeaders);
       }
-      return new Response(ytImg.body, {
+      const edgeRes = new Response(ytImg.body, {
         status: 200,
         headers: {
           "Content-Type": ytImg.headers.get("Content-Type") || "image/jpeg",
           "Cache-Control": "public, max-age=604800, immutable",
-          ...CORS_HEADERS,
+          ...corsHeaders,
         },
       });
+      await cache.put(cacheKey, edgeRes.clone());
+      return edgeRes;
+    }
+
+    // Stateless YouTube oEmbed metadata proxy (Edge Cached 24h, offloads Vercel Serverless)
+    if (pathname === "/api/video-metadata" && (request.method === "POST" || request.method === "GET")) {
+      let rawInput = url.searchParams.get("id") || url.searchParams.get("token") || url.searchParams.get("url") || "";
+      if (request.method === "POST") {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        rawInput = String(body.token || body.id || body.url || rawInput || "");
+      }
+      const raw = rawInput.trim().startsWith("enc_v2:")
+        ? await decryptLiveVideoPayload(rawInput.trim())
+        : deobfuscateVideoKey(rawInput.trim());
+      const videoId = extractYouTubeId(raw) || extractYouTubeId(rawInput);
+      if (!videoId) {
+        return jsonResponse({ success: false, error: "Invalid video identifier." }, 400, corsHeaders);
+      }
+      const cache = (caches as unknown as { default: Cache }).default;
+      const metaCacheKey = new Request(`https://edge-cache.internal/video-metadata/${videoId}`, { method: "GET" });
+      const cachedMeta = await cache.match(metaCacheKey);
+      if (cachedMeta) {
+        const hitHeaders = new Headers(cachedMeta.headers);
+        Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+        return new Response(cachedMeta.body, { status: 200, headers: hitHeaders });
+      }
+      try {
+        const oembedRes = await fetch(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`
+        );
+        if (!oembedRes.ok) {
+          return jsonResponse({ success: false, error: "Metadata unavailable." }, 502, corsHeaders);
+        }
+        const oembed = (await oembedRes.json()) as { title?: string; author_name?: string };
+        const payload = {
+          success: true,
+          title: oembed.title || "",
+          author: oembed.author_name || "",
+          thumbnailUrl: `/api/live/thumb?t=${encodeURIComponent(obfuscateVideoKey(videoId))}`,
+        };
+        const edgeMetaRes = new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "public, max-age=86400",
+            ...corsHeaders,
+          },
+        });
+        await cache.put(metaCacheKey, edgeMetaRes.clone());
+        return edgeMetaRes;
+      } catch {
+        return jsonResponse({ success: false, error: "Metadata lookup failed." }, 502, corsHeaders);
+      }
     }
 
     // Stateless Google Drive PDF/document proxy (zero Durable Object usage)
@@ -736,25 +827,35 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
 
     const thumbMatch = pathname.match(/^\/api\/live\/([^/]+)\/thumbnail$/);
     if (thumbMatch && request.method === "GET") {
+      const cache = (caches as unknown as { default: Cache }).default;
+      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cachedRes = await cache.match(cacheKey);
+      if (cachedRes) {
+        const hitHeaders = new Headers(cachedRes.headers);
+        Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+        return new Response(cachedRes.body, { status: cachedRes.status, headers: hitHeaders });
+      }
       const liveClassId = decodeURIComponent(thumbMatch[1]);
       const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
       const rawRes = await dirStub.fetch(`https://do/raw-video?liveClassId=${encodeURIComponent(liveClassId)}`);
       const rawData = (await rawRes.json().catch(() => ({}))) as { rawVideoId?: string | null };
       if (!rawData.rawVideoId) {
-        return jsonResponse({ error: "Thumbnail not found." }, 404);
+        return jsonResponse({ error: "Thumbnail not found." }, 404, corsHeaders);
       }
       const ytImg = await fetchYouTubeThumbnail(rawData.rawVideoId);
       if (!ytImg) {
-        return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502);
+        return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502, corsHeaders);
       }
-      return new Response(ytImg.body, {
+      const edgeRes = new Response(ytImg.body, {
         status: 200,
         headers: {
           "Content-Type": ytImg.headers.get("Content-Type") || "image/jpeg",
           "Cache-Control": "public, max-age=3600",
-          ...CORS_HEADERS,
+          ...corsHeaders,
         },
       });
+      await cache.put(cacheKey, edgeRes.clone());
+      return edgeRes;
     }
 
     if (pathname === "/api/live/stop" && request.method === "POST") {

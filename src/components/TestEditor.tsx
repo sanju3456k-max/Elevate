@@ -4724,7 +4724,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             animate="animate"
             exit="exit"
             style={gpuAcceleratedStyle}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/40"
           >
             <motion.div 
               variants={studioModalVariants}
@@ -4771,7 +4771,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             animate="animate"
             exit="exit"
             style={gpuAcceleratedStyle}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/40"
           >
             <motion.div 
               variants={studioModalVariants}
@@ -4820,7 +4820,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             animate="animate"
             exit="exit"
             style={gpuAcceleratedStyle}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/40"
           >
             <motion.div 
               variants={studioModalVariants}

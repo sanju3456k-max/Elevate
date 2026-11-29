@@ -50,6 +50,7 @@ import {
   fetchCloudAssignedRemedialTests,
   subscribeToAssignedRemedialTests,
   publishMasterTest,
+  unpublishMasterTest,
   publishTestToBatchCatalog,
 } from './lib/masterAccount';
 import {
@@ -151,6 +152,7 @@ const PersistentLiveClassHost: React.FC<{
     setActiveLiveClassId,
     isLiveClassMinimized,
     setIsLiveClassMinimized,
+    lastLiveExpandAtRef,
   } = useApp();
   const activeLive = liveClasses.find((lc) => lc.id === activeLiveClassId);
   const prevTabRef = useRef(activeTab);
@@ -158,11 +160,15 @@ const PersistentLiveClassHost: React.FC<{
   useEffect(() => {
     if (prevTabRef.current !== activeTab) {
       prevTabRef.current = activeTab;
+      // Do NOT auto-minimize if user just clicked a LIVE button/banner to open/expand the Live Class Room
+      if (Date.now() - lastLiveExpandAtRef.current < 600) {
+        return;
+      }
       if (activeLive && !isLiveClassMinimized) {
         setIsLiveClassMinimized(true);
       }
     }
-  }, [activeTab, activeLive, isLiveClassMinimized, setIsLiveClassMinimized]);
+  }, [activeTab, activeLive, isLiveClassMinimized, setIsLiveClassMinimized, lastLiveExpandAtRef]);
 
   if (!activeLive) return null;
 
@@ -2380,9 +2386,15 @@ export default function App() {
 
   const handleDeleteTest = (testId: string) => {
     const isMaster = isMasterUser(currentUser || cachedUser);
+    const activeWs = getActiveWorkspaceForUser(currentUser?.email || cachedUser?.email);
     const targetTest = tests.find((t) => t.id === testId);
-    if (!isMaster && targetTest && !isUserPersonalTest(targetTest)) {
+    const isWorkspaceAdmin = Boolean(
+      activeWs &&
+        (!targetTest?.workspaceId || targetTest.workspaceId === activeWs.id)
+    );
+    if (!isMaster && !isWorkspaceAdmin && targetTest && !isUserPersonalTest(targetTest)) {
       console.warn('Unauthorized: Students cannot delete institutional, batch, or remedial tests:', testId);
+      showToast('Only admins or test owners can delete institutional tests.', 'error');
       return;
     }
     const targetUid = currentUser?.uid || cachedUser?.uid || null;
@@ -2391,7 +2403,10 @@ export default function App() {
     smartCoordinator.recordTest({ id: testId } as MathTest, targetUid, 'delete');
     syncHub.deleteTest(testId);
     if (targetUid && targetUid !== 'anonymous' && targetUid !== 'guest-user') {
-      deleteTestFromFirestore(testId, targetUid).catch(() => {});
+      deleteTestFromFirestore(testId, targetUid, targetTest?.workspaceId || activeWs?.id).catch(() => {});
+    }
+    if (isMaster || isWorkspaceAdmin) {
+      unpublishMasterTest(testId).catch(() => {});
     }
 
     clearScopedActiveSession(targetUid, testId);
@@ -3118,7 +3133,9 @@ export default function App() {
           onSaveTest={handleSaveTest}
           onDeleteTest={(testId) => {
             handleDeleteTest(testId);
-            setEditingTest(null);
+            if (editingTest?.id === testId) {
+              setEditingTest(null);
+            }
           }}
           onCancel={() => {
             setEditingTest(null);

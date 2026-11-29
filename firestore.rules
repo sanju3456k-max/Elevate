@@ -28,6 +28,18 @@ service cloud.firestore {
     //   - description: string (optional, <= 5000 chars)
     //   - price, originalPrice, enrolledStudentsCount: number (optional, >= 0)
     //
+    // Subcollection: batches/{batchId}/lectures/{lectureId}
+    //   - id: string (required, 1..128 chars)
+    //   - batchId: string (optional, must match parent {batchId})
+    //   - title: string (required, 1..300 chars)
+    //   - description: string (optional, <= 5000 chars)
+    //   - isFreePreview: bool (optional; when true, lecture metadata is publicly readable)
+    //   - durationMinutes, order: number (optional, >= 0)
+    //   - videoSourceType: string (optional, <= 64 chars)
+    //   - encryptedVideoId, thumbnailUrl: string (optional, <= 2000 chars)
+    //   - pdfNotes, notes, milestones: list (optional, max 100 items)
+    //   - createdAt: string (optional, <= 64 chars)
+    //
     // Collection: app_storefront/{workspaceId}
     //   - id: string (required, must match {workspaceId}, 1..128 chars)
     //   - appName: string (optional, <= 120 chars)
@@ -142,6 +154,41 @@ service cloud.firestore {
       );
     }
 
+    function isEnrolledInBatch(batchId) {
+      return isSignedIn() &&
+        batchId is string &&
+        batchId.size() > 0 &&
+        batchId.size() <= 128 && (
+          // 1. Authoritative unbounded global enrollment index by email
+          (
+            request.auth.token.email != null &&
+            exists(/databases/$(database)/documents/batch_enrollments/$(batchId + '__' + request.auth.token.email.lower().replace('[^a-z0-9]', '_'))) &&
+            get(/databases/$(database)/documents/batch_enrollments/$(batchId + '__' + request.auth.token.email.lower().replace('[^a-z0-9]', '_'))).data.status == 'active'
+          ) ||
+          // 2. Authoritative unbounded global enrollment index by phone number
+          (
+            request.auth.token.phone_number != null &&
+            exists(/databases/$(database)/documents/batch_enrollments/$(batchId + '__' + request.auth.token.phone_number.lower().replace('[^a-z0-9]', '_'))) &&
+            get(/databases/$(database)/documents/batch_enrollments/$(batchId + '__' + request.auth.token.phone_number.lower().replace('[^a-z0-9]', '_'))).data.status == 'active'
+          ) ||
+          // 3. Batch-level roster manifest fallback (/batches/{batchId}/access/roster)
+          (
+            exists(/databases/$(database)/documents/batches/$(batchId)/access/roster) && (
+              (
+                request.auth.token.email != null &&
+                get(/databases/$(database)/documents/batches/$(batchId)/access/roster).data.allowedEmails is list &&
+                request.auth.token.email.lower() in get(/databases/$(database)/documents/batches/$(batchId)/access/roster).data.allowedEmails
+              ) ||
+              (
+                request.auth.token.phone_number != null &&
+                get(/databases/$(database)/documents/batches/$(batchId)/access/roster).data.allowedPhones is list &&
+                request.auth.token.phone_number in get(/databases/$(database)/documents/batches/$(batchId)/access/roster).data.allowedPhones
+              )
+            )
+          )
+        );
+    }
+
     // Domain Validators
     function isValidMasterWorkspace(data) {
       return data.keys().hasAll(['id', 'name', 'ownerEmail', 'teamAdminEmails', 'createdAt', 'updatedAt']) &&
@@ -171,6 +218,23 @@ service cloud.firestore {
         (!('price' in data) || (data.price is number && data.price >= 0)) &&
         (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0)) &&
         (!('enrolledStudentsCount' in data) || (data.enrolledStudentsCount is number && data.enrolledStudentsCount >= 0));
+    }
+
+    function isValidBatchLecture(data, batchId) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+        (!('batchId' in data) || (data.batchId is string && data.batchId == batchId)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 5000)) &&
+        (!('isFreePreview' in data) || (data.isFreePreview is bool)) &&
+        (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes >= 0)) &&
+        (!('order' in data) || (data.order is number && data.order >= 0)) &&
+        (!('videoSourceType' in data) || (data.videoSourceType is string && data.videoSourceType.size() <= 64)) &&
+        (!('encryptedVideoId' in data) || (data.encryptedVideoId is string && data.encryptedVideoId.size() <= 2000)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 2000)) &&
+        (!('pdfNotes' in data) || (data.pdfNotes is list && data.pdfNotes.size() <= 100)) &&
+        (!('notes' in data) || (data.notes is list && data.notes.size() <= 100)) &&
+        (!('milestones' in data) || (data.milestones is list && data.milestones.size() <= 100)) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
     }
 
     function isValidAppStorefront(data, workspaceId) {
@@ -380,9 +444,14 @@ service cloud.firestore {
       }
 
       // Lectures video and resource library
+      // Free previews (isFreePreview == true) are publicly readable; paid lectures require workspace admin or active batch enrollment.
       match /lectures/{lectureId} {
-        allow read: if true;
-        allow write: if isBatchWorkspaceAdmin(batchId);
+        allow read: if resource.data.isFreePreview == true ||
+          isBatchWorkspaceAdmin(batchId) ||
+          isEnrolledInBatch(batchId);
+        allow create, update: if isBatchWorkspaceAdmin(batchId) &&
+          isValidBatchLecture(request.resource.data, batchId);
+        allow delete: if isBatchWorkspaceAdmin(batchId);
       }
 
       // 1. Batch Test Manifest (1 Read for all test cards)

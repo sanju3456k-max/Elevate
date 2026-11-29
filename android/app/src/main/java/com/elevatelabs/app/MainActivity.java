@@ -110,6 +110,11 @@ public class MainActivity extends BridgeActivity {
             registerReceiver(pipActionReceiver, filter);
         }
 
+        // 0. Runtime Anti-Tamper: Verify release signing certificate & block debuggers/hooking
+        if (!AppIntegrityGuard.verifyOrTerminate(this)) {
+            return;
+        }
+
         // 1. Enterprise Screen Protection: Prevent screenshots, screen recording, and recents thumbnail leaks
         getWindow().setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
@@ -307,6 +312,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void checkNetworkSecurityViolations() {
+        AppIntegrityGuard.verifyOrTerminate(this);
         boolean violation = isProxyOrVpnActive();
         if (getBridge() != null && getBridge().getWebView() != null) {
             final String js = String.format(

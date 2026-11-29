@@ -426,21 +426,6 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 </button>
               )}
 
-              {hasCheckedPermission && notifPermission !== 'granted' && (
-                <button
-                  type="button"
-                  id="notifications-allow-btn"
-                  onClick={handleEnableNotifications}
-                  disabled={isRequestingPermission}
-                  title="Allow instant notifications"
-                  aria-label="Allow instant notifications"
-                  className="h-7.5 px-3 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] text-xs font-bold transition active:scale-95 cursor-pointer outline-none border-0 flex items-center gap-1.5 shadow-xs"
-                >
-                  <Bell className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
-                  <span className={isDrawer ? 'hidden sm:inline' : ''}>{isRequestingPermission ? 'Enabling...' : 'Allow'}</span>
-                </button>
-              )}
-
               {unreadCount > 0 && (
                 <button
                   type="button"

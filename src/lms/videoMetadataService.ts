@@ -12,6 +12,7 @@
  */
 
 import { obfuscateVideoKey } from './security';
+import { getLiveApiBaseUrl } from './liveApiConfig';
 
 export interface VideoMetadata {
   videoId: string;
@@ -228,40 +229,49 @@ export async function fetchVideoMetadata(inputUrlOrId: string, forceRefresh = fa
   let durationSec: number | null = null;
   let serverThumbnailUrl: string | null = null;
 
-  // Tier 1: Backend video-metadata API via POST with encrypted token
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2000);
+  // Tier 1: Edge-cached Cloudflare Worker /api/video-metadata (falls back to local/Vercel /api/video-metadata)
+  const edgeBase = getLiveApiBaseUrl();
+  const metadataEndpoints = edgeBase
+    ? [`${edgeBase}/api/video-metadata`, '/api/video-metadata']
+    : ['/api/video-metadata'];
+  for (const endpoint of metadataEndpoints) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2000);
 
-    const res = await fetch('/api/video-metadata', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({ token, id: videoId, url: `https://www.youtube.com/watch?v=${videoId}` }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({ token, id: videoId, url: `https://www.youtube.com/watch?v=${videoId}` }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
 
-    if (res.ok) {
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        const data = await res.json();
-        if (data && data.success && data.title && data.title !== 'Lecture Video') {
-          detectedTitle = data.title;
-          if (data.author) detectedAuthor = data.author;
-          if (typeof data.durationSeconds === 'number' && data.durationSeconds > 0) {
-            durationSec = data.durationSeconds;
-          }
-          if (data.thumbnailUrl) {
-            serverThumbnailUrl = data.thumbnailUrl;
+      if (res.ok) {
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (data && data.success && data.title && data.title !== 'Lecture Video') {
+            detectedTitle = data.title;
+            if (data.author) detectedAuthor = data.author;
+            if (typeof data.durationSeconds === 'number' && data.durationSeconds > 0) {
+              durationSec = data.durationSeconds;
+            }
+            if (data.thumbnailUrl) {
+              serverThumbnailUrl = data.thumbnailUrl.startsWith('/') && edgeBase
+                ? `${edgeBase}${data.thumbnailUrl}`
+                : data.thumbnailUrl;
+            }
+            break;
           }
         }
       }
+    } catch {
+      // In offline or native Android app mode (no localhost express backend), fall through to next tier
     }
-  } catch (err) {
-    // In offline or native Android app mode (no localhost express backend), fall through to client probe
   }
 
   // Tier 2: Direct Client-Side YouTube oEmbed API (CORS enabled, fast, highly reliable)

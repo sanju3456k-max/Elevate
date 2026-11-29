@@ -267,29 +267,78 @@ export async function fetchMasterWorkspacesFromCloud(): Promise<MasterWorkspace[
 export function subscribeToMasterWorkspaces(
   onUpdate: (workspaces: MasterWorkspace[]) => void
 ): Unsubscribe {
-  try {
-    return onSnapshot(
-      collection(db, 'master_workspaces'),
-      (snap) => {
-        const list: MasterWorkspace[] = [];
-        snap.forEach((d) => {
-          if (d.exists()) {
-            list.push(normalizeWorkspace({ ...d.data(), id: d.id }));
+  let unsubFirestore: (() => void) | null = null;
+  let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
+
+  const attach = () => {
+    if (disposed || unsubFirestore) return;
+    try {
+      unsubFirestore = onSnapshot(
+        collection(db, 'master_workspaces'),
+        (snap) => {
+          const list: MasterWorkspace[] = [];
+          snap.forEach((d) => {
+            if (d.exists()) {
+              list.push(normalizeWorkspace({ ...d.data(), id: d.id }));
+            }
+          });
+          if (!list.some((w) => w.id === PRIMARY_WORKSPACE_ID)) {
+            list.unshift(DEFAULT_PRIMARY_WORKSPACE);
           }
-        });
-        if (!list.some((w) => w.id === PRIMARY_WORKSPACE_ID)) {
-          list.unshift(DEFAULT_PRIMARY_WORKSPACE);
+          saveCachedMasterWorkspaces(list);
+          onUpdate(list);
+        },
+        (err) => {
+          console.warn('Master workspaces snapshot error:', err);
         }
-        saveCachedMasterWorkspaces(list);
-        onUpdate(list);
-      },
-      (err) => {
-        console.warn('Master workspaces snapshot error:', err);
+      );
+    } catch {
+      unsubFirestore = null;
+    }
+  };
+
+  const detach = () => {
+    if (unsubFirestore) {
+      try {
+        unsubFirestore();
+      } catch {}
+      unsubFirestore = null;
+    }
+  };
+
+  const handleVisibility = () => {
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      if (hiddenTimer) clearTimeout(hiddenTimer);
+      hiddenTimer = setTimeout(() => {
+        hiddenTimer = null;
+        if (document.visibilityState === 'hidden') detach();
+      }, 30_000);
+    } else {
+      if (hiddenTimer) {
+        clearTimeout(hiddenTimer);
+        hiddenTimer = null;
       }
-    );
-  } catch {
-    return () => {};
+      attach();
+    }
+  };
+
+  if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+    attach();
   }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
+
+  return () => {
+    disposed = true;
+    if (hiddenTimer) clearTimeout(hiddenTimer);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
+    detach();
+  };
 }
 
 async function persistWorkspace(ws: MasterWorkspace): Promise<MasterWorkspace> {

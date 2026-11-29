@@ -1773,13 +1773,26 @@ export async function updateTestQuestionsInFirestore(
   }
 }
 
-export async function deleteTestFromFirestore(testId: string, userId?: string | null): Promise<void> {
+export async function deleteTestFromFirestore(
+  testId: string,
+  userId?: string | null,
+  workspaceId?: string | null
+): Promise<void> {
   if (!testId || isOfflineLocalOnlyMode()) return;
   fullTestCache.delete(testId);
   testsCache.clear();
   searchResultsCache.clear();
 
   const currentUid = userId || auth.currentUser?.uid;
+
+  // 0. Delete from master_workspaces/{workspaceId}/tests/{testId} if workspaceId is known
+  if (workspaceId) {
+    try {
+      await deleteDoc(doc(db, 'master_workspaces', workspaceId, 'tests', testId));
+    } catch (e) {
+      console.warn(`Could not delete test ${testId} from workspace ${workspaceId}:`, e);
+    }
+  }
 
   // 1. Delete from user subcollection users/{userId}/tests/{testId}
   if (currentUid && currentUid !== 'anonymous' && currentUid !== 'guest-user') {

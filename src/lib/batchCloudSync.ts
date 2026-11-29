@@ -1052,7 +1052,9 @@ export async function fetchBatchCurriculumFromFirestore(
   try {
     const [chaptersSnap, lecturesSnap] = await Promise.all([
       getDocs(collection(db, 'batches', batchId, 'chapters')),
-      getDocs(collection(db, 'batches', batchId, 'lectures')),
+      getDocs(collection(db, 'batches', batchId, 'lectures')).catch(() =>
+        getDocs(query(collection(db, 'batches', batchId, 'lectures'), where('isFreePreview', '==', true)))
+      ),
     ]);
     const cloudChapters = mapChaptersSnapshot(batchId, chaptersSnap);
     const cloudLectures = mapLecturesSnapshot(batchId, lecturesSnap);

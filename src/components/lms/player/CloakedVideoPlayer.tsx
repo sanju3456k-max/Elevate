@@ -99,6 +99,29 @@ const IS_IOS_DEVICE =
   (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
+// Global single-player coordinator: guarantees at most ONE CloakedVideoPlayer plays at any time across the entire app
+const activePlayerRegistry = new Map<string, () => void>();
+let currentActivePlayerInstanceId: string | null = null;
+
+function claimGlobalActivePlayer(instanceId: string) {
+  if (currentActivePlayerInstanceId && currentActivePlayerInstanceId !== instanceId) {
+    const pausePrevious = activePlayerRegistry.get(currentActivePlayerInstanceId);
+    if (pausePrevious) {
+      try {
+        pausePrevious();
+      } catch {}
+    }
+  }
+  currentActivePlayerInstanceId = instanceId;
+}
+
+function releaseGlobalActivePlayer(instanceId: string) {
+  activePlayerRegistry.delete(instanceId);
+  if (currentActivePlayerInstanceId === instanceId) {
+    currentActivePlayerInstanceId = null;
+  }
+}
+
 export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   encryptedVideoId,
   title,
@@ -126,6 +149,25 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
   const playerContainerId = useRef(`yt-player-${Math.random().toString(36).substring(2, 9)}`);
+
+  // Register this player instance with the global single-player coordinator
+  useEffect(() => {
+    const instanceId = playerContainerId.current;
+    activePlayerRegistry.set(instanceId, () => {
+      try {
+        if (playerRef.current && typeof playerRef.current.pauseVideo === 'function') {
+          playerRef.current.pauseVideo();
+        }
+      } catch {}
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+      setIsBufferingOrStarting(false);
+      onPlayStateChangeRef.current?.(false);
+    });
+    return () => {
+      releaseGlobalActivePlayer(instanceId);
+    };
+  }, []);
 
   // 1. Ephemeral Playback Token & Batch Access Verification State
   const [authStatus, setAuthStatus] = useState<'verifying' | 'authorized' | 'denied'>('verifying');
@@ -675,6 +717,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               // Phase 2: Send the videoId strictly through encrypted postMessage command
               if (shouldPlay) {
                 try {
+                  claimGlobalActivePlayer(playerContainerId.current);
                   event.target.loadVideoById({
                     videoId: safeVideoId,
                     startSeconds: startSec,
@@ -778,6 +821,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               } catch {}
 
               if (event.data === 1) {
+                claimGlobalActivePlayer(playerContainerId.current);
                 isPlayingRef.current = true;
                 setIsPlaying(true);
                 setIsWindowObscured(false);
@@ -1191,6 +1235,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
   // Control Handlers
   const handleStartPlayback = () => {
+    claimGlobalActivePlayer(playerContainerId.current);
     setIsBufferingOrStarting(true);
     showControlsForDuration(5000);
     safeCallPlayer((p) => {
@@ -1225,6 +1270,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     }
     safeCallPlayer((p) => {
       if (p.playVideo) {
+        claimGlobalActivePlayer(playerContainerId.current);
         p.playVideo();
         isPlayingRef.current = true;
         setIsPlaying(true);

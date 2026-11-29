@@ -9,7 +9,7 @@ import {
   normalizeQuestions,
   checkIsOptionCorrect
 } from '../types';
-import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests } from './storage';
+import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests, getAllDeletedTestIds } from './storage';
 import { secureStorage } from './secureStorage';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
 import { syncBatchTestToFirestore } from './batchCloudSync';
@@ -782,6 +782,7 @@ export function mergePublishedMasterTests(
   const published = getGlobalPublishedTests();
   const testMap = new Map<string, MathTest>();
   const enrolledBatchIds = getUserEnrolledBatchIds(currentUser, isUserMaster);
+  const deletedIds = getAllDeletedTestIds(currentUser?.uid || null);
 
   // Read available batch tests from secure storage or localStorage
   let rawBatchTests: any[] = [];
@@ -806,7 +807,7 @@ export function mergePublishedMasterTests(
   // Helper to add a batch test card to testMap
   const addBatchTestToMap = (bt: any) => {
     const tid = bt.testId || bt.id;
-    if (!tid || isDeprecatedTest(bt)) return;
+    if (!tid || isDeprecatedTest(bt) || deletedIds.has(tid)) return;
 
     // Filter by enrollment: If not Master, user must be enrolled in bt.batchId
     if (!isUserMaster && bt.batchId && !enrolledBatchIds.has(bt.batchId)) {
@@ -881,7 +882,7 @@ export function mergePublishedMasterTests(
   // 1. Master-only global published tests (Students NEVER see Master Console tests unless published to their enrolled batch)
   if (isUserMaster) {
     published.forEach((t) => {
-      if (t && t.id && !isDeprecatedTest(t)) {
+      if (t && t.id && !isDeprecatedTest(t) && !deletedIds.has(t.id)) {
         const qLen = Array.isArray(t.questions) && t.questions.length > 0 ? t.questions.length : 0;
         const count = qLen || t.questionCount || (t as any).questionsCount || 25;
         const dur = getTestDurationMinutes(t);
@@ -900,7 +901,7 @@ export function mergePublishedMasterTests(
   const sampleIds = new Set(SAMPLE_MATH_TESTS.map((s) => s.id));
   const currentUid = currentUser?.uid || null;
   userTests.forEach((t) => {
-    if (!t || !t.id || isDeprecatedTest(t)) return;
+    if (!t || !t.id || isDeprecatedTest(t) || deletedIds.has(t.id)) return;
     if (!isUserMaster) {
       // Never leak hardcoded sample tests or other users' / global master tests to students
       if (sampleIds.has(t.id) || t.id.startsWith('sample-') || t.id.startsWith('math-')) return;
