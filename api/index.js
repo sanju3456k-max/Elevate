@@ -3878,12 +3878,118 @@ var videoThumbnail_default = router10;
 // server/routes/live.ts
 import { Router as Router11 } from "express";
 import { WebSocketServer } from "ws";
+import crypto3 from "crypto";
+
+// server/lib/firebaseAuth.ts
 import crypto2 from "crypto";
+var FIREBASE_PROJECT_ID_DEFAULT = process.env.FIREBASE_PROJECT_ID || "mock-math-test";
+var GOOGLE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+var DEFAULT_ADMIN_EMAILS = ["sanju3456k@gmail.com"];
+var cachedKeys = /* @__PURE__ */ new Map();
+var cacheExpiresAt = 0;
+function decodeJwtPart(part) {
+  try {
+    const json = Buffer.from(part, "base64url").toString("utf8");
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+async function getGooglePublicKey(kid) {
+  const now = Date.now();
+  if (now < cacheExpiresAt && cachedKeys.has(kid)) {
+    return cachedKeys.get(kid) || null;
+  }
+  try {
+    const res = await fetch(GOOGLE_JWKS_URL);
+    if (!res.ok) return cachedKeys.get(kid) || null;
+    const cc = res.headers.get("Cache-Control") || "";
+    const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+    const ttlSeconds = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
+    const data = await res.json();
+    const nextMap = /* @__PURE__ */ new Map();
+    for (const jwk of data.keys || []) {
+      if (!jwk.kid || jwk.kty !== "RSA") continue;
+      const keyObj = crypto2.createPublicKey({
+        key: { kty: "RSA", n: jwk.n, e: jwk.e },
+        format: "jwk"
+      });
+      nextMap.set(jwk.kid, keyObj);
+    }
+    cachedKeys = nextMap;
+    cacheExpiresAt = now + ttlSeconds * 1e3;
+    return cachedKeys.get(kid) || null;
+  } catch {
+    return cachedKeys.get(kid) || null;
+  }
+}
+async function verifyFirebaseToken(token, projectId = FIREBASE_PROJECT_ID_DEFAULT) {
+  const trimmed = String(token || "").trim();
+  const parts = trimmed.split(".");
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = decodeJwtPart(headerB64);
+  const payload = decodeJwtPart(payloadB64);
+  if (!header || !payload) return null;
+  if (header.alg !== "RS256" || !header.kid) return null;
+  if (payload.aud !== projectId) return null;
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
+  if (!payload.sub || typeof payload.sub !== "string") return null;
+  const nowSec = Math.floor(Date.now() / 1e3);
+  if (typeof payload.exp !== "number" || payload.exp <= nowSec) return null;
+  if (typeof payload.iat !== "number" || payload.iat > nowSec + 300) return null;
+  const provider = payload.firebase?.sign_in_provider || null;
+  if (provider === "anonymous") return null;
+  const publicKey = await getGooglePublicKey(header.kid);
+  if (!publicKey) return null;
+  const sigBuf = Buffer.from(sigB64, "base64url");
+  const isValid = crypto2.verify(
+    "RSA-SHA256",
+    Buffer.from(`${headerB64}.${payloadB64}`),
+    publicKey,
+    sigBuf
+  );
+  if (!isValid) return null;
+  return {
+    uid: payload.sub,
+    email: typeof payload.email === "string" ? payload.email.toLowerCase().trim() : null,
+    emailVerified: Boolean(payload.email_verified),
+    name: typeof payload.name === "string" ? payload.name.trim() : null,
+    signInProvider: provider
+  };
+}
+function resolveUserRole(user) {
+  if (!user.email || !user.emailVerified) return "student";
+  const allowlist = new Set(DEFAULT_ADMIN_EMAILS);
+  const extra = process.env.ADMIN_EMAILS || "";
+  for (const item of extra.split(",")) {
+    const normalized = item.trim().toLowerCase();
+    if (normalized) allowlist.add(normalized);
+  }
+  return allowlist.has(user.email) ? "admin" : "student";
+}
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (origin === "https://localhost" || origin === "capacitor://localhost") return true;
+  const allowed = /* @__PURE__ */ new Set([
+    "https://mock-math-test.web.app",
+    "https://mock-math-test.firebaseapp.com"
+  ]);
+  const extra = process.env.ALLOWED_ORIGINS || "";
+  for (const item of extra.split(",")) {
+    const normalized = item.trim().replace(/\/+$/, "");
+    if (normalized) allowed.add(normalized);
+  }
+  return allowed.has(origin.replace(/\/+$/, ""));
+}
+
+// server/routes/live.ts
 var OBFUSCATION_SALT3 = "EDUPULSE_SECURE_TOKEN_v1";
-var LIVE_AES_KEY = crypto2.createHash("sha256").update("EDUPULSE_LIVE_AES256_KEY_v2").digest();
+var LIVE_AES_KEY = crypto3.createHash("sha256").update("EDUPULSE_LIVE_AES256_KEY_v2").digest();
 function encryptLiveVideoPayload(plainText) {
-  const iv = crypto2.randomBytes(12);
-  const cipher = crypto2.createCipheriv("aes-256-gcm", LIVE_AES_KEY, iv);
+  const iv = crypto3.randomBytes(12);
+  const cipher = crypto3.createCipheriv("aes-256-gcm", LIVE_AES_KEY, iv);
   const enc = Buffer.concat([cipher.update(plainText, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `enc_v2:${Buffer.concat([iv, enc, tag]).toString("base64")}`;
@@ -3897,7 +4003,7 @@ function decryptLiveVideoPayload(token) {
     const iv = buf.subarray(0, 12);
     const tag = buf.subarray(buf.length - 16);
     const enc = buf.subarray(12, buf.length - 16);
-    const decipher = crypto2.createDecipheriv("aes-256-gcm", LIVE_AES_KEY, iv);
+    const decipher = crypto3.createDecipheriv("aes-256-gcm", LIVE_AES_KEY, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
   } catch {
@@ -3976,14 +4082,42 @@ function appendChatMessage(session, msg) {
 }
 var liveRouter = Router11();
 liveRouter.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
+  const origin = req.headers.origin;
+  if (origin && isOriginAllowed(origin)) {
+    res.header("Access-Control-Allow-Origin", origin);
+    res.header("Vary", "Origin");
+  }
   res.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.header("Access-Control-Allow-Headers", "Content-Type,Authorization");
   if (req.method === "OPTIONS") {
+    if (origin && !isOriginAllowed(origin)) {
+      return res.sendStatus(403);
+    }
     return res.sendStatus(204);
   }
   next();
 });
+async function requireSignedInUser(req, res, next) {
+  const authHeader = req.headers.authorization || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() || (typeof req.query.token === "string" ? req.query.token : "");
+  if (!token) {
+    return res.status(401).json({ error: "Authentication required." });
+  }
+  const user = await verifyFirebaseToken(token);
+  if (!user) {
+    return res.status(401).json({ error: "Invalid or expired authentication token." });
+  }
+  req.verifiedUser = user;
+  req.verifiedRole = resolveUserRole(user);
+  return next();
+}
+function requireAdminRole(req, res, next) {
+  if (req.verifiedRole !== "admin") {
+    return res.status(403).json({ error: "Admin privileges required." });
+  }
+  return next();
+}
 liveRouter.get("/health", (_req, res) => {
   res.json({
     ok: true,
@@ -4013,7 +4147,7 @@ liveRouter.get("/thumb", async (req, res) => {
     return res.status(502).json({ error: "Upstream thumbnail unavailable." });
   }
 });
-liveRouter.post("/start", async (req, res) => {
+liveRouter.post("/start", requireSignedInUser, requireAdminRole, async (req, res) => {
   const { title, description, youtubeUrl, encryptedPayload, batchIds, instructorName, autoSaveAsLecture, targetChapterIds: rawTargets } = req.body || {};
   const targetChapterIds = {};
   if (rawTargets && typeof rawTargets === "object" && !Array.isArray(rawTargets)) {
@@ -4085,7 +4219,7 @@ liveRouter.get("/:liveClassId/thumbnail", async (req, res) => {
     return res.status(502).json({ error: "Upstream thumbnail unavailable." });
   }
 });
-liveRouter.post("/stop", (req, res) => {
+liveRouter.post("/stop", requireSignedInUser, requireAdminRole, (req, res) => {
   const { liveClassId } = req.body || {};
   const session = activeLiveClasses.get(liveClassId);
   if (!session) {
@@ -4098,8 +4232,8 @@ liveRouter.post("/stop", (req, res) => {
   broadcastToRoom("global", { type: "live_class_ended", liveClassId });
   return res.json({ ok: true, liveClassId });
 });
-liveRouter.get("/active", (req, res) => {
-  const role = req.query.role === "admin" ? "admin" : "student";
+liveRouter.get("/active", requireSignedInUser, (req, res) => {
+  const role = req.verifiedRole === "admin" ? "admin" : "student";
   const batchIdsParam = typeof req.query.batchIds === "string" ? req.query.batchIds : "";
   const enrolledBatchIds = batchIdsParam ? batchIdsParam.split(",").filter(Boolean) : [];
   const list = [];
@@ -4112,7 +4246,7 @@ liveRouter.get("/active", (req, res) => {
   }
   res.json({ liveClasses: list });
 });
-liveRouter.get("/:id/chat", (req, res) => {
+liveRouter.get("/:id/chat", requireSignedInUser, (req, res) => {
   const session = activeLiveClasses.get(req.params.id);
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
@@ -4122,23 +4256,26 @@ liveRouter.get("/:id/chat", (req, res) => {
     ytChatSyncStatus: session.ytChatSyncStatus
   });
 });
-liveRouter.post("/:id/chat", async (req, res) => {
+liveRouter.post("/:id/chat", requireSignedInUser, async (req, res) => {
   const session = activeLiveClasses.get(req.params.id);
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
-  const { senderId, senderName, senderRole, isGuest, clientMsgId, message } = req.body || {};
+  const { senderName, clientMsgId, message } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: "Message cannot be empty." });
   }
+  const user = req.verifiedUser;
+  const role = req.verifiedRole === "admin" ? "admin" : "student";
+  const fallbackName = user.name || user.email?.split("@")[0] || "Student";
   const msgObj = {
     id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     clientMsgId: typeof clientMsgId === "string" ? clientMsgId : void 0,
     liveClassId: session.id,
-    senderId: typeof senderId === "string" ? senderId : void 0,
-    senderName: String(senderName || "Student").trim(),
-    senderRole: senderRole === "admin" ? "admin" : "student",
-    isGuest: senderRole !== "admin" && Boolean(isGuest),
+    senderId: user.uid,
+    senderName: String(senderName || fallbackName).trim().slice(0, 80),
+    senderRole: role,
+    isGuest: false,
     message: String(message).trim().slice(0, 500),
     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
     source: "app"
@@ -4161,14 +4298,13 @@ function deleteSessionChatMessage(session, messageId, requesterId, requesterRole
   });
   return true;
 }
-liveRouter.delete("/:id/chat/:msgId", (req, res) => {
+liveRouter.delete("/:id/chat/:msgId", requireSignedInUser, (req, res) => {
   const session = activeLiveClasses.get(req.params.id);
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
-  const body = req.body || {};
-  const requesterId = typeof body.senderId === "string" ? body.senderId : typeof req.query.senderId === "string" ? req.query.senderId : void 0;
-  const requesterRole = typeof body.senderRole === "string" ? body.senderRole : typeof req.query.senderRole === "string" ? req.query.senderRole : void 0;
+  const requesterId = req.verifiedUser?.uid;
+  const requesterRole = req.verifiedRole;
   const deleted = deleteSessionChatMessage(session, req.params.msgId, requesterId, requesterRole);
   if (!deleted) {
     return res.status(403).json({ error: "Message not found or permission denied." });

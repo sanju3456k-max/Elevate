@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../../lms/LmsContext';
+import { auth } from '../../../lib/firebase';
 import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
 import { getActiveAppInstituteIdOrPrimary } from '../../../lib/masterWorkspace';
 import { getGuestDisplayName } from '../../../lib/guestIdentity';
@@ -171,43 +172,20 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   useEffect(() => {
     let isMounted = true;
     const instituteId = getActiveAppInstituteIdOrPrimary();
-    const ws = new WebSocket(getLiveWsUrl({ instituteId, liveClassId: liveClass.id }));
-    wsRef.current = ws;
+    let ws: WebSocket | null = null;
+    let fallbackPoll: ReturnType<typeof setInterval> | null = null;
 
-    ws.onopen = () => {
-      ws.send(
-        JSON.stringify({
-          type: 'subscribe',
-          liveClassId: liveClass.id,
-        })
-      );
-    };
+    const getToken = async () =>
+      auth.currentUser && !auth.currentUser.isAnonymous
+        ? auth.currentUser.getIdToken().catch(() => null)
+        : null;
 
-    ws.onmessage = (event) => {
-      if (!isMounted) return;
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === 'chat_history' && Array.isArray(data.messages)) {
-          setMessages(data.messages);
-        } else if (data.type === 'chat_message' && data.message) {
-          setMessages((prev) => {
-            const incoming = data.message as LiveChatMessage & { clientMsgId?: string };
-            const filtered = incoming.clientMsgId
-              ? prev.filter((m) => m.id !== incoming.clientMsgId)
-              : prev;
-            if (filtered.some((m) => m.id === incoming.id)) return filtered;
-            return [...filtered, incoming];
-          });
-        } else if (data.type === 'chat_message_deleted' && data.messageId) {
-          setMessages((prev) => prev.filter((m) => m.id !== data.messageId));
-        } else if (data.type === 'live_class_ended' && data.liveClassId === liveClass.id) {
-          setIsStreamEnded(true);
-        }
-      } catch {}
-    };
-
-    const fetchLatestMessages = () => {
-      fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat?instituteId=${encodeURIComponent(instituteId)}`)
+    const fetchLatestMessages = async () => {
+      const idToken = await getToken();
+      if (!idToken || !isMounted) return;
+      fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat?instituteId=${encodeURIComponent(instituteId)}`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!isMounted || !data) return;
@@ -222,19 +200,61 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
         .catch(() => {});
     };
 
-    fetchLatestMessages();
-    const fallbackPoll = setInterval(() => {
-      if (ws.readyState !== WebSocket.OPEN) {
-        fetchLatestMessages();
-      }
-    }, 3000);
+    const initConnection = async () => {
+      const idToken = await getToken();
+      if (!isMounted || !idToken) return;
+
+      ws = new WebSocket(getLiveWsUrl({ instituteId, liveClassId: liveClass.id, token: idToken }));
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        ws?.send(
+          JSON.stringify({
+            type: 'subscribe',
+            liveClassId: liveClass.id,
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        if (!isMounted) return;
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'chat_history' && Array.isArray(data.messages)) {
+            setMessages(data.messages);
+          } else if (data.type === 'chat_message' && data.message) {
+            setMessages((prev) => {
+              const incoming = data.message as LiveChatMessage & { clientMsgId?: string };
+              const filtered = incoming.clientMsgId
+                ? prev.filter((m) => m.id !== incoming.clientMsgId)
+                : prev;
+              if (filtered.some((m) => m.id === incoming.id)) return filtered;
+              return [...filtered, incoming];
+            });
+          } else if (data.type === 'chat_message_deleted' && data.messageId) {
+            setMessages((prev) => prev.filter((m) => m.id !== data.messageId));
+          } else if (data.type === 'live_class_ended' && data.liveClassId === liveClass.id) {
+            setIsStreamEnded(true);
+          }
+        } catch {}
+      };
+
+      void fetchLatestMessages();
+      fallbackPoll = setInterval(() => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          void fetchLatestMessages();
+        }
+      }, 3000);
+    };
+
+    void initConnection();
 
     return () => {
       isMounted = false;
-      clearInterval(fallbackPoll);
-      if (ws.readyState <= 1) ws.close();
+      if (fallbackPoll) clearInterval(fallbackPoll);
+      if (ws && ws.readyState <= 1) ws.close();
     };
-  }, [liveClass.id]);
+  }, [liveClass.id, user.id]);
 
   const isGuestSender =
     user.role !== 'admin' &&
@@ -285,9 +305,17 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
           })
         );
       } else {
+        const idToken =
+          auth.currentUser && !auth.currentUser.isAnonymous
+            ? await auth.currentUser.getIdToken().catch(() => null)
+            : null;
+        if (!idToken) return;
         await fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat/${encodeURIComponent(messageId)}`, {
           method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
           body: JSON.stringify({
             instituteId: getActiveAppInstituteIdOrPrimary(),
             senderId: currentSenderId,
@@ -339,9 +367,20 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
           })
         );
       } else {
+        const idToken =
+          auth.currentUser && !auth.currentUser.isAnonymous
+            ? await auth.currentUser.getIdToken().catch(() => null)
+            : null;
+        if (!idToken) {
+          setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+          return;
+        }
         const res = await fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
           body: JSON.stringify({
             instituteId: getActiveAppInstituteIdOrPrimary(),
             clientMsgId: optimisticId,

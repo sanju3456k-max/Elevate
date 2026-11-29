@@ -1,8 +1,19 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  buildCorsHeaders,
+  extractBearerToken,
+  isOriginAllowed,
+  resolveUserRole,
+  verifyFirebaseToken,
+  type VerifiedFirebaseUser,
+} from "./auth";
 
 export interface Env {
   LIVE_DIRECTORY: DurableObjectNamespace<LiveDirectoryDO>;
   LIVE_ROOM: DurableObjectNamespace<LiveRoomDO>;
+  FIREBASE_PROJECT_ID?: string;
+  ALLOWED_ORIGINS?: string;
+  ADMIN_EMAILS?: string;
 }
 
 export interface LiveSessionRecord {
@@ -99,17 +110,16 @@ function sanitizeSession(session: LiveSessionRecord): Omit<LiveSessionRecord, "r
 const MAX_ROOM_MESSAGES = 200;
 
 const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
 };
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, corsHeaders: Record<string, string> = CORS_HEADERS): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json",
-      ...CORS_HEADERS,
+      ...corsHeaders,
     },
   });
 }
@@ -330,7 +340,15 @@ export class LiveRoomDO extends DurableObject<Env> {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ lastSentMs: 0 });
+      const verifiedUid = request.headers.get("x-verified-uid") || undefined;
+      const verifiedName = request.headers.get("x-verified-name") || "Student";
+      const verifiedRole = request.headers.get("x-verified-role") === "admin" ? "admin" : "student";
+      server.serializeAttachment({
+        lastSentMs: 0,
+        uid: verifiedUid,
+        name: verifiedName,
+        role: verifiedRole,
+      });
       const history = await this.getMessages();
       try {
         server.send(JSON.stringify({ type: "chat_history", messages: history }));
@@ -376,26 +394,33 @@ export class LiveRoomDO extends DurableObject<Env> {
       }
 
       if (data?.type === "chat_message" && data?.message && data?.liveClassId) {
-        const att = (ws.deserializeAttachment() as { lastSentMs?: number } | null) || {};
+        const att =
+          (ws.deserializeAttachment() as {
+            lastSentMs?: number;
+            uid?: string;
+            name?: string;
+            role?: "admin" | "student";
+          } | null) || {};
+        if (!att.uid) return; // Reject unauthenticated sockets
+        const senderRole: "admin" | "student" = att.role === "admin" ? "admin" : "student";
         const now = Date.now();
         // Per-socket anti-flood throttle (900ms) for 4,000-student rooms
-        if (att.lastSentMs && now - att.lastSentMs < 900 && data.senderRole !== "admin") {
+        if (att.lastSentMs && now - att.lastSentMs < 900 && senderRole !== "admin") {
           return;
         }
-        ws.serializeAttachment({ lastSentMs: now });
+        ws.serializeAttachment({ ...att, lastSentMs: now });
 
         const cleanMsg = String(data.message).trim().slice(0, 500);
         if (!cleanMsg) return;
 
-        const senderRole = data.senderRole === "admin" ? "admin" : "student";
         const msgObj: LiveChatMessageRecord = {
           id: `app_${now}_${Math.random().toString(36).slice(2, 7)}`,
           clientMsgId: typeof data.clientMsgId === "string" ? data.clientMsgId : undefined,
           liveClassId: String(data.liveClassId),
-          senderId: typeof data.senderId === "string" ? data.senderId : undefined,
-          senderName: String(data.senderName || "Student").trim().slice(0, 80),
+          senderId: att.uid,
+          senderName: String(data.senderName || att.name || "Student").trim().slice(0, 80),
           senderRole,
-          isGuest: senderRole !== "admin" && Boolean(data.isGuest),
+          isGuest: false,
           message: cleanMsg,
           timestamp: new Date(now).toISOString(),
           source: "app",
@@ -404,10 +429,16 @@ export class LiveRoomDO extends DurableObject<Env> {
       }
 
       if (data?.type === "delete_chat_message" && data?.messageId && data?.liveClassId) {
+        const att =
+          (ws.deserializeAttachment() as {
+            uid?: string;
+            role?: "admin" | "student";
+          } | null) || {};
+        if (!att.uid) return;
         await this.deleteMessage(
           String(data.messageId),
-          typeof data.senderId === "string" ? data.senderId : undefined,
-          typeof data.senderRole === "string" ? data.senderRole : undefined
+          att.uid,
+          att.role === "admin" ? "admin" : "student"
         );
       }
     } catch {}
@@ -422,28 +453,57 @@ export class LiveRoomDO extends DurableObject<Env> {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const corsHeaders = buildCorsHeaders(request, env.ALLOWED_ORIGINS);
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      if (!isOriginAllowed(request.headers.get("Origin"), env.ALLOWED_ORIGINS)) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, { status: 204, headers: corsHeaders });
     }
     try {
 
     const url = new URL(request.url);
     const pathname = url.pathname;
     const instituteId = (url.searchParams.get("instituteId") || "elevate").trim() || "elevate";
+    const projectId = env.FIREBASE_PROJECT_ID || "mock-math-test";
 
-    // WebSocket Upgrade (/ws)
+    const authenticateRequest = async (): Promise<{
+      user: VerifiedFirebaseUser;
+      role: "admin" | "student";
+    } | null> => {
+      const token = extractBearerToken(request) || url.searchParams.get("token") || "";
+      if (!token) return null;
+      const user = await verifyFirebaseToken(token, projectId);
+      if (!user) return null;
+      return { user, role: resolveUserRole(user, env.ADMIN_EMAILS) };
+    };
+
+    // WebSocket Upgrade (/ws) - Restricted to signed-in users
     if (pathname === "/ws" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      if (!isOriginAllowed(request.headers.get("Origin"), env.ALLOWED_ORIGINS)) {
+        return jsonResponse({ error: "Origin not allowed." }, 403, corsHeaders);
+      }
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required for live chat." }, 401, corsHeaders);
+      }
       const liveClassId = url.searchParams.get("liveClassId");
+      const headers = new Headers(request.headers);
+      headers.set("x-verified-uid", auth.user.uid);
+      headers.set("x-verified-name", auth.user.name || auth.user.email?.split("@")[0] || "Student");
+      headers.set("x-verified-role", auth.role);
+      const authedRequest = new Request(request, { headers });
+
       if (liveClassId) {
         const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${instituteId}:${liveClassId}`));
-        return roomStub.fetch(request);
+        return roomStub.fetch(authedRequest);
       }
       const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
-      return dirStub.fetch(request);
+      return dirStub.fetch(authedRequest);
     }
 
     if (pathname === "/api/live/health" && request.method === "GET") {
-      return jsonResponse({ ok: true, engine: "cloudflare-durable-objects" });
+      return jsonResponse({ ok: true, engine: "cloudflare-durable-objects" }, 200, corsHeaders);
     }
 
 async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> {
@@ -527,15 +587,27 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     }
 
     if (pathname === "/api/live/active" && request.method === "GET") {
-      const role = url.searchParams.get("role") === "admin" ? "admin" : "student";
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
       const batchIdsParam = url.searchParams.get("batchIds") || "";
       const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
-      return dirStub.fetch(
-        `https://do/list?role=${encodeURIComponent(role)}&batchIds=${encodeURIComponent(batchIdsParam)}`
+      const doRes = await dirStub.fetch(
+        `https://do/list?role=${encodeURIComponent(auth.role)}&batchIds=${encodeURIComponent(batchIdsParam)}`
       );
+      const data = await doRes.json();
+      return jsonResponse(data, doRes.status, corsHeaders);
     }
 
     if (pathname === "/api/live/start" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      if (auth.role !== "admin") {
+        return jsonResponse({ error: "Admin privileges required to start live class." }, 403, corsHeaders);
+      }
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const targetInstituteId =
         typeof body.instituteId === "string" && body.instituteId.trim()
@@ -633,6 +705,13 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     }
 
     if (pathname === "/api/live/stop" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      if (auth.role !== "admin") {
+        return jsonResponse({ error: "Admin privileges required to stop live class." }, 403, corsHeaders);
+      }
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const liveClassId = String(body.liveClassId || "");
       const targetInstituteId =
@@ -640,7 +719,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
           ? body.instituteId.trim()
           : instituteId;
       if (!liveClassId) {
-        return jsonResponse({ error: "liveClassId is required." }, 400);
+        return jsonResponse({ error: "liveClassId is required." }, 400, corsHeaders);
       }
       const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(targetInstituteId));
       const remRes = await dirStub.fetch("https://do/remove", {
@@ -649,23 +728,28 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       });
       const remData = (await remRes.json()) as { removed?: boolean };
       if (!remData.removed) {
-        return jsonResponse({ error: "Live class not found." }, 404);
+        return jsonResponse({ error: "Live class not found." }, 404, corsHeaders);
       }
       const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
       await roomStub.fetch("https://do/end", {
         method: "POST",
         body: JSON.stringify({ liveClassId }),
       });
-      return jsonResponse({ ok: true, liveClassId });
+      return jsonResponse({ ok: true, liveClassId }, 200, corsHeaders);
     }
 
     const chatMatch = pathname.match(/^\/api\/live\/([^/]+)\/chat$/);
     if (chatMatch) {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required for live chat." }, 401, corsHeaders);
+      }
       const liveClassId = decodeURIComponent(chatMatch[1]);
       const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${instituteId}:${liveClassId}`));
 
       if (request.method === "GET") {
-        return roomStub.fetch("https://do/messages");
+        const doRes = await roomStub.fetch("https://do/messages");
+        return jsonResponse(await doRes.json(), doRes.status, corsHeaders);
       }
 
       if (request.method === "POST") {
@@ -676,34 +760,39 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
             : instituteId;
         const cleanMsg = String(body.message || "").trim().slice(0, 500);
         if (!cleanMsg) {
-          return jsonResponse({ error: "Message cannot be empty." }, 400);
+          return jsonResponse({ error: "Message cannot be empty." }, 400, corsHeaders);
         }
         const targetRoom =
           targetInstituteId === instituteId
             ? roomStub
             : env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
 
-        const senderRole = body.senderRole === "admin" ? "admin" : "student";
-        return targetRoom.fetch("https://do/append", {
+        const fallbackName = auth.user.name || auth.user.email?.split("@")[0] || "Student";
+        const doRes = await targetRoom.fetch("https://do/append", {
           method: "POST",
           body: JSON.stringify({
             id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             clientMsgId: typeof body.clientMsgId === "string" ? body.clientMsgId : undefined,
             liveClassId,
-            senderId: typeof body.senderId === "string" ? body.senderId : undefined,
-            senderName: String(body.senderName || "Student").trim().slice(0, 80),
-            senderRole,
-            isGuest: senderRole !== "admin" && Boolean(body.isGuest),
+            senderId: auth.user.uid,
+            senderName: String(body.senderName || fallbackName).trim().slice(0, 80),
+            senderRole: auth.role,
+            isGuest: false,
             message: cleanMsg,
             timestamp: new Date().toISOString(),
             source: "app",
           }),
         });
+        return jsonResponse(await doRes.json(), doRes.status, corsHeaders);
       }
     }
 
     const deleteChatMatch = pathname.match(/^\/api\/live\/([^/]+)\/chat\/([^/]+)$/);
     if (deleteChatMatch && request.method === "DELETE") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
       const liveClassId = decodeURIComponent(deleteChatMatch[1]);
       const messageId = decodeURIComponent(deleteChatMatch[2]);
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
@@ -712,22 +801,22 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
           ? body.instituteId.trim()
           : instituteId;
       const targetRoom = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
-      return targetRoom.fetch("https://do/delete", {
+      const doRes = await targetRoom.fetch("https://do/delete", {
         method: "POST",
         body: JSON.stringify({
           messageId,
-          senderId: typeof body.senderId === "string" ? body.senderId : url.searchParams.get("senderId") || undefined,
-          senderRole:
-            typeof body.senderRole === "string" ? body.senderRole : url.searchParams.get("senderRole") || undefined,
+          senderId: auth.user.uid,
+          senderRole: auth.role,
         }),
       });
+      return jsonResponse(await doRes.json(), doRes.status, corsHeaders);
     }
 
-    return jsonResponse({ error: "Not found" }, 404);
+    return jsonResponse({ error: "Not found" }, 404, corsHeaders);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.stack || err.message : String(err);
       console.error("Worker error:", message);
-      return jsonResponse({ error: message }, 500);
+      return jsonResponse({ error: message }, 500, corsHeaders);
     }
   },
 };

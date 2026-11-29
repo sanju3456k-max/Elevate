@@ -1,5 +1,3 @@
-const LOCAL_LAN_SERVER = '192.168.1.2:3000';
-
 export function isNativeCapacitorApp(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -9,25 +7,30 @@ export function isNativeCapacitorApp(): boolean {
 
 function getConfiguredLiveApiUrl(): string {
   const raw = ((import.meta as any).env?.VITE_LIVE_API_URL || '').trim();
-  return raw.replace(/\/+$/, '');
+  const normalized = raw.replace(/\/+$/, '');
+  if (!normalized) return '';
+  // Enforce HTTPS in production & native builds
+  if (!(import.meta as any).env?.DEV && /^http:\/\//i.test(normalized)) {
+    return normalized.replace(/^http:\/\//i, 'https://');
+  }
+  return normalized;
 }
 
 export function getLiveApiBaseUrl(): string {
   const configured = getConfiguredLiveApiUrl();
   if (configured) return configured;
-  if (isNativeCapacitorApp()) {
-    return `http://${LOCAL_LAN_SERVER}`;
-  }
   return '';
 }
 
-export function getLiveWsUrl(params?: { instituteId?: string; liveClassId?: string }): string {
+export function getLiveWsUrl(params?: {
+  instituteId?: string;
+  liveClassId?: string;
+  token?: string;
+}): string {
   const configured = getConfiguredLiveApiUrl();
   let baseWs: string;
   if (configured) {
     baseWs = configured.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:') + '/ws';
-  } else if (isNativeCapacitorApp()) {
-    baseWs = `ws://${LOCAL_LAN_SERVER}/ws`;
   } else {
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     baseWs = `${wsProto}//${window.location.host}/ws`;
@@ -37,6 +40,7 @@ export function getLiveWsUrl(params?: { instituteId?: string; liveClassId?: stri
   const qs = new URLSearchParams();
   if (params.instituteId) qs.set('instituteId', params.instituteId);
   if (params.liveClassId) qs.set('liveClassId', params.liveClassId);
+  if (params.token) qs.set('token', params.token);
   const query = qs.toString();
   return query ? `${baseWs}?${query}` : baseWs;
 }

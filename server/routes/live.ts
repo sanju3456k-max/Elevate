@@ -1,7 +1,13 @@
-import { Router } from "express";
+import { Router, type Request, type Response, type NextFunction } from "express";
 import type { Server as HttpServer } from "http";
 import { WebSocketServer, type WebSocket } from "ws";
 import crypto from "crypto";
+import {
+  isOriginAllowed,
+  resolveUserRole,
+  verifyFirebaseToken,
+  type VerifiedFirebaseUser,
+} from "../lib/firebaseAuth.js";
 
 const OBFUSCATION_SALT = "EDUPULSE_SECURE_TOKEN_v1";
 const LIVE_AES_KEY = crypto.createHash("sha256").update("EDUPULSE_LIVE_AES256_KEY_v2").digest();
@@ -173,15 +179,50 @@ function appendChatMessage(session: LiveSessionRecord, msg: LiveChatMessageRecor
 
 const liveRouter = Router();
 
+interface AuthedRequest extends Request {
+  verifiedUser?: VerifiedFirebaseUser;
+  verifiedRole?: "admin" | "student";
+}
+
 liveRouter.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
+  const origin = req.headers.origin;
+  if (origin && isOriginAllowed(origin)) {
+    res.header("Access-Control-Allow-Origin", origin);
+    res.header("Vary", "Origin");
+  }
   res.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.header("Access-Control-Allow-Headers", "Content-Type,Authorization");
   if (req.method === "OPTIONS") {
+    if (origin && !isOriginAllowed(origin)) {
+      return res.sendStatus(403);
+    }
     return res.sendStatus(204);
   }
   next();
 });
+
+async function requireSignedInUser(req: AuthedRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() || (typeof req.query.token === "string" ? req.query.token : "");
+  if (!token) {
+    return res.status(401).json({ error: "Authentication required." });
+  }
+  const user = await verifyFirebaseToken(token);
+  if (!user) {
+    return res.status(401).json({ error: "Invalid or expired authentication token." });
+  }
+  req.verifiedUser = user;
+  req.verifiedRole = resolveUserRole(user);
+  return next();
+}
+
+function requireAdminRole(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (req.verifiedRole !== "admin") {
+    return res.status(403).json({ error: "Admin privileges required." });
+  }
+  return next();
+}
 
 liveRouter.get("/health", (_req, res) => {
   res.json({
@@ -214,7 +255,7 @@ liveRouter.get("/thumb", async (req, res) => {
   }
 });
 
-liveRouter.post("/start", async (req, res) => {
+liveRouter.post("/start", requireSignedInUser, requireAdminRole, async (req: AuthedRequest, res) => {
   const { title, description, youtubeUrl, encryptedPayload, batchIds, instructorName, autoSaveAsLecture, targetChapterIds: rawTargets } = req.body || {};
   const targetChapterIds: Record<string, string> = {};
   if (rawTargets && typeof rawTargets === "object" && !Array.isArray(rawTargets)) {
@@ -295,7 +336,7 @@ liveRouter.get("/:liveClassId/thumbnail", async (req, res) => {
   }
 });
 
-liveRouter.post("/stop", (req, res) => {
+liveRouter.post("/stop", requireSignedInUser, requireAdminRole, (req: AuthedRequest, res) => {
   const { liveClassId } = req.body || {};
   const session = activeLiveClasses.get(liveClassId);
   if (!session) {
@@ -312,8 +353,8 @@ liveRouter.post("/stop", (req, res) => {
   return res.json({ ok: true, liveClassId });
 });
 
-liveRouter.get("/active", (req, res) => {
-  const role = req.query.role === "admin" ? "admin" : "student";
+liveRouter.get("/active", requireSignedInUser, (req: AuthedRequest, res) => {
+  const role = req.verifiedRole === "admin" ? "admin" : "student";
   const batchIdsParam = typeof req.query.batchIds === "string" ? req.query.batchIds : "";
   const enrolledBatchIds = batchIdsParam ? batchIdsParam.split(",").filter(Boolean) : [];
 
@@ -330,7 +371,7 @@ liveRouter.get("/active", (req, res) => {
   res.json({ liveClasses: list });
 });
 
-liveRouter.get("/:id/chat", (req, res) => {
+liveRouter.get("/:id/chat", requireSignedInUser, (req, res) => {
   const session = activeLiveClasses.get(req.params.id);
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
@@ -341,25 +382,28 @@ liveRouter.get("/:id/chat", (req, res) => {
   });
 });
 
-liveRouter.post("/:id/chat", async (req, res) => {
+liveRouter.post("/:id/chat", requireSignedInUser, async (req: AuthedRequest, res) => {
   const session = activeLiveClasses.get(req.params.id);
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
 
-  const { senderId, senderName, senderRole, isGuest, clientMsgId, message } = req.body || {};
+  const { senderName, clientMsgId, message } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: "Message cannot be empty." });
   }
 
+  const user = req.verifiedUser!;
+  const role = req.verifiedRole === "admin" ? "admin" : "student";
+  const fallbackName = user.name || user.email?.split("@")[0] || "Student";
   const msgObj: LiveChatMessageRecord = {
     id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     clientMsgId: typeof clientMsgId === "string" ? clientMsgId : undefined,
     liveClassId: session.id,
-    senderId: typeof senderId === "string" ? senderId : undefined,
-    senderName: String(senderName || "Student").trim(),
-    senderRole: senderRole === "admin" ? "admin" : "student",
-    isGuest: senderRole !== "admin" && Boolean(isGuest),
+    senderId: user.uid,
+    senderName: String(senderName || fallbackName).trim().slice(0, 80),
+    senderRole: role,
+    isGuest: false,
     message: String(message).trim().slice(0, 500),
     timestamp: new Date().toISOString(),
     source: "app",
@@ -392,24 +436,13 @@ function deleteSessionChatMessage(
   return true;
 }
 
-liveRouter.delete("/:id/chat/:msgId", (req, res) => {
+liveRouter.delete("/:id/chat/:msgId", requireSignedInUser, (req: AuthedRequest, res) => {
   const session = activeLiveClasses.get(req.params.id);
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
-  const body = (req.body || {}) as Record<string, unknown>;
-  const requesterId =
-    typeof body.senderId === "string"
-      ? body.senderId
-      : typeof req.query.senderId === "string"
-      ? req.query.senderId
-      : undefined;
-  const requesterRole =
-    typeof body.senderRole === "string"
-      ? body.senderRole
-      : typeof req.query.senderRole === "string"
-      ? req.query.senderRole
-      : undefined;
+  const requesterId = req.verifiedUser?.uid;
+  const requesterRole = req.verifiedRole;
 
   const deleted = deleteSessionChatMessage(session, req.params.msgId, requesterId, requesterRole);
   if (!deleted) {
@@ -421,7 +454,22 @@ liveRouter.delete("/:id/chat/:msgId", (req, res) => {
 export function attachLiveWebSocket(server: HttpServer) {
   const wss = new WebSocketServer({ server, path: "/ws" });
 
-  wss.on("connection", (ws) => {
+  wss.on("connection", async (ws, req) => {
+    if (!isOriginAllowed(req.headers.origin)) {
+      ws.close(1008, "Origin not allowed");
+      return;
+    }
+
+    const parsedUrl = new URL(req.url || "/ws", "http://localhost");
+    const token = parsedUrl.searchParams.get("token") || "";
+    const verifiedUser = token ? await verifyFirebaseToken(token) : null;
+    if (!verifiedUser) {
+      ws.close(1008, "Authentication required");
+      return;
+    }
+    const verifiedRole = resolveUserRole(verifiedUser);
+    const verifiedName = verifiedUser.name || verifiedUser.email?.split("@")[0] || "Student";
+
     addClientToRoom("global", ws);
 
     ws.on("message", async (raw) => {
@@ -450,10 +498,10 @@ export function attachLiveWebSocket(server: HttpServer) {
             id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             clientMsgId: typeof data.clientMsgId === "string" ? data.clientMsgId : undefined,
             liveClassId: session.id,
-            senderId: typeof data.senderId === "string" ? data.senderId : undefined,
-            senderName: String(data.senderName || "Student").trim(),
-            senderRole: data.senderRole === "admin" ? "admin" : "student",
-            isGuest: data.senderRole !== "admin" && Boolean(data.isGuest),
+            senderId: verifiedUser.uid,
+            senderName: String(data.senderName || verifiedName).trim().slice(0, 80),
+            senderRole: verifiedRole,
+            isGuest: false,
             message: String(data.message).trim().slice(0, 500),
             timestamp: new Date().toISOString(),
             source: "app",
@@ -468,8 +516,8 @@ export function attachLiveWebSocket(server: HttpServer) {
           deleteSessionChatMessage(
             session,
             String(data.messageId),
-            typeof data.senderId === "string" ? data.senderId : undefined,
-            typeof data.senderRole === "string" ? data.senderRole : undefined
+            verifiedUser.uid,
+            verifiedRole
           );
         }
       } catch {
@@ -482,7 +530,7 @@ export function attachLiveWebSocket(server: HttpServer) {
     });
   });
 
-  console.log("📡 Live WebSocket ready at /ws (In-App Real-Time Chat Mode)");
+  console.log("📡 Live WebSocket ready at /ws (Authenticated In-App Real-Time Chat Mode)");
 }
 
 export default liveRouter;

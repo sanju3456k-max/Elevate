@@ -153,6 +153,7 @@ interface AppContextType {
   setActiveLiveClassId: (id: string | null) => void;
   isLiveClassMinimized: boolean;
   setIsLiveClassMinimized: (minimized: boolean) => void;
+  lastLiveExpandAtRef: React.MutableRefObject<number>;
   startLiveClass: (params: {
     title: string;
     description: string;
@@ -2335,12 +2336,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Live Classes (Local Server + Cloudflare Durable Objects) — declared after isEnrolled & globalGuestAccessMode
   const [liveClasses, setLiveClasses] = useState<LiveClassSession[]>([]);
   const [activeLiveClassId, setActiveLiveClassIdState] = useState<string | null>(null);
-  const [isLiveClassMinimized, setIsLiveClassMinimized] = useState<boolean>(false);
+  const [isLiveClassMinimized, setIsLiveClassMinimizedState] = useState<boolean>(false);
+  const lastLiveExpandAtRef = useRef<number>(0);
+
+  const setIsLiveClassMinimized = useCallback((minimized: boolean) => {
+    if (!minimized) {
+      lastLiveExpandAtRef.current = Date.now();
+    }
+    setIsLiveClassMinimizedState(minimized);
+  }, []);
+
   const setActiveLiveClassId = useCallback(
     (idOrUpdater: string | null | ((prev: string | null) => string | null)) => {
       setActiveLiveClassIdState((prev) => {
         const next = typeof idOrUpdater === 'function' ? idOrUpdater(prev) : idOrUpdater;
-        if (next) setIsLiveClassMinimized(false);
+        if (next) {
+          lastLiveExpandAtRef.current = Date.now();
+          setIsLiveClassMinimizedState(false);
+        }
         return next;
       });
     },
@@ -2360,9 +2373,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           enrolledSet.add(b.id);
         }
       }
+      const idToken =
+        auth.currentUser && !auth.currentUser.isAnonymous
+          ? await auth.currentUser.getIdToken().catch(() => null)
+          : null;
+      if (!idToken) return;
       const batchParam = encodeURIComponent(Array.from(enrolledSet).join(','));
       const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
-      const res = await fetch(`${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`);
+      const res = await fetch(
+        `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`,
+        {
+          headers: { Authorization: `Bearer ${idToken}` },
+        }
+      );
       if (!res.ok) return;
       const data = await res.json();
       const fetched: LiveClassSession[] = Array.isArray(data.liveClasses) ? data.liveClasses : [];
@@ -2410,33 +2433,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshLiveClasses();
     }, 60000);
 
-    try {
-      ws = new WebSocket(getLiveWsUrl({ instituteId: getActiveAppInstituteIdOrPrimary() }));
-      ws.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(event.data);
-          if (payload.type === 'live_class_started') {
-            refreshLiveClasses();
-            const lc = payload.liveClass as LiveClassSession | undefined;
-            if (
-              lc &&
-              (user.role === 'admin' || lc.batchIds.some((b) => isEnrolled(b)))
-            ) {
-              showSecurityToast(`🔴 LIVE CLASS STARTED: ${lc.title}`);
+    let isMounted = true;
+    const connectWs = async () => {
+      try {
+        const idToken =
+          auth.currentUser && !auth.currentUser.isAnonymous
+            ? await auth.currentUser.getIdToken().catch(() => null)
+            : null;
+        if (!isMounted || !idToken) return;
+        ws = new WebSocket(
+          getLiveWsUrl({
+            instituteId: getActiveAppInstituteIdOrPrimary(),
+            token: idToken,
+          })
+        );
+        ws.onmessage = (event) => {
+          try {
+            const payload = JSON.parse(event.data);
+            if (payload.type === 'live_class_started') {
+              refreshLiveClasses();
+              const lc = payload.liveClass as LiveClassSession | undefined;
+              if (
+                lc &&
+                (user.role === 'admin' || lc.batchIds.some((b) => isEnrolled(b)))
+              ) {
+                showSecurityToast(`🔴 LIVE CLASS STARTED: ${lc.title}`);
+              }
+            } else if (payload.type === 'live_class_ended') {
+              refreshLiveClasses();
+              setActiveLiveClassId((prev) => (prev === payload.liveClassId ? null : prev));
             }
-          } else if (payload.type === 'live_class_ended') {
-            refreshLiveClasses();
-            setActiveLiveClassId((prev) => (prev === payload.liveClassId ? null : prev));
-          }
-        } catch {}
-      };
-    } catch {}
+          } catch {}
+        };
+      } catch {}
+    };
+    void connectWs();
 
     return () => {
+      isMounted = false;
       clearInterval(timer);
       if (ws && ws.readyState <= 1) ws.close();
     };
-  }, [refreshLiveClasses, user.role, user.enrolledBatchIds]);
+  }, [refreshLiveClasses, user.id, user.role, user.enrolledBatchIds]);
 
   const startLiveClass = async (params: {
     title: string;
@@ -2448,11 +2486,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     targetChapterIds?: Record<string, string>;
   }) => {
     try {
+      const idToken =
+        auth.currentUser && !auth.currentUser.isAnonymous
+          ? await auth.currentUser.getIdToken().catch(() => null)
+          : null;
+      if (!idToken) {
+        return { success: false, error: 'Sign in required to start a live class.' };
+      }
       const { encryptLiveVideoPayload } = await import('./security');
       const encryptedPayload = await encryptLiveVideoPayload(params.youtubeUrl);
       const res = await fetch(`${getLiveApiBaseUrl()}/api/live/start`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           title: params.title,
           description: params.description,
@@ -2478,9 +2526,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const stopLiveClass = async (liveClassId: string) => {
     const targetLiveClass = liveClasses.find((lc) => lc.id === liveClassId);
     try {
+      const idToken =
+        auth.currentUser && !auth.currentUser.isAnonymous
+          ? await auth.currentUser.getIdToken().catch(() => null)
+          : null;
+      if (!idToken) return false;
       const res = await fetch(`${getLiveApiBaseUrl()}/api/live/stop`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           liveClassId,
           instituteId: getActiveAppInstituteIdOrPrimary(),
@@ -2651,6 +2707,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveLiveClassId,
         isLiveClassMinimized,
         setIsLiveClassMinimized,
+        lastLiveExpandAtRef,
         startLiveClass,
         stopLiveClass,
         refreshLiveClasses,
