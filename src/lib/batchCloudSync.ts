@@ -971,11 +971,25 @@ export async function deleteChapterFromFirestore(batchId: string, chapterId: str
 
 export async function syncLectureToFirestore(batchId: string, lecture: Lecture): Promise<void> {
   if (!batchId || !lecture?.id) return;
+  const safeThumb =
+    typeof lecture.thumbnailUrl === 'string' && lecture.thumbnailUrl.length <= 2000
+      ? lecture.thumbnailUrl
+      : '/assets/default-course-banner.png';
+  const safeLecture: Lecture = {
+    ...lecture,
+    batchId,
+    durationMinutes: Number.isFinite(Number(lecture.durationMinutes))
+      ? Math.max(0, Number(lecture.durationMinutes))
+      : 45,
+    order: Number.isFinite(Number(lecture.order)) ? Math.max(0, Number(lecture.order)) : 1,
+    thumbnailUrl: safeThumb,
+  };
   try {
-    await setDoc(doc(db, 'batches', batchId, 'lectures', lecture.id), sanitizeForFirestore(lecture), { merge: true });
+    await setDoc(doc(db, 'batches', batchId, 'lectures', lecture.id), sanitizeForFirestore(safeLecture), { merge: true });
     touchBatchCatalogBeacon(batchId).catch(() => {});
   } catch (error) {
     console.warn(`Failed to sync lecture ${lecture.id} for batch ${batchId}:`, error);
+    throw error;
   }
 }
 

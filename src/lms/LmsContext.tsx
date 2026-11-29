@@ -1286,6 +1286,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }).sort((a, b) => (a.order || 0) - (b.order || 0));
   }, [chapters]);
 
+  const pendingLocalLecturesRef = useRef<Map<string, { lecture: Lecture; expiresAt: number }>>(new Map());
+
+  const mergePendingLectures = useCallback((batchId: string, cloudLecs: Lecture[]): Lecture[] => {
+    const now = Date.now();
+    const cloudIds = new Set(cloudLecs.map((l) => l.id));
+    const merged = [...cloudLecs];
+    for (const [id, entry] of pendingLocalLecturesRef.current.entries()) {
+      if (entry.expiresAt <= now || cloudIds.has(id)) {
+        pendingLocalLecturesRef.current.delete(id);
+        continue;
+      }
+      if (entry.lecture.batchId === batchId) {
+        merged.push(entry.lecture);
+      }
+    }
+    return merged.sort((a, b) => (a.order || 0) - (b.order || 0));
+  }, []);
+
   const addLecture = useCallback((lectureData: Omit<Lecture, 'id' | 'createdAt'>) => {
     const nowIso = new Date().toISOString();
     const newLecture: Lecture = {
@@ -1294,10 +1312,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    setLectures((prev) => [...prev, newLecture]);
-    syncLectureToFirestore(newLecture.batchId, newLecture).catch(() => {});
+    pendingLocalLecturesRef.current.set(newLecture.id, {
+      lecture: newLecture,
+      expiresAt: Date.now() + 15_000,
+    });
+    setLectures((prev) => {
+      const next = [...prev, newLecture];
+      try {
+        secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    syncLectureToFirestore(newLecture.batchId, newLecture).catch((err: any) => {
+      pendingLocalLecturesRef.current.delete(newLecture.id);
+      showSecurityToast(
+        `Could not save lecture to cloud: ${err?.code || err?.message || 'Permission or validation error'}`
+      );
+    });
     return newLecture;
-  }, []);
+  }, [showSecurityToast]);
 
   const updateLecture = useCallback((id: string, updated: Partial<Lecture>) => {
     const nowIso = new Date().toISOString();
@@ -1305,13 +1338,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const next = prev.map((l) => (l.id === id ? { ...l, ...updated, updatedAt: nowIso } : l));
       const target = next.find((l) => l.id === id);
       if (target) {
-        syncLectureToFirestore(target.batchId, target).catch(() => {});
+        pendingLocalLecturesRef.current.set(target.id, {
+          lecture: target,
+          expiresAt: Date.now() + 15_000,
+        });
+        syncLectureToFirestore(target.batchId, target).catch((err: any) => {
+          showSecurityToast(
+            `Could not update lecture in cloud: ${err?.code || err?.message || 'Permission or validation error'}`
+          );
+        });
       }
+      try {
+        secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
+      } catch {}
       return next;
     });
-  }, []);
+  }, [showSecurityToast]);
 
   const deleteLecture = useCallback((id: string) => {
+    pendingLocalLecturesRef.current.delete(id);
     setLectures((prev) => {
       const target = prev.find((l) => l.id === id);
       if (target?.batchId) {
@@ -1361,7 +1406,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Replace batchId lectures with cloudLecs (purging deleted ones completely!)
         setLectures((prev) => {
           const otherBatchLecs = prev.filter((l) => l.batchId !== batchId);
-          const next = [...otherBatchLecs, ...cloudLecs];
+          const next = [...otherBatchLecs, ...mergePendingLectures(batchId, cloudLecs)];
           try {
             secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
           } catch {}
@@ -1458,7 +1503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const cloudLecs = mapLecturesSnapshot(batchId, snap);
         setLectures((prev) => {
           const otherBatchLecs = prev.filter((l) => l.batchId !== batchId);
-          const next = [...otherBatchLecs, ...cloudLecs];
+          const next = [...otherBatchLecs, ...mergePendingLectures(batchId, cloudLecs)];
           try {
             secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
           } catch {}
