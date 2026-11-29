@@ -49,6 +49,7 @@ import {
 import type { MathTest, TestAttempt } from '../types';
 import { fetchStudent360OnDemand, invalidateStudent360Cache, type Student360Profile } from '../lib/studentAnalyticsService';
 import { TestReportAnalysisView } from './TestReportAnalysisView';
+import { buildProgressionCurveData, type ProgressionRange, type ProgressionPoint } from './PerformanceAnalytics';
 import { useBackHandler } from '../hooks/useBackNavigation';
 
 export interface Student360ModalProps {
@@ -184,32 +185,13 @@ export const Student360Modal: React.FC<Student360ModalProps> = ({
     );
   }, [profile?.attempts, testSearchQuery]);
 
-  // 1. Chronological Score Progression Curve Data
-  const progressionData = useMemo(() => {
-    if (!profile?.attempts || profile.attempts.length === 0) return [];
-    const sorted = [...profile.attempts].sort(
-      (a, b) => new Date(a.completedAt || 0).getTime() - new Date(b.completedAt || 0).getTime()
-    );
-    return sorted.map((att, i) => {
-      const dateObj = new Date(att.completedAt || 0);
-      const dateStr = isNaN(dateObj.getTime())
-        ? `Test ${i + 1}`
-        : dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-      return {
-        index: i + 1,
-        name: att.testTitle ? (att.testTitle.length > 15 ? att.testTitle.slice(0, 15) + '…' : att.testTitle) : `Test ${i + 1}`,
-        fullTitle: att.testTitle || `Test ${i + 1}`,
-        date: dateStr,
-        percentage: Math.round(att.percentage || 0),
-        score: att.score,
-        totalPoints: att.totalPoints,
-        accuracy: Math.round(att.accuracy ?? att.percentage ?? 0),
-        timeMinutes: Math.round((att.timeSpentSeconds || 0) / 60),
-        mode: (att.attemptMode || 'online').toUpperCase(),
-        attempt: att,
-      };
-    });
-  }, [profile?.attempts]);
+  // 1. Chronological Score Progression Curve Data (with range filter + Weekly/Monthly auto-aggregation)
+  const [progressionRange, setProgressionRange] = useState<ProgressionRange>('all');
+  const progressionResult = useMemo(
+    () => buildProgressionCurveData(profile?.attempts || [], progressionRange),
+    [profile?.attempts, progressionRange]
+  );
+  const progressionData = progressionResult.points;
 
   // 2. Accuracy & Question Outcome Distribution Data (Donut Chart)
   const questionDistributionData = useMemo(() => {
@@ -545,27 +527,62 @@ export const Student360Modal: React.FC<Student360ModalProps> = ({
                   {/* VISUAL RECHARTS SUITE: SCORE PROGRESSION GRAPH           */}
                   {/* ======================================================== */}
                   <div className="py-4 space-y-4 border-b border-slate-100 dark:border-zinc-800/80">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div>
                         <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
                           <TrendingUp className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
                           <span>Chronological Score Progression Curve</span>
                         </h3>
                         <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                          Test-to-test performance trend over time across completed attempts.
+                          {progressionResult.granularity === 'weekly'
+                            ? 'Auto-grouped by week for clear long-term trend analysis.'
+                            : progressionResult.granularity === 'monthly'
+                            ? 'Auto-grouped by month for clear yearly trend analysis.'
+                            : 'Test-to-test performance trend over time across completed attempts.'}
                         </p>
                       </div>
-                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#f0f4f9] dark:bg-[#1e1f20] text-slate-700 dark:text-zinc-300 tabular-nums">
-                        {progressionData.length} Test Events
-                      </span>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
+                        <div className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[#f0f4f9] dark:bg-[#1e1f20]">
+                          {([
+                            { id: '10', label: 'Last 10' },
+                            { id: '30d', label: '30D' },
+                            { id: '90d', label: '90D' },
+                            { id: 'all', label: 'All' },
+                          ] as const).map((pill) => (
+                            <button
+                              key={pill.id}
+                              type="button"
+                              onClick={() => setProgressionRange(pill.id)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer border-0 ${
+                                progressionRange === pill.id
+                                  ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] shadow-2xs'
+                                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                              }`}
+                            >
+                              {pill.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#f0f4f9] dark:bg-[#1e1f20] text-slate-700 dark:text-zinc-300 tabular-nums shrink-0">
+                          {progressionResult.granularity === 'individual'
+                            ? `${progressionData.length} ${progressionData.length === 1 ? 'Test Event' : 'Test Events'}`
+                            : progressionResult.granularity === 'weekly'
+                            ? `${progressionData.length} Weeks • ${progressionResult.totalFiltered} Tests`
+                            : `${progressionData.length} Months • ${progressionResult.totalFiltered} Tests`}
+                        </span>
+                      </div>
                     </div>
 
                     {progressionData.length === 0 ? (
                       <div className="h-48 flex items-center justify-center text-xs text-slate-600 dark:text-zinc-300 italic">
-                        Not enough test attempts recorded to render a progression curve.
+                        {(profile?.attempts?.length || 0) > 0
+                          ? 'No completed test attempts in the selected time range.'
+                          : 'Not enough test attempts recorded to render a progression curve.'}
                       </div>
                     ) : (
-                      <div className="w-full h-64 sm:h-72 min-w-0 pt-2">
+                      <div className="w-full h-52 sm:h-64 lg:h-72 min-w-0 pt-2">
                         <ResponsiveContainer width="100%" height="100%">
                           <AreaChart data={progressionData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                             <defs>
@@ -581,6 +598,8 @@ export const Student360Modal: React.FC<Student360ModalProps> = ({
                               fontSize={11}
                               tickLine={false}
                               axisLine={false}
+                              interval="preserveStartEnd"
+                              minTickGap={24}
                             />
                             <YAxis
                               domain={[0, 100]}
@@ -593,21 +612,21 @@ export const Student360Modal: React.FC<Student360ModalProps> = ({
                             <Tooltip
                               content={({ active, payload }) => {
                                 if (active && payload && payload.length) {
-                                  const d = payload[0].payload;
+                                  const d = payload[0].payload as ProgressionPoint;
                                   return (
-                                    <div className="p-3 bg-white dark:bg-[#1f222a] rounded-2xl shadow-xl border border-slate-100 dark:border-zinc-800 text-xs space-y-1">
-                                      <p className="font-bold text-slate-900 dark:text-zinc-100">
+                                    <div className="p-3 bg-white dark:bg-[#1f222a] rounded-2xl shadow-xl border border-slate-100 dark:border-zinc-800 text-xs space-y-1 max-w-[240px]">
+                                      <p className="font-bold text-slate-900 dark:text-zinc-100 truncate">
                                         {d.fullTitle}
                                       </p>
                                       <p className="text-[11px] text-slate-700 dark:text-zinc-300 tabular-nums">
-                                        {d.date} • {d.mode}
+                                        {d.isAggregated ? `${d.testCount} Tests • ${d.mode}` : `${d.date} • ${d.mode}`}
                                       </p>
                                       <div className="pt-1 flex items-center justify-between gap-4 font-bold tabular-nums">
                                         <span className="text-[#0b57d0] dark:text-[#a8c7fa]">
-                                          Percentage: {d.percentage}%
+                                          {d.isAggregated ? `Avg: ${d.percentage}%` : `Percentage: ${d.percentage}%`}
                                         </span>
                                         <span className="text-slate-700 dark:text-zinc-300">
-                                          {d.score}/{d.totalPoints} Marks
+                                          {d.isAggregated ? `Best: ${d.bestPercentage}%` : `${d.score}/${d.totalPoints} Marks`}
                                         </span>
                                       </div>
                                     </div>
