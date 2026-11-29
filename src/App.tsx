@@ -70,7 +70,7 @@ import {
   belongsToInstitute,
   getActiveAppInstituteIdOrPrimary,
 } from './lib/masterWorkspace';
-import { syncBatchTestToFirestore, touchBatchCatalogBeacon } from './lib/batchCloudSync';
+import { syncBatchTestToFirestore, touchBatchCatalogBeacon, fetchBatchesFromFirestore, fetchBatchTestsFromFirestore } from './lib/batchCloudSync';
 import { listenerManager } from './lib/listenerManager';
 import { initNativeHardwareIntegration, syncNativeStatusBarTheme, getIsNativePlaybackPlaying, enterNativePip, exitNativeApp, isNativeAndroid } from './lib/nativeHardwareBridge';
 import { triggerBack } from './hooks/useBackNavigation';
@@ -2267,6 +2267,35 @@ export default function App() {
         targetBatchIds.add(validatedTest.batchId);
       }
 
+      // Fallback for fresh browsers/devices where localStorage batch cache hasn't been loaded yet:
+      // Discover linked batches directly from Firestore so edits still propagate to all published batches.
+      if (isMaster && isAuthenticUser && (!rawBatchTests || !rawChapters)) {
+        try {
+          const remoteBatches = await fetchBatchesFromFirestore();
+          await Promise.all(
+            (remoteBatches || []).map(async (b) => {
+              if (!b?.id || targetBatchIds.has(b.id)) return;
+              const bTests = await fetchBatchTestsFromFirestore(b.id).catch(() => []);
+              const matched = (bTests || []).find((bt: any) => {
+                const btId = bt?.testId || bt?.id;
+                const origId = bt?.originalTestId;
+                return (
+                  btId === validatedTest.id ||
+                  origId === validatedTest.id ||
+                  (bt?.title && validatedTest.title && bt.title.trim().toLowerCase() === validatedTest.title.trim().toLowerCase())
+                );
+              });
+              if (matched) {
+                targetBatchIds.add(b.id);
+                batchTestMetaByBatch.set(b.id, matched);
+              }
+            })
+          );
+        } catch (err) {
+          console.warn('Firestore batch discovery fallback failed:', err);
+        }
+      }
+
       targetBatchIds.forEach((bId) => {
         const existingMeta = batchTestMetaByBatch.get(bId) || {};
         const preservedBatchDocId = existingMeta.id || validatedTest.id;
@@ -2456,18 +2485,32 @@ export default function App() {
     showToast(`Extracted ${validated.questions.length} math questions from photo scan!`, 'success');
   };
 
-  const handleExportJson = (test: MathTest, format: 'txt' | 'json' = 'txt') => {
-    const safeTitle = test.title.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
+  const handleExportJson = async (test: MathTest, format: 'txt' | 'json' = 'txt') => {
+    let exportTest = test;
+    if (!Array.isArray(exportTest.questions) || exportTest.questions.length === 0) {
+      const targetUid = currentUser?.uid || cachedUser?.uid || null;
+      const hydrated = await loadFullTestOnDemand(
+        test.id,
+        tests,
+        targetUid,
+        (test as any).batchId || null,
+        (test as any).catalogChunkId || (test as any).chunkId || null
+      );
+      if (hydrated && Array.isArray(hydrated.questions) && hydrated.questions.length > 0) {
+        exportTest = hydrated;
+      }
+    }
+    const safeTitle = exportTest.title.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
     if (format === 'json') {
-      const jsonStr = JSON.stringify(test, null, 2);
+      const jsonStr = JSON.stringify(exportTest, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
       triggerBlobDownload(blob, `${safeTitle || 'math-test'}.json`);
-      showToast(`Exported "${test.title}" as JSON file`, 'info');
+      showToast(`Exported "${exportTest.title}" as JSON file`, 'info');
     } else {
-      const textContent = formatTestToText(test);
+      const textContent = formatTestToText(exportTest);
       const blob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
       triggerBlobDownload(blob, `${safeTitle || 'math-test'}.txt`);
-      showToast(`Exported "${test.title}" as .txt file`, 'info');
+      showToast(`Exported "${exportTest.title}" as .txt file`, 'info');
     }
   };
 

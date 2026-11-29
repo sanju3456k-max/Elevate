@@ -64,6 +64,7 @@ import {
   MoveRight,
   Unlock,
   Lock,
+  Loader2,
 } from 'lucide-react';
 import { parseAssessmentJsonFaultTolerant, repairJsonBackslashes } from '../utils/jsonFaultTolerantParser';
 import { 
@@ -88,7 +89,7 @@ import { DEFAULT_TOPICS, getSavedCustomTopics, saveCustomTopic, getAllAvailableT
 import { generateProceduralExamSvg } from '../utils/diagramSynthesizer';
 import type { User } from 'firebase/auth';
 import { auth } from '../lib/firebase';
-import { getCachedAuthUser } from '../lib/storage';
+import { getCachedAuthUser, loadFullTestOnDemand } from '../lib/storage';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { useBackHandler } from '../hooks/useBackNavigation';
 import { APP_STYLES } from './ui/AppStyles';
@@ -459,9 +460,23 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   const [savedCustomTopics, setSavedCustomTopics] = useState<string[]>(() => getSavedCustomTopics());
   const [copiedShareTestId, setCopiedShareTestId] = useState<string | null>(null);
 
-  const handleShareTest = useCallback((testToShare: MathTest) => {
+  const handleShareTest = useCallback(async (testToShare: MathTest) => {
     try {
-      const shareUrl = encodeTestToShareUrl(testToShare);
+      let hydratedTest = testToShare;
+      if (!Array.isArray(hydratedTest.questions) || hydratedTest.questions.length === 0) {
+        const targetUid = currentUser?.uid || getCachedAuthUser()?.uid || null;
+        const loaded = await loadFullTestOnDemand(
+          testToShare.id,
+          allTests,
+          targetUid,
+          (testToShare as any).batchId || null,
+          (testToShare as any).catalogChunkId || (testToShare as any).chunkId || null
+        );
+        if (loaded && Array.isArray(loaded.questions) && loaded.questions.length > 0) {
+          hydratedTest = loaded;
+        }
+      }
+      const shareUrl = encodeTestToShareUrl(hydratedTest);
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(shareUrl);
       } else {
@@ -477,7 +492,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     } catch (err) {
       console.warn('Failed to generate share link:', err);
     }
-  }, []);
+  }, [allTests, currentUser]);
 
   useEffect(() => {
     const handleUpdate = () => {
@@ -675,6 +690,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   // Modals & Drawers
   const [isTestSettingsModalOpen, setIsTestSettingsModalOpen] = useState<boolean>(false);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
+  const [loadingHistoryTestId, setLoadingHistoryTestId] = useState<string | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
   const [questionCodeDraft, setQuestionCodeDraft] = useState<string>(() => {
     const firstQ = initialTest?.questions?.[0] || DEFAULT_QUESTIONS[0];
@@ -2481,12 +2497,29 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     }
   };
 
-  const handleLoadPreviousTest = (t: MathTest) => {
+  const handleLoadPreviousTest = async (t: MathTest) => {
+    if (loadingHistoryTestId) return;
     try {
-      setEditingTestId(t.id);
-      setTitle(t.title || 'Untitled Assessment');
-      setDescription(t.description || '');
-      const testTopic = (t.topic || 'Matrices and Determinants').trim();
+      let sourceTest = t;
+      if (!Array.isArray(sourceTest.questions) || sourceTest.questions.length === 0) {
+        setLoadingHistoryTestId(t.id);
+        const targetUid = currentUser?.uid || getCachedAuthUser()?.uid || null;
+        const hydrated = await loadFullTestOnDemand(
+          t.id,
+          allTests,
+          targetUid,
+          (t as any).batchId || null,
+          (t as any).catalogChunkId || (t as any).chunkId || null
+        );
+        if (hydrated && Array.isArray(hydrated.questions) && hydrated.questions.length > 0) {
+          sourceTest = hydrated;
+        }
+      }
+
+      setEditingTestId(sourceTest.id);
+      setTitle(sourceTest.title || 'Untitled Assessment');
+      setDescription(sourceTest.description || '');
+      const testTopic = (sourceTest.topic || 'Matrices and Determinants').trim();
       setTopic(testTopic);
       const isDef = DEFAULT_TOPICS.some((dt) => dt.toLowerCase() === testTopic.toLowerCase());
       if (!isDef && testTopic) {
@@ -2496,15 +2529,15 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         setIsCustomTopicActive(false);
         setCustomTopicInput('');
       }
-      const mins = t.timeLimitMinutes ?? (t as any).time ?? 15;
+      const mins = sourceTest.timeLimitMinutes ?? (sourceTest as any).time ?? 15;
       setTimeLimitMinutes(mins);
-      setPassingScorePercentage(t.passingScorePercentage ?? 60);
-      const normalizedQs = (t.questions || []).map((q, idx) => normalizeQuestion(q, idx));
+      setPassingScorePercentage(sourceTest.passingScorePercentage ?? 60);
+      const normalizedQs = (sourceTest.questions || []).map((q, idx) => normalizeQuestion(q, idx));
       setQuestions(normalizedQs);
       setCurrentQIndex(0);
 
       const formatted = formatTestToText({
-        title: t.title || 'Untitled Assessment',
+        title: sourceTest.title || 'Untitled Assessment',
         topic: testTopic,
         timeLimitMinutes: mins,
         questions: normalizedQs,
@@ -2518,12 +2551,14 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
       pushHistory(formatted, firstDraft, 0);
       setIsHistoryDrawerOpen(false);
-      setSaveSuccessNotice(`Loaded "${t.title}".`);
+      setSaveSuccessNotice(`Loaded "${sourceTest.title}" (${normalizedQs.length} Qs).`);
       setTimeout(() => setSaveSuccessNotice(''), 3000);
     } catch (err: any) {
       console.error('Failed to load assessment from history:', err);
       setErrorMessage(`Failed to load assessment: ${err?.message || err}`);
       setIsHistoryDrawerOpen(false);
+    } finally {
+      setLoadingHistoryTestId(null);
     }
   };
 
@@ -2602,7 +2637,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         return (a.title || '').localeCompare(b.title || '');
       }
       if (historySortBy === 'questions') {
-        return (b.questions?.length || 0) - (a.questions?.length || 0);
+        const countB = b.questions?.length || (b as any).questionCount || 0;
+        const countA = a.questions?.length || (a as any).questionCount || 0;
+        return countB - countA;
       }
       // 'recent' by createdAt or updatedAt
       const dateA = new Date(a.updatedAt || a.createdAt || 0).getTime();
@@ -4290,7 +4327,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#1e2024] border-0 ring-0 outline-none text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] shrink-0 whitespace-nowrap">
                   <FileCode className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
-                  <span>Questions: <strong className="text-[#0b57d0] dark:text-[#a8c7fa] font-black">{allTests.reduce((acc, curr) => acc + (curr.questions?.length || 0), 0)}</strong></span>
+                  <span>Questions: <strong className="text-[#0b57d0] dark:text-[#a8c7fa] font-black">{allTests.reduce((acc, curr) => acc + (curr.questions?.length || (curr as any).questionCount || 0), 0)}</strong></span>
                 </div>
                 {title && (
                   <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#d3e3fd]/60 dark:bg-[#004a77]/40 text-[#0b57d0] dark:text-[#a8c7fa] border-0 ring-0 outline-none text-xs font-bold shadow-xs shrink-0 whitespace-nowrap">
@@ -4489,7 +4526,8 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-w-6xl mx-auto">
                   {filteredAllTests.map((t) => {
                     const isCurrent = t.id === editingTestId;
-                    const qCount = t.questions?.length || 0;
+                    const qCount = t.questions?.length || (t as any).questionCount || 0;
+                    const isLoadingThis = loadingHistoryTestId === t.id;
                     const minutes = t.timeLimitMinutes || 15;
                     const timeDisplay = minutes > 0 ? `${minutes}m` : 'Untimed';
                     const isLongTitle = (t.title || '').trim().length > 30;
@@ -4525,8 +4563,12 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                         <div className="flex items-center justify-between w-full pt-0.5">
                           <div className="flex items-center gap-1.5 text-[11px] text-[#5e5e5e] dark:text-[#9aa0a6] font-medium leading-none">
                             <span className="inline-flex items-center gap-1 text-[11px] text-[#444746] dark:text-[#c4c7c5] px-1 py-0.5 leading-none">
-                              <Package className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6] shrink-0" strokeWidth={2.2} />
-                              <span className="leading-none">{qCount} Qs</span>
+                              {isLoadingThis ? (
+                                <Loader2 className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] animate-spin shrink-0" />
+                              ) : (
+                                <Package className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6] shrink-0" strokeWidth={2.2} />
+                              )}
+                              <span className="leading-none">{isLoadingThis ? 'Loading...' : `${qCount} Qs`}</span>
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] text-[#444746] dark:text-[#c4c7c5] px-1 py-0.5 leading-none">
                               <Clock className="w-3.5 h-3.5 text-[#6750a4] dark:text-[#d0bcff] shrink-0" strokeWidth={2.2} />
