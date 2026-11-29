@@ -173,7 +173,6 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
   } = useApp();
 
   const isMaster = isMasterUser(auth.currentUser) || (Boolean(isMasterEditMode) && isMasterUser(user as any));
-  const hasBatchLectureAccess = selectedBatchId ? (isEnrolled(selectedBatchId) || isGuestAllowedForBatch(selectedBatchId)) : false;
 
   // Modal state for Creating New Batch (Master User)
   const [isCreateBatchModalOpen, setIsCreateBatchModalOpen] = useState(false);
@@ -222,6 +221,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
   const [selectedBatchId, setSelectedBatchId] = useState<string>(() => {
     return propBatchId || batches[0]?.id || 'batch_testing_01';
   });
+  const hasBatchLectureAccess = selectedBatchId ? (isEnrolled(selectedBatchId) || isGuestAllowedForBatch(selectedBatchId)) : false;
 
   // Selected Folder (null = Root level of the batch)
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(initialChapterId || null);
