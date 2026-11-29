@@ -288,7 +288,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="bg-white dark:bg-[#0b0c10] sticky top-0 z-40 transition-colors duration-200 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5">
+      <header className={`${
+        (activeTab === 'notifications' || isInsideBatch) && !isVideoPlaying
+          ? 'bg-white dark:bg-[#0b0c10]'
+          : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
+      } sticky top-0 z-40 transition-colors duration-200 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5`}>
         <div className="max-w-[1750px] w-full mx-auto px-3 sm:px-6 lg:px-8 landscape:pl-[calc(max(0.75rem,var(--android-cutout-left,env(safe-area-inset-left,0px))))] landscape:pr-[calc(max(0.75rem,var(--android-cutout-right,env(safe-area-inset-right,0px))))]">
           <div className="flex items-center justify-between h-10 sm:h-11">
             {/* Left: Drawer Hamburger Button & Brand Logo */}

@@ -780,6 +780,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               if (event.data === 1) {
                 isPlayingRef.current = true;
                 setIsPlaying(true);
+                setIsWindowObscured(false);
                 const isInitialStart = !hasEverPlayed;
                 setHasEverPlayed(true);
                 setIsBufferingOrStarting(false);

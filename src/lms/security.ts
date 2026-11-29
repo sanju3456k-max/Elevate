@@ -339,7 +339,18 @@ export function initFocusLossProtector(onObscuredChange: (isObscured: boolean) =
   };
 
   const handleBlur = () => {
-    triggerBlackout(0);
+    // Tapping inside an embedded YouTube <iframe> on iOS/mobile blurs the parent window
+    // while the page remains visible and activeElement becomes the <iframe>.
+    setTimeout(() => {
+      if (
+        typeof document !== 'undefined' &&
+        !document.hidden &&
+        document.activeElement?.tagName === 'IFRAME'
+      ) {
+        return;
+      }
+      triggerBlackout(0);
+    }, 0);
   };
 
   const handleFocus = () => {
