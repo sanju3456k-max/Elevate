@@ -2528,6 +2528,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const order =
               lectures.filter((l) => l.batchId === batchId && l.chapterId === targetChapter!.id).length + 1;
 
+            const rawLiveThumb = (targetLiveClass.thumbnailUrl || '').trim();
+            const isEphemeralThumb = !rawLiveThumb || rawLiveThumb.includes('/api/live/');
+            const permanentThumbUrl =
+              isEphemeralThumb && targetLiveClass.encryptedVideoId
+                ? `${getLiveApiBaseUrl()}/api/live/thumb?t=${encodeURIComponent(targetLiveClass.encryptedVideoId)}`
+                : rawLiveThumb.startsWith('/')
+                ? `${getLiveApiBaseUrl()}${rawLiveThumb}`
+                : rawLiveThumb;
+
             addLecture({
               batchId,
               subjectId: targetChapter.subjectId || 'sub_general',
@@ -2537,9 +2546,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               durationMinutes,
               videoSourceType: 'youtube',
               encryptedVideoId: targetLiveClass.encryptedVideoId,
-              thumbnailUrl: targetLiveClass.thumbnailUrl?.startsWith('/')
-                ? `${getLiveApiBaseUrl()}${targetLiveClass.thumbnailUrl}`
-                : targetLiveClass.thumbnailUrl || '',
+              thumbnailUrl: permanentThumbUrl,
               order,
               isFreePreview: false,
               pdfNotes: [],

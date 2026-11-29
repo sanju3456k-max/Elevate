@@ -194,9 +194,15 @@ liveRouter.get("/thumb", async (req, res) => {
   const videoId = extractYouTubeId(raw);
   if (!videoId) return res.status(404).json({ error: "Invalid thumbnail token." });
   try {
-    let ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
-    if (!ytImg.ok) ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
-    if (!ytImg.ok) return res.status(502).json({ error: "Upstream thumbnail unavailable." });
+    let ytImg: Response | null = null;
+    for (const variant of ["hqdefault.jpg", "mqdefault.jpg", "hqdefault_live.jpg", "0.jpg"]) {
+      const candidate = await fetch(`https://i.ytimg.com/vi/${videoId}/${variant}`);
+      if (candidate.ok) {
+        ytImg = candidate;
+        break;
+      }
+    }
+    if (!ytImg) return res.status(502).json({ error: "Upstream thumbnail unavailable." });
     res.setHeader("Content-Type", ytImg.headers.get("Content-Type") || "image/jpeg");
     res.setHeader("Cache-Control", "public, max-age=604800, immutable");
     return res.send(Buffer.from(await ytImg.arrayBuffer()));

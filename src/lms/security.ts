@@ -203,18 +203,24 @@ export function getLectureThumbnailUrl(
   const hasValidYtId = Boolean(ytId && ytId !== 'WUvTyaaNkzM');
   const rawThumb = (lecture.thumbnailUrl || '').trim();
   const isYtCdnThumb = rawThumb.includes('i.ytimg.com') || rawThumb.includes('img.youtube.com');
+  const isEphemeralLiveThumb = rawThumb.includes('/api/live/') && rawThumb.includes('/thumbnail');
 
-  // 1. Live thumbnail proxy URLs (/api/live/...) must resolve against the Cloudflare Live Worker base URL.
-  if (rawThumb.startsWith('/api/live/')) {
-    return `${getLiveApiBaseUrl()}${rawThumb}`;
-  }
-
-  // 2. Legacy relative /api/video-thumbnail URLs or YouTube CDN thumbnails:
-  //    Route via stateless Cloudflare Worker /api/live/thumb?t=<encryptedVideoId> so i.ytimg.com/vi/<ID> never leaks on client.
-  if (lecture.encryptedVideoId && (rawThumb.startsWith('/api/') || isYtCdnThumb || rawThumb === '' || rawThumb === '/assets/default-course-banner.png')) {
+  // 1. Ephemeral live-session URLs (/api/live/<id>/thumbnail), legacy /api/video-thumbnail, or YouTube CDN URLs:
+  //    Route via stateless Cloudflare Worker /api/live/thumb?t=<encryptedVideoId> so:
+  //    (a) i.ytimg.com/vi/<ID> never leaks on client, and
+  //    (b) saved recorded live lectures don't 404 after /api/live/stop deletes the live session.
+  if (
+    lecture.encryptedVideoId &&
+    (isEphemeralLiveThumb || rawThumb.startsWith('/api/') || isYtCdnThumb || rawThumb === '' || rawThumb === '/assets/default-course-banner.png')
+  ) {
     if (hasValidYtId || lecture.encryptedVideoId.trim().startsWith('enc_v2:')) {
       return `${getLiveApiBaseUrl()}/api/live/thumb?t=${encodeURIComponent(lecture.encryptedVideoId.trim())}`;
     }
+  }
+
+  // 2. Relative /api/live/... proxy URLs without encryptedVideoId resolve against the Cloudflare Live Worker base URL.
+  if (rawThumb.startsWith('/api/live/')) {
+    return `${getLiveApiBaseUrl()}${rawThumb}`;
   }
 
   // 3. If an inline Base64 data URL or custom uploaded thumbnail (Firebase Storage, Cloudinary) exists:

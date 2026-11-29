@@ -413,6 +413,17 @@ export default {
       return jsonResponse({ ok: true, engine: "cloudflare-durable-objects" });
     }
 
+async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> {
+  const variants = ["hqdefault.jpg", "mqdefault.jpg", "hqdefault_live.jpg", "0.jpg"];
+  for (const variant of variants) {
+    try {
+      const res = await fetch(`https://i.ytimg.com/vi/${videoId}/${variant}`);
+      if (res.ok) return res;
+    } catch {}
+  }
+  return null;
+}
+
     // Stateless thumbnail proxy for recorded & live lectures (zero Durable Object usage)
     if (pathname === "/api/live/thumb" && request.method === "GET") {
       const token = (url.searchParams.get("t") || "").trim();
@@ -422,11 +433,8 @@ export default {
         : deobfuscateVideoKey(token);
       const videoId = extractYouTubeId(raw);
       if (!videoId) return jsonResponse({ error: "Invalid thumbnail token." }, 404);
-      let ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
-      if (!ytImg.ok) {
-        ytImg = await fetch(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
-      }
-      if (!ytImg.ok) {
+      const ytImg = await fetchYouTubeThumbnail(videoId);
+      if (!ytImg) {
         return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502);
       }
       return new Response(ytImg.body, {
@@ -577,8 +585,8 @@ export default {
       if (!rawData.rawVideoId) {
         return jsonResponse({ error: "Thumbnail not found." }, 404);
       }
-      const ytImg = await fetch(`https://i.ytimg.com/vi/${rawData.rawVideoId}/hqdefault.jpg`);
-      if (!ytImg.ok) {
+      const ytImg = await fetchYouTubeThumbnail(rawData.rawVideoId);
+      if (!ytImg) {
         return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502);
       }
       return new Response(ytImg.body, {
