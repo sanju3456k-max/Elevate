@@ -355,8 +355,12 @@ liveRouter.post("/stop", requireSignedInUser, requireAdminRole, (req: AuthedRequ
   return res.json({ ok: true, liveClassId });
 });
 
-liveRouter.get("/active", requireSignedInUser, (req: AuthedRequest, res) => {
-  const role = req.verifiedRole === "admin" ? "admin" : "student";
+liveRouter.get("/active", async (req: AuthedRequest, res) => {
+  const authHeader = req.headers.authorization || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() || (typeof req.query.token === "string" ? req.query.token : "");
+  const verifiedUser = token ? await verifyFirebaseToken(token) : null;
+  const role = verifiedUser && resolveUserRole(verifiedUser) === "admin" ? "admin" : "student";
   const batchIdsParam = typeof req.query.batchIds === "string" ? req.query.batchIds : "";
   const enrolledBatchIds = batchIdsParam ? batchIdsParam.split(",").filter(Boolean) : [];
 
@@ -464,19 +468,21 @@ export function attachLiveWebSocket(server: HttpServer) {
 
     const parsedUrl = new URL(req.url || "/ws", "http://localhost");
     const token = parsedUrl.searchParams.get("token") || "";
+    const liveClassIdParam = parsedUrl.searchParams.get("liveClassId");
     const verifiedUser = token ? await verifyFirebaseToken(token) : null;
-    if (!verifiedUser) {
-      ws.close(1008, "Authentication required");
+    if (liveClassIdParam && !verifiedUser) {
+      ws.close(1008, "Authentication required for live chat");
       return;
     }
-    const verifiedRole = resolveUserRole(verifiedUser);
-    const verifiedName = verifiedUser.name || verifiedUser.email?.split("@")[0] || "Student";
+    const verifiedRole = verifiedUser ? resolveUserRole(verifiedUser) : "student";
+    const verifiedName = verifiedUser?.name || verifiedUser?.email?.split("@")[0] || "Student";
 
     addClientToRoom("global", ws);
 
     ws.on("message", async (raw) => {
       try {
         const data = JSON.parse(raw.toString());
+        if (!verifiedUser) return; // Unauthenticated sockets only receive global live start/end broadcasts
 
         if (data.type === "subscribe" && data.liveClassId) {
           addClientToRoom(data.liveClassId, ws);

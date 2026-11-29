@@ -2377,13 +2377,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auth.currentUser && !auth.currentUser.isAnonymous
           ? await auth.currentUser.getIdToken().catch(() => null)
           : null;
-      if (!idToken) return;
       const batchParam = encodeURIComponent(Array.from(enrolledSet).join(','));
       const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
       const res = await fetch(
         `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`,
         {
-          headers: { Authorization: `Bearer ${idToken}` },
+          headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
         }
       );
       if (!res.ok) return;
@@ -2440,11 +2439,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auth.currentUser && !auth.currentUser.isAnonymous
             ? await auth.currentUser.getIdToken().catch(() => null)
             : null;
-        if (!isMounted || !idToken) return;
+        if (!isMounted) return;
         ws = new WebSocket(
           getLiveWsUrl({
             instituteId: getActiveAppInstituteIdOrPrimary(),
-            token: idToken,
+            token: idToken || undefined,
           })
         );
         ws.onmessage = (event) => {

@@ -923,7 +923,12 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 </div>
               )}
 
-              {isChatMuted && user.role !== 'admin' ? (
+              {isGuestSender ? (
+                <div className="flex items-center justify-center gap-2 bg-slate-100 dark:bg-[#282a32] text-slate-600 dark:text-slate-300 rounded-full px-3.5 py-2.5 text-xs font-semibold">
+                  <MessageSquareOff className="w-4 h-4 shrink-0" />
+                  <span>Sign in to join Live Chat.</span>
+                </div>
+              ) : isChatMuted && user.role !== 'admin' ? (
                 <div className="flex items-center justify-center gap-2 bg-amber-500/10 text-amber-800 dark:text-amber-200 rounded-full px-3.5 py-2.5 text-xs font-semibold">
                   <MessageSquareOff className="w-4 h-4 shrink-0" />
                   <span>Chat is muted by the instructor.</span>

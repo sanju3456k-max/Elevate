@@ -527,28 +527,30 @@ export default {
       return { user, role: resolveUserRole(user, env.ADMIN_EMAILS) };
     };
 
-    // WebSocket Upgrade (/ws) - Restricted to signed-in users
+    // WebSocket Upgrade (/ws)
+    // - Room chat (?liveClassId=...) is restricted to signed-in non-anonymous users
+    // - Global directory (?instituteId=...) is read-only broadcast for live banners/notifications
     if (pathname === "/ws" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       if (!isOriginAllowed(request.headers.get("Origin"), env.ALLOWED_ORIGINS)) {
         return jsonResponse({ error: "Origin not allowed." }, 403, corsHeaders);
       }
-      const auth = await authenticateRequest();
-      if (!auth) {
-        return jsonResponse({ error: "Authentication required for live chat." }, 401, corsHeaders);
-      }
       const liveClassId = url.searchParams.get("liveClassId");
-      const headers = new Headers(request.headers);
-      headers.set("x-verified-uid", auth.user.uid);
-      headers.set("x-verified-name", auth.user.name || auth.user.email?.split("@")[0] || "Student");
-      headers.set("x-verified-role", auth.role);
-      const authedRequest = new Request(request, { headers });
+      const auth = await authenticateRequest();
 
       if (liveClassId) {
+        if (!auth) {
+          return jsonResponse({ error: "Authentication required for live chat." }, 401, corsHeaders);
+        }
+        const headers = new Headers(request.headers);
+        headers.set("x-verified-uid", auth.user.uid);
+        headers.set("x-verified-name", auth.user.name || auth.user.email?.split("@")[0] || "Student");
+        headers.set("x-verified-role", auth.role);
         const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${instituteId}:${liveClassId}`));
-        return roomStub.fetch(authedRequest);
+        return roomStub.fetch(new Request(request, { headers }));
       }
+
       const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
-      return dirStub.fetch(authedRequest);
+      return dirStub.fetch(request);
     }
 
     if (pathname === "/api/live/health" && request.method === "GET") {
@@ -637,13 +639,11 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
 
     if (pathname === "/api/live/active" && request.method === "GET") {
       const auth = await authenticateRequest();
-      if (!auth) {
-        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
-      }
+      const effectiveRole = auth?.role === "admin" ? "admin" : "student";
       const batchIdsParam = url.searchParams.get("batchIds") || "";
       const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
       const doRes = await dirStub.fetch(
-        `https://do/list?role=${encodeURIComponent(auth.role)}&batchIds=${encodeURIComponent(batchIdsParam)}`
+        `https://do/list?role=${encodeURIComponent(effectiveRole)}&batchIds=${encodeURIComponent(batchIdsParam)}`
       );
       const data = await doRes.json();
       return jsonResponse(data, doRes.status, corsHeaders);
