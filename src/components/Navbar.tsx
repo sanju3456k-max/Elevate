@@ -396,8 +396,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Right Controls: Master Console, Chatbot & Google Login/Profile */}
             <div className="flex items-center gap-1.5 sm:gap-2">
-              {/* Live Class Indicator Pill */}
-              {liveClasses.length > 0 && (
+              {/* Live Class Indicator Pill (hidden on Home since Home already shows the Live Class banner) */}
+              {liveClasses.length > 0 && activeTab !== 'home' && (
                 <button
                   type="button"
                   onClick={() => {

@@ -65,6 +65,8 @@ import {
   Unlock,
   Lock,
   Loader2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { parseAssessmentJsonFaultTolerant, repairJsonBackslashes } from '../utils/jsonFaultTolerantParser';
 import { 
@@ -540,6 +542,40 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   // Layout View Modes (Default to Split for Desktop)
   const [layoutMode, setLayoutMode] = useState<'split' | 'editor' | 'canvas'>('split');
   const [mobileTab, setMobileTab] = useState<'editor' | 'canvas'>('canvas');
+
+  // TestCodeEditor<TXT> background theme: defaults to app theme, persists manual toggle in localStorage
+  const [codeEditorTheme, setCodeEditorTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('test_code_editor_theme');
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch {}
+    return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+      ? 'dark'
+      : 'light';
+  });
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      try {
+        const saved = localStorage.getItem('test_code_editor_theme');
+        if (saved === 'light' || saved === 'dark') return;
+      } catch {}
+      setCodeEditorTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
+  const handleToggleCodeEditorTheme = () => {
+    setCodeEditorTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('test_code_editor_theme', next);
+      } catch {}
+      return next;
+    });
+  };
   
   // Card Mode inside Canvas: 'paper' (A4 Paper Studio) | 'rendered' (Card View) | 'code' (JSON Code)
   const [cardMode, setSetCardMode] = useState<'paper' | 'rendered' | 'code'>('rendered');
@@ -893,9 +929,13 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
   const questionCodeDraftRef = useRef(questionCodeDraft);
   questionCodeDraftRef.current = questionCodeDraft;
+  const lastHistoryPushTimeRef = useRef<number>(0);
+  const pendingHistoryFlushRef = useRef<(() => void) | null>(null);
 
   // Robust history push that tracks both JSON schema and Live Preview code draft
   const pushHistory = useCallback((newText: string, newDraft?: string, qIdx?: number, desc?: string) => {
+    pendingHistoryFlushRef.current = null;
+    lastHistoryPushTimeRef.current = Date.now();
     const cur = historyRef.current;
     const targetQIdx = typeof qIdx === 'number' ? qIdx : currentQIndexRef.current;
     const targetDraft = newDraft !== undefined ? newDraft : questionCodeDraftRef.current;
@@ -918,7 +958,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       description: desc,
     });
 
-    if (nextStack.length > 80) {
+    if (nextStack.length > 500) {
       nextStack.shift();
     }
 
@@ -1002,7 +1042,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
   const applySnapshot = useCallback((snapshot: HistorySnapshot) => {
     setJsonText(snapshot.jsonText);
-    if (snapshot.questionCodeDraft) {
+    if (snapshot.questionCodeDraft !== undefined) {
       setQuestionCodeDraft(snapshot.questionCodeDraft);
     }
     if (typeof snapshot.currentQIndex === 'number') {
@@ -1010,7 +1050,13 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     }
 
     try {
-      const parsed = JSON.parse(snapshot.jsonText);
+      if (!snapshot.jsonText || !snapshot.jsonText.trim()) {
+        setJsonError('Input is empty.');
+        return;
+      }
+      const parsed: any = isJsonFormat(snapshot.jsonText)
+        ? JSON.parse(snapshot.jsonText)
+        : parseTestFromText(snapshot.jsonText, (topic || 'General Mathematics').trim());
       if (parsed && typeof parsed === 'object') {
         if (parsed.title) setTitle(parsed.title);
         if (parsed.description) setDescription(parsed.description);
@@ -1035,9 +1081,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       }
       setJsonError(null);
     } catch (err: any) {
-      setJsonError(err.message || 'Invalid JSON syntax');
+      setJsonError(err.message || 'Invalid syntax');
     }
-  }, []);
+  }, [topic]);
 
   const parseAndSyncState = useCallback((text: string, recordHistory = true): boolean => {
     try {
@@ -1112,6 +1158,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   }, [currentQIndex, pushHistory, questionCodeDraft]);
 
   const handleUndo = useCallback(() => {
+    if (pendingHistoryFlushRef.current) {
+      pendingHistoryFlushRef.current();
+    }
     const cur = historyRef.current;
     if (cur.index <= 0) return;
 
@@ -1130,6 +1179,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   }, [applySnapshot]);
 
   const handleRedo = useCallback(() => {
+    if (pendingHistoryFlushRef.current) {
+      pendingHistoryFlushRef.current();
+    }
     const cur = historyRef.current;
     if (cur.index >= cur.stack.length - 1) return;
 
@@ -1372,57 +1424,59 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
   const jsonChangeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const handleJsonChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const prevText = jsonText;
     const newText = e.target.value;
     setJsonText(newText);
     let currentDraft = questionCodeDraft;
-    try {
-      if (!newText.trim()) {
-        setJsonError('Input is empty.');
-        return;
-      }
-      let parsed: any;
-      if (isJsonFormat(newText)) {
-        parsed = JSON.parse(newText);
-      } else {
-        parsed = parseTestFromText(newText, (topic || 'General Mathematics').trim());
-      }
-      if (Array.isArray(parsed.questions)) {
-        const normalizedQs = parsed.questions.map((q: any, idx: number) => normalizeQuestion(q, idx));
-        setQuestions(normalizedQs);
-        if (parsed.title) setTitle(parsed.title);
-        if (parsed.topic) {
-          const topicStr = String(parsed.topic).trim();
-          setTopic(topicStr);
-          const isDef = DEFAULT_TOPICS.some((dt) => dt.toLowerCase() === topicStr.toLowerCase());
-          if (!isDef && topicStr) {
-            setIsCustomTopicActive(true);
-            setCustomTopicInput(topicStr);
-          } else {
-            setIsCustomTopicActive(false);
-            setCustomTopicInput('');
+    if (!newText.trim()) {
+      setJsonError('Input is empty.');
+    } else {
+      try {
+        let parsed: any;
+        if (isJsonFormat(newText)) {
+          parsed = JSON.parse(newText);
+        } else {
+          parsed = parseTestFromText(newText, (topic || 'General Mathematics').trim());
+        }
+        if (Array.isArray(parsed.questions)) {
+          const normalizedQs = parsed.questions.map((q: any, idx: number) => normalizeQuestion(q, idx));
+          setQuestions(normalizedQs);
+          if (parsed.title) setTitle(parsed.title);
+          if (parsed.topic) {
+            const topicStr = String(parsed.topic).trim();
+            setTopic(topicStr);
+            const isDef = DEFAULT_TOPICS.some((dt) => dt.toLowerCase() === topicStr.toLowerCase());
+            if (!isDef && topicStr) {
+              setIsCustomTopicActive(true);
+              setCustomTopicInput(topicStr);
+            } else {
+              setIsCustomTopicActive(false);
+              setCustomTopicInput('');
+            }
+          }
+          const parsedTime = typeof parsed.time === 'number' ? parsed.time : (typeof parsed.timeLimitMinutes === 'number' ? parsed.timeLimitMinutes : undefined);
+          if (typeof parsedTime === 'number') setTimeLimitMinutes(parsedTime);
+          const safeIdx = Math.min(currentQIndex, Math.max(0, normalizedQs.length - 1));
+          if (normalizedQs[safeIdx]) {
+            currentDraft = formatQuestionToText(normalizedQs[safeIdx], safeIdx);
+            setQuestionCodeDraft(currentDraft);
           }
         }
-        const parsedTime = typeof parsed.time === 'number' ? parsed.time : (typeof parsed.timeLimitMinutes === 'number' ? parsed.timeLimitMinutes : undefined);
-        if (typeof parsedTime === 'number') setTimeLimitMinutes(parsedTime);
-        const safeIdx = Math.min(currentQIndex, Math.max(0, normalizedQs.length - 1));
-        if (normalizedQs[safeIdx]) {
-          currentDraft = formatQuestionToText(normalizedQs[safeIdx], safeIdx);
-          setQuestionCodeDraft(currentDraft);
-        }
+        setJsonError(null);
+      } catch (err: any) {
+        setJsonError(err.message);
       }
-      setJsonError(null);
-    } catch (err: any) {
-      setJsonError(err.message);
     }
 
     if (isJsonFindOpen && jsonFindQuery) {
       handlePerformJsonFind(jsonFindQuery, newText);
     }
 
-    if (jsonChangeTimeoutRef.current) clearTimeout(jsonChangeTimeoutRef.current);
-    jsonChangeTimeoutRef.current = setTimeout(() => {
-      pushHistory(newText, currentDraft, currentQIndex);
-    }, 400);
+    if (jsonChangeTimeoutRef.current) {
+      clearTimeout(jsonChangeTimeoutRef.current);
+      jsonChangeTimeoutRef.current = null;
+    }
+    pushHistory(newText, currentDraft, currentQIndex);
   };
 
   const codeDraftChangeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -1433,42 +1487,12 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       handlePerformCodeFind(codeFindQuery, newDraft);
     }
 
-    if (codeDraftChangeTimeoutRef.current) clearTimeout(codeDraftChangeTimeoutRef.current);
-    codeDraftChangeTimeoutRef.current = setTimeout(() => {
-      try {
-        const parsedQ = JSON.parse(repairJsonBackslashes(newDraft));
-        if (parsedQ && typeof parsedQ === 'object' && parsedQ.text) {
-          const normalized = normalizeQuestion(parsedQ, currentQIndex);
-          let fullTestParsed: any;
-          try {
-            fullTestParsed = isJsonFormat(jsonText)
-              ? JSON.parse(jsonText)
-              : parseTestFromText(jsonText, topic);
-          } catch {
-            fullTestParsed = formatTestCompact(title, topic, timeLimitMinutes, questions);
-          }
-          const updatedQuestions = [...(fullTestParsed.questions || questions.map(formatQuestionCompact))];
-          const compactQ = formatQuestionCompact(normalized);
-          if (currentQIndex >= 0 && currentQIndex < updatedQuestions.length) {
-            updatedQuestions[currentQIndex] = compactQ;
-          } else {
-            updatedQuestions.push(compactQ);
-          }
-          fullTestParsed.questions = updatedQuestions;
-          const formatted = isJsonFormat(jsonText)
-            ? JSON.stringify(fullTestParsed, null, 2)
-            : formatTestToText(fullTestParsed);
-          setJsonText(formatted);
-          setQuestions(updatedQuestions.map((q, idx) => normalizeQuestion(q, idx)));
-          setJsonError(null);
-          pushHistory(formatted, newDraft, currentQIndex);
-          return;
-        }
-      } catch {
-        // Typing code in progress
-      }
-      pushHistory(jsonText, newDraft, currentQIndex);
-    }, 400);
+    if (codeDraftChangeTimeoutRef.current) {
+      clearTimeout(codeDraftChangeTimeoutRef.current);
+      codeDraftChangeTimeoutRef.current = null;
+    }
+    // Immediately record every single edit (character/digit/paste/delete) in global Undo/Redo stack
+    pushHistory(jsonText, newDraft, currentQIndex);
   };
 
   const syncStateToJson = (
@@ -2910,9 +2934,6 @@ export const TestEditor: React.FC<TestEditorProps> = ({
           </button>
           </div>
 
-          {/* DIVIDER */}
-          <div className="hidden sm:block h-px bg-slate-100 dark:bg-zinc-800/60 w-full" />
-
           {/* BOTTOM SECTION: CURRENT TEST TITLE WITH PARAMETERS DROPDOWN & SHORT "SAVE" BUTTON WITH UNDO/REDO */}
           <div className="flex items-center justify-between gap-2 sm:gap-3 w-full">
 {/* Title with dropdown for test settings (flex-1 and min-w-0 ensures graceful truncation without overlapping buttons) */}
@@ -3225,21 +3246,27 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       {/* MAIN WORKSPACE */}
       <div 
         id="split-editor-container" 
-        className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 lg:gap-4 overflow-hidden relative w-full"
+        className={`flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden relative w-full ${
+          isDesktop && layoutMode === 'split'
+            ? 'bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] gap-0'
+            : 'gap-3 lg:gap-4'
+        }`}
       >
         {/* LEFT COLUMN / MOBILE CANVAS PREVIEW */}
         {((isDesktop && layoutMode !== 'editor') || (!isDesktop && mobileTab === 'canvas')) && (
           <div 
-            className={`bg-white dark:bg-[#1e2024] p-3 sm:p-4 lg:p-5 rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] flex flex-col justify-between overflow-hidden transition-all min-w-0 relative ${
-              isDesktop && layoutMode === 'split' ? 'h-full shrink-0' : 'w-full flex-1 h-full'
+            className={`flex flex-col justify-between overflow-hidden transition-all min-w-0 relative p-3 sm:p-4 lg:p-5 ${
+              isDesktop && layoutMode === 'split'
+                ? 'h-full shrink-0 bg-transparent'
+                : 'w-full flex-1 h-full bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
             }`}
             style={
               isDesktop && layoutMode === 'split'
-                ? { width: `calc(${leftWidthPercent}% - 22px)` }
+                ? { width: `calc(${leftWidthPercent}% - 8px)` }
                 : undefined
             }
           >
-            <div className="flex items-center justify-between pb-2 sm:pb-2.5 border-b border-[#e5e2db] dark:border-zinc-800/60 shrink-0 gap-1.5">
+            <div className="flex items-center justify-between pb-2 sm:pb-2.5 shrink-0 gap-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="w-2 h-2 rounded-full bg-[#0b57d0] animate-pulse shrink-0" />
                 <h3 className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-zinc-100 truncate">
@@ -3575,7 +3602,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
                     {/* Hint Card */}
                     {currentQuestion.hint && (
-                      <div className="p-3.5 sm:p-4 bg-amber-50/80 dark:bg-amber-950/40 rounded-2xl border-0 ring-1 ring-amber-300/40 dark:ring-amber-700/40 shadow-xs text-[18px] sm:text-[19px] font-medium text-amber-950 dark:text-amber-200 space-y-1">
+                      <div className="p-3.5 sm:p-4 bg-amber-50/80 dark:bg-amber-950/40 rounded-2xl border-0 ring-0 shadow-none text-[18px] sm:text-[19px] font-medium text-amber-950 dark:text-amber-200 space-y-1">
                         <span className="font-bold block text-xs tracking-wider uppercase text-amber-700 dark:text-amber-400">💡 Hint:</span>
                         <div className="pt-0.5 leading-relaxed overflow-x-auto overflow-y-hidden">
                           <MathRenderer content={previewQuestion.hint || ''} />
@@ -3670,42 +3697,20 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                   </div>
                 </div>
             ) : (
-              <div className="flex-1 min-h-[420px] sm:min-h-[520px] h-full flex flex-col bg-[#131316] text-emerald-400 dark:bg-[#131316] p-2 sm:p-3 rounded-2xl shadow-inner overflow-hidden max-w-5xl mx-auto w-full">
-                  <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-[#2a2a32] text-xs shrink-0 gap-2">
+              <div className={`flex-1 min-h-0 h-full flex flex-col p-2 sm:p-3 overflow-hidden max-w-5xl mx-auto w-full transition-colors ${
+                codeEditorTheme === 'light'
+                  ? 'bg-white text-slate-800 rounded-none border-0 shadow-none'
+                  : 'bg-[#131316] text-emerald-400 rounded-2xl border-0 shadow-inner'
+              }`}>
+                  <div className="flex items-center justify-between pb-1.5 mb-1.5 text-xs shrink-0 gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-300">
+                      <span className={`text-xs font-bold ${codeEditorTheme === 'light' ? 'text-slate-700' : 'text-slate-300'}`}>
                         Question code {currentQIndex + 1}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-1 sm:gap-1.5">
-                      {/* Copy code button inside review header */}
-                      <button
-                        type="button"
-                        onClick={copyQuestionCodeToClipboard}
-                        className="px-2 sm:px-2.5 py-1 text-[11px] font-semibold rounded-full bg-[#272932] hover:bg-[#343744] text-zinc-300 flex items-center gap-1 cursor-pointer transition-colors"
-                        title="Copy question code"
-                      >
-                        {copiedQuestionCode ? <Check className="w-3 h-3 text-[#0b57d0]" /> : <Copy className="w-3 h-3 text-[#0b57d0]" />}
-                        <span>{copiedQuestionCode ? 'Copied' : 'Copy'}</span>
-                      </button>
-
-                      {/* Paste code button inside review header */}
-                      <button
-                        type="button"
-                        onClick={handlePasteQuestionCode}
-                        className="px-2 sm:px-2.5 py-1 text-[11px] font-semibold rounded-full bg-[#272932] hover:bg-[#343744] text-zinc-300 flex items-center gap-1 cursor-pointer transition-colors"
-                        title="Paste question code from clipboard"
-                      >
-                        {isQuestionCodePastedNotice ? (
-                          <ClipboardCheck className="w-3 h-3 text-emerald-400" />
-                        ) : (
-                          <Clipboard className="w-3 h-3 text-emerald-400" />
-                        )}
-                        <span>{isQuestionCodePastedNotice ? 'Pasted' : 'Paste'}</span>
-                      </button>
-
-                      {/* Icon-Only Find Button in Canvas Code Review Editor */}
+                      {/* 1. Icon-Only Find Button (Left of Copy) */}
                       <button
                         type="button"
                         id="canvas-code-find-btn"
@@ -3718,20 +3723,98 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                         }}
                         title="Find in question code"
                         aria-label="Find in question code"
-                        className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                           isCodeFindOpen
                             ? 'bg-[#0b57d0] text-white shadow-2xs'
+                            : codeEditorTheme === 'light'
+                              ? 'bg-slate-100 hover:bg-slate-200 text-[#1d283a]'
+                              : 'bg-[#272932] hover:bg-[#343744] text-zinc-300'
+                        }`}
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                      </button>
+
+                      {/* 2. Icon-Only Copy Button */}
+                      <button
+                        type="button"
+                        onClick={copyQuestionCodeToClipboard}
+                        aria-label="Copy question code"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                          copiedQuestionCode
+                            ? 'bg-[#0b57d0] text-white shadow-2xs'
+                            : codeEditorTheme === 'light'
+                              ? 'bg-slate-100 hover:bg-slate-200 text-[#1d283a] hover:text-[#0b57d0]'
+                              : 'bg-[#272932] hover:bg-[#343744] text-zinc-300'
+                        }`}
+                        title="Copy question code"
+                      >
+                        {copiedQuestionCode ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+
+                      {/* 3. Icon-Only Paste Button */}
+                      <button
+                        type="button"
+                        onClick={handlePasteQuestionCode}
+                        aria-label="Paste question code"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                          isQuestionCodePastedNotice
+                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            : codeEditorTheme === 'light'
+                              ? 'bg-slate-100 hover:bg-slate-200 text-[#1d283a] hover:text-[#0b57d0]'
+                              : 'bg-[#272932] hover:bg-[#343744] text-zinc-300'
+                        }`}
+                        title="Paste question code from clipboard"
+                      >
+                        {isQuestionCodePastedNotice ? (
+                          <ClipboardCheck className="w-3.5 h-3.5 text-white" />
+                        ) : (
+                          <Clipboard className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      {/* 4. Theme Toggle Button (White / Dark) */}
+                      <button
+                        type="button"
+                        onClick={handleToggleCodeEditorTheme}
+                        title={codeEditorTheme === 'dark' ? 'Switch code editor to White theme' : 'Switch code editor to Dark theme'}
+                        aria-label="Toggle code editor theme"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                          codeEditorTheme === 'light'
+                            ? 'bg-slate-100 hover:bg-slate-200 text-[#1d283a] hover:text-[#0b57d0]'
                             : 'bg-[#272932] hover:bg-[#343744] text-zinc-300'
                         }`}
                       >
-                        <Search className="w-3 h-3" />
+                        {codeEditorTheme === 'dark' ? (
+                          <Sun className="w-3.5 h-3.5 text-amber-400" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      {/* 5. Apply & Review Button (Right of Theme Toggle) */}
+                      <button
+                        type="button"
+                        id="test-editor-apply-flipped-code-btn"
+                        onClick={() => {
+                          const ok = handleUpdateQuestionCode();
+                          if (ok) setCardMode('rendered');
+                        }}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-2xs transition-all cursor-pointer h-7"
+                        title="Apply changes and switch to Card view"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>Apply</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Inline Find Toolbar for Canvas Code Review Editor */}
                   {isCodeFindOpen && (
-                    <div className="py-1 px-2.5 mb-1.5 rounded-xl bg-[#0e0e11] border border-[#272932] flex items-center justify-between gap-2 shrink-0 animate-in fade-in duration-100">
+                    <div className={`py-1 px-2.5 mb-1.5 rounded-xl flex items-center justify-between gap-2 shrink-0 animate-in fade-in duration-100 ${
+                      codeEditorTheme === 'light'
+                        ? 'bg-slate-100 border-0'
+                        : 'bg-[#0e0e11] border border-[#272932]'
+                    }`}>
                       <div className="flex items-center gap-2 flex-1 min-w-0">
                         <Search className="w-3 h-3 text-[#0b57d0]" />
                         <input
@@ -3752,7 +3835,11 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           }}
                           placeholder="Find in question code..."
                           autoFocus
-                          className="flex-1 bg-transparent text-xs text-emerald-300 placeholder-zinc-500 outline-none font-mono"
+                          className={`flex-1 bg-transparent text-xs outline-none font-mono ${
+                            codeEditorTheme === 'light'
+                              ? 'text-slate-900 placeholder-slate-400'
+                              : 'text-emerald-300 placeholder-zinc-500'
+                          }`}
                         />
                         <span className="text-[10px] font-bold text-zinc-400 shrink-0">
                           {codeFindMatches.length > 0 ? `${codeFindCurrentIdx + 1}/${codeFindMatches.length}` : codeFindQuery ? '0 match' : ''}
@@ -3763,7 +3850,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           type="button"
                           onClick={() => handleCodeFindNavigate('prev')}
                           disabled={codeFindMatches.length === 0}
-                          className="p-1 rounded hover:bg-[#343744] text-zinc-300 disabled:opacity-30 cursor-pointer"
+                          className={`p-1 rounded disabled:opacity-30 cursor-pointer ${
+                            codeEditorTheme === 'light' ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-[#343744] text-zinc-300'
+                          }`}
                           title="Previous match (Shift+Enter)"
                         >
                           <ChevronUp className="w-3 h-3" />
@@ -3772,7 +3861,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           type="button"
                           onClick={() => handleCodeFindNavigate('next')}
                           disabled={codeFindMatches.length === 0}
-                          className="p-1 rounded hover:bg-[#343744] text-zinc-300 disabled:opacity-30 cursor-pointer"
+                          className={`p-1 rounded disabled:opacity-30 cursor-pointer ${
+                            codeEditorTheme === 'light' ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-[#343744] text-zinc-300'
+                          }`}
                           title="Next match (Enter)"
                         >
                           <ChevronDown className="w-3 h-3" />
@@ -3780,7 +3871,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsCodeFindOpen(false)}
-                          className="p-1 rounded hover:bg-[#343744] text-zinc-400 cursor-pointer"
+                          className={`p-1 rounded cursor-pointer ${
+                            codeEditorTheme === 'light' ? 'hover:bg-slate-200 text-slate-500' : 'hover:bg-[#343744] text-zinc-400'
+                          }`}
                           title="Close find"
                         >
                           <X className="w-3 h-3" />
@@ -3803,13 +3896,13 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                     </div>
                   )}
 
-                  <div className="flex-1 min-h-[340px] sm:min-h-[440px] relative overflow-hidden w-full">
+                  <div className="flex-1 min-h-0 relative overflow-hidden w-full">
                     {/* Highlight backdrop layer for Question Code Draft */}
                     {isCodeFindOpen && codeFindQuery && codeFindMatches.length > 0 && (
                       <div
                         ref={codeBackdropRef}
                         aria-hidden="true"
-                        className="absolute inset-0 p-2 sm:p-2.5 font-mono text-xs sm:text-[13px] leading-snug whitespace-pre-wrap break-words overflow-hidden pointer-events-none select-none z-0 text-transparent rounded-none border border-transparent"
+                        className="absolute inset-0 p-2 sm:p-2.5 font-mono text-xs sm:text-[13px] leading-snug whitespace-pre-wrap break-words overflow-hidden pointer-events-none select-none z-0 text-transparent rounded-none border-0"
                       >
                         {renderHighlightedBackdrop(questionCodeDraft, codeFindQuery, codeFindMatches, codeFindCurrentIdx)}
                       </div>
@@ -3825,45 +3918,24 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           codeBackdropRef.current.scrollLeft = e.currentTarget.scrollLeft;
                         }
                       }}
-                      className={`relative z-10 w-full h-full p-2 sm:p-2.5 font-mono text-xs sm:text-[13px] leading-snug text-emerald-300 rounded-none border border-[#272932] outline-none resize-none overflow-y-auto ${
-                        isCodeFindOpen && codeFindQuery && codeFindMatches.length > 0
-                          ? 'bg-[#0e0e11]/80'
-                          : 'bg-[#0e0e11]'
+                      className={`relative z-10 w-full h-full p-2 sm:p-2.5 font-mono text-xs sm:text-[13px] leading-snug rounded-none border-0 ring-0 focus:ring-0 focus:outline-none outline-none resize-none overflow-y-auto transition-colors ${
+                        codeEditorTheme === 'light'
+                          ? isCodeFindOpen && codeFindQuery && codeFindMatches.length > 0
+                            ? 'bg-white/90 text-slate-800'
+                            : 'bg-white text-slate-800'
+                          : isCodeFindOpen && codeFindQuery && codeFindMatches.length > 0
+                            ? 'bg-[#0e0e11]/80 text-emerald-300'
+                            : 'bg-[#0e0e11] text-emerald-300'
                       }`}
                       spellCheck={false}
                     />
-                  </div>
-
-                  <div className="pt-2 mt-1.5 border-t border-[#272932] flex items-center justify-between gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleUpdateQuestionCode();
-                        setCardMode('rendered');
-                      }}
-                      className="px-4 py-1.5 rounded-full text-xs font-semibold bg-[#272932] hover:bg-[#343744] text-zinc-300 transition-colors cursor-pointer"
-                    >
-                      Close Code View
-                    </button>
-                    <button
-                      type="button"
-                      id="test-editor-apply-flipped-code-btn"
-                      onClick={() => {
-                        const ok = handleUpdateQuestionCode();
-                        if (ok) setCardMode('rendered');
-                      }}
-                      className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-2xs transition-all cursor-pointer"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Apply & Review</span>
-                    </button>
                   </div>
                 </div>
               )}
             </div>
 
             {/* Optimized Question Navigation & Management Bar */}
-            <div className="pt-3 border-t border-slate-200 dark:border-zinc-800/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="pt-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
               {/* Left: Previous Question Button */}
               <button
                 type="button"
@@ -3930,27 +4002,32 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         {isDesktop && layoutMode === 'split' && (
           <div
             onMouseDown={handleMouseDownResize}
-            className="flex w-3 items-center justify-center cursor-col-resize hover:bg-[#0b57d0]/20 active:bg-[#0b57d0]/30 rounded-full transition-colors my-auto h-24 shrink-0"
+            className="relative flex w-4 h-full items-center justify-center cursor-col-resize group shrink-0 select-none"
             title="Drag to resize columns"
           >
-            <GripVertical className="w-4 h-4 text-slate-400" />
+            <div className="w-px h-[calc(100%-24px)] bg-slate-200/80 dark:bg-zinc-800/80 group-hover:bg-[#0b57d0]/50 transition-colors" />
+            <div className="absolute flex items-center justify-center w-4 h-12 rounded-full bg-white dark:bg-[#1e2024] group-hover:bg-[#edf2f9] dark:group-hover:bg-[#282a30] transition-colors">
+              <GripVertical className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa]" />
+            </div>
           </div>
         )}
 
         {/* RIGHT COLUMN / MOBILE EDITOR VIEW */}
         {((isDesktop && layoutMode !== 'canvas') || (!isDesktop && mobileTab === 'editor')) && (
           <div 
-            className={`bg-white dark:bg-[#1e2024] p-3 sm:p-4 lg:p-5 rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] flex flex-col justify-between overflow-hidden transition-all min-w-0 ${
-              isDesktop && layoutMode === 'split' ? 'h-full shrink-0' : 'w-full flex-1 h-full'
+            className={`flex flex-col justify-between overflow-hidden transition-all min-w-0 p-3 sm:p-4 lg:p-5 ${
+              isDesktop && layoutMode === 'split'
+                ? 'h-full shrink-0 bg-transparent'
+                : 'w-full flex-1 h-full bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
             }`}
             style={
               isDesktop && layoutMode === 'split'
-                ? { width: `calc(${100 - leftWidthPercent}% - 22px)` }
+                ? { width: `calc(${100 - leftWidthPercent}% - 8px)` }
                 : undefined
             }
           >
-            {/* JSON Schema Editor Header: Add/Import JSON (+) button, Copy button, Paste button, and Find button */}
-            <div className="flex items-center justify-between pb-2 sm:pb-2.5 border-b border-[#e5e2db] dark:border-zinc-800/60 shrink-0 gap-1.5">
+            {/* JSON Schema Editor Header: Copy, Paste, Find, Format Text, and Theme Toggle */}
+            <div className="flex items-center justify-between pb-2 sm:pb-2.5 shrink-0 gap-1.5">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <h3 className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-zinc-100 truncate">
@@ -4021,6 +4098,22 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 >
                   <Search className="w-3.5 h-3.5" />
                 </button>
+
+                {/* 5. Code Editor Background Theme Toggle (White / Dark) */}
+                <button
+                  type="button"
+                  id="test-code-editor-theme-btn"
+                  onClick={handleToggleCodeEditorTheme}
+                  title={codeEditorTheme === 'dark' ? 'Switch code editor to White theme' : 'Switch code editor to Dark theme'}
+                  aria-label="Toggle code editor theme"
+                  className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] text-[#1d283a] dark:text-zinc-300 hover:text-[#0b57d0] dark:hover:text-[#a8c7fa]"
+                >
+                  {codeEditorTheme === 'dark' ? (
+                    <Sun className="w-3.5 h-3.5 text-amber-500" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -4090,13 +4183,13 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               </div>
             )}
 
-            <div className="flex-1 min-h-0 relative pt-2 overflow-hidden w-full">
+            <div className="flex-1 min-h-0 relative pt-1 overflow-hidden w-full">
               {/* Highlight backdrop layer for JSON Schema Textarea */}
               {isJsonFindOpen && jsonFindQuery && jsonFindMatches.length > 0 && (
                 <div
                   ref={jsonBackdropRef}
                   aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 top-2 p-3 sm:p-4 font-mono text-xs sm:text-[13px] leading-relaxed whitespace-pre-wrap break-words overflow-hidden pointer-events-none select-none z-0 text-transparent rounded-none"
+                  className="absolute inset-x-0 bottom-0 top-1 p-3 sm:p-4 font-mono text-xs sm:text-[13px] leading-relaxed whitespace-pre-wrap break-words overflow-hidden pointer-events-none select-none z-0 text-transparent rounded-none"
                 >
                   {renderHighlightedBackdrop(jsonText, jsonFindQuery, jsonFindMatches, jsonFindCurrentIdx)}
                 </div>
@@ -4112,36 +4205,17 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                     jsonBackdropRef.current.scrollLeft = e.currentTarget.scrollLeft;
                   }
                 }}
-                className={`relative z-10 w-full h-full p-3 sm:p-4 font-mono text-xs sm:text-[13px] leading-relaxed text-emerald-400 dark:text-emerald-300 rounded-none outline-none resize-none overflow-y-auto ${
-                  isJsonFindOpen && jsonFindQuery && jsonFindMatches.length > 0
-                    ? 'bg-[#0d1411]/90 dark:bg-[#080d0a]/90'
-                    : 'bg-[#0d1411] dark:bg-[#080d0a]'
+                className={`relative z-10 w-full h-full p-3 sm:p-4 font-mono text-xs sm:text-[13px] leading-relaxed rounded-none border-0 ring-0 focus:ring-0 focus:outline-none outline-none resize-none overflow-y-auto transition-colors ${
+                  codeEditorTheme === 'light'
+                    ? isJsonFindOpen && jsonFindQuery && jsonFindMatches.length > 0
+                      ? 'bg-white/90 text-slate-800'
+                      : 'bg-white text-slate-800'
+                    : isJsonFindOpen && jsonFindQuery && jsonFindMatches.length > 0
+                      ? 'bg-[#0d1411]/90 dark:bg-[#080d0a]/90 text-emerald-400 dark:text-emerald-300'
+                      : 'bg-[#0d1411] dark:bg-[#080d0a] text-emerald-400 dark:text-emerald-300'
                 }`}
                 spellCheck={false}
               />
-            </div>
-
-            {/* JSON Editor Bottom Status & Quick Format Tools */}
-            <div className="pt-2.5 mt-2 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-zinc-400">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span>{questions.length} Questions</span>
-                <span className="text-slate-300 dark:text-zinc-600">•</span>
-                <span className="font-mono text-[10px] uppercase text-emerald-600 dark:text-emerald-400">{topic}</span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  id="test-code-editor-format-btn"
-                  onClick={handleFormatJson}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] text-[#1d283a] dark:text-zinc-200 text-xs font-bold transition-all active:scale-95 cursor-pointer shadow-2xs"
-                  title="Auto-format and clean test .txt code"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
-                  <span>Format Text</span>
-                </button>
-              </div>
             </div>
           </div>
         )}
