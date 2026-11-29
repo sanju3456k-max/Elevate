@@ -19,6 +19,7 @@ import {
   PinOff,
   MessageSquareOff,
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { useApp } from '../../../lms/LmsContext';
 import { auth } from '../../../lib/firebase';
 import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
@@ -58,6 +59,16 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [pinnedMessage, setPinnedMessage] = useState<LiveChatMessage | null>(null);
   const [isChatMuted, setIsChatMuted] = useState(false);
+  const [isSignedInFirebase, setIsSignedInFirebase] = useState<boolean>(() =>
+    Boolean(auth.currentUser && !auth.currentUser.isAnonymous)
+  );
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setIsSignedInFirebase(Boolean(fbUser && !fbUser.isAnonymous));
+    });
+    return () => unsub();
+  }, []);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showEndConfirmModal, setShowEndConfirmModal] = useState(false);
   const [isEndingClass, setIsEndingClass] = useState(false);
@@ -201,6 +212,8 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               return [...data.messages, ...pendingOptimistic];
             });
           }
+          if (data.pinnedMessage !== undefined) setPinnedMessage(data.pinnedMessage);
+          if (typeof data.isChatMuted === 'boolean') setIsChatMuted(data.isChatMuted);
         })
         .catch(() => {});
     };
@@ -243,10 +256,19 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             setPinnedMessage((prev) => (prev?.id === data.messageId ? null : prev));
           } else if (data.type === 'chat_pinned') {
             setPinnedMessage(data.message || null);
+            if (data.message?.message) {
+              showSecurityToast(`📌 Pinned: ${String(data.message.message).slice(0, 60)}`);
+            }
           } else if (data.type === 'chat_unpinned') {
             setPinnedMessage(null);
+            showSecurityToast('Pinned message removed.');
           } else if (data.type === 'chat_mute_state' && typeof data.muted === 'boolean') {
             setIsChatMuted(data.muted);
+            showSecurityToast(
+              data.muted
+                ? '🔇 Live chat muted by instructor.'
+                : '🔊 Live chat unmuted. You can now send messages.'
+            );
           } else if (data.type === 'live_class_ended' && data.liveClassId === liveClass.id) {
             setIsStreamEnded(true);
           }
@@ -268,17 +290,18 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       if (fallbackPoll) clearInterval(fallbackPoll);
       if (ws && ws.readyState <= 1) ws.close();
     };
-  }, [liveClass.id, user.id]);
+  }, [liveClass.id, user.id, isSignedInFirebase]);
 
   const isGuestSender =
-    user.role !== 'admin' &&
-    (!user.id ||
-      user.id === 'usr_guest_001' ||
-      user.id === 'guest' ||
-      user.id === 'guest-user' ||
-      user.id.startsWith('guest_') ||
-      user.email === 'guest@elevatelabs.in' ||
-      user.name === 'Guest Student');
+    !isSignedInFirebase ||
+    (user.role !== 'admin' &&
+      (!user.id ||
+        user.id === 'usr_guest_001' ||
+        user.id === 'guest' ||
+        user.id === 'guest-user' ||
+        user.id.startsWith('guest_') ||
+        user.email === 'guest@elevatelabs.in' ||
+        user.name === 'Guest Student'));
 
   const resolvedSenderName = isGuestSender
     ? getGuestDisplayName() || (user.name && user.name !== 'Guest Student' ? user.name : 'Guest Student')
@@ -647,14 +670,6 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleToggleMiniPlay}
-                  className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white border-none outline-none cursor-pointer bg-transparent transition"
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
-                >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                </button>
                 <button
                   type="button"
                   onClick={(e) => {

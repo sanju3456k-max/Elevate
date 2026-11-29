@@ -373,8 +373,12 @@ export class LiveRoomDO extends DurableObject<Env> {
     }
     const url = new URL(request.url);
     if (url.pathname === "/messages" && request.method === "GET") {
-      const messages = await this.getMessages();
-      return jsonResponse({ messages });
+      const [messages, pinnedMessage, isChatMuted] = await Promise.all([
+        this.getMessages(),
+        this.getPinnedMessage(),
+        this.getIsChatMuted(),
+      ]);
+      return jsonResponse({ messages, pinnedMessage, isChatMuted });
     }
     if (url.pathname === "/append" && request.method === "POST") {
       const msg = (await request.json()) as LiveChatMessageRecord;

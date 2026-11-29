@@ -385,6 +385,8 @@ liveRouter.get("/:id/chat", requireSignedInUser, (req, res) => {
   res.json({
     messages: session.messages,
     ytChatSyncStatus: session.ytChatSyncStatus,
+    pinnedMessage: session.pinnedMessage || null,
+    isChatMuted: Boolean(session.isChatMuted),
   });
 });
 

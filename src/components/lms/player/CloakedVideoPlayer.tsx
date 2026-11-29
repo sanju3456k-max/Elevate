@@ -938,6 +938,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   const startHold2xTimer = useCallback((clientX: number, target: HTMLElement) => {
     if (!isPlayingRef.current) return;
 
+    if (isLive) return;
     const rect = target.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = (clientX - rect.left) / rect.width;
@@ -1009,10 +1010,8 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
       return;
     }
 
-    // 1. CENTER ZONE: Instant Single-Tap Toggle
-    // Center has no double-tap seek: single tap toggles controls immediately
-    // (If shown -> hides immediately; If hidden -> shows for 5s)
-    if (zone === 'center') {
+    // 1. CENTER ZONE (or LIVE MODE): Instant Single-Tap Toggle for controls (no double-tap seek in Live Mode)
+    if (isLive || zone === 'center') {
       if (tapTimeoutRef.current) {
         clearTimeout(tapTimeoutRef.current);
         tapTimeoutRef.current = null;
@@ -1080,6 +1079,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   }, [toggleControls, hideControls, showControlsForDuration, handleSkip]);
 
   const getZoneFromX = (clientX: number, target: HTMLElement): 'left' | 'center' | 'right' => {
+    if (isLive) return;
     const rect = target.getBoundingClientRect();
     if (rect.width <= 0) return 'center';
     const relativeX = clientX - rect.left;
@@ -1574,6 +1574,13 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         return;
       }
 
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+      if (isLive) return;
+
       if (e.code === 'Space' || e.key === 'k' || e.key === 'K') {
         e.preventDefault();
         togglePlay();
@@ -1609,9 +1616,6 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
           return next;
         });
         showNoticeWithDecay('Volume Down', 2000);
-      } else if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault();
-        toggleFullscreen();
       } else if (e.key === 'm' || e.key === 'M') {
         e.preventDefault();
         toggleMute();
@@ -1621,16 +1625,17 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [togglePlay, handleSkip, toggleFullscreen, toggleMute, isMuted, showNoticeWithDecay]);
+  }, [isLive, togglePlay, handleSkip, toggleFullscreen, toggleMute, isMuted, showNoticeWithDecay]);
 
   // Native Android PiP RemoteAction Play/Pause listener
   useEffect(() => {
     const handleNativePipToggle = () => {
+      if (isLive) return;
       togglePlay();
     };
     window.addEventListener('nativePipTogglePlayPause', handleNativePipToggle);
     return () => window.removeEventListener('nativePipTogglePlayPause', handleNativePipToggle);
-  }, [togglePlay]);
+  }, [isLive, togglePlay]);
 
   const availableSpeeds = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
@@ -1936,8 +1941,9 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* 4. Center Play/Pause Floating Control (YouTube frame handles its own native loading effect) */}
-      {!is2xSpeedActive &&
+      {/* 4. Center Play/Pause Floating Control (Hidden in Live Mode) */}
+      {!isLive &&
+        !is2xSpeedActive &&
         !seekFeedback &&
         isControlsVisible &&
         !isBufferingOrStarting &&
@@ -2045,7 +2051,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         }`}
       >
         {/* TIMELINE MILESTONES (Topic Breakpoints) STRIP */}
-        {milestones && milestones.length > 0 && (
+        {!isLive && milestones && milestones.length > 0 && (
           <div
             onClick={(e) => e.stopPropagation()}
             className={`${isFullscreen ? 'flex' : 'hidden sm:flex'} items-center space-x-1.5 overflow-x-auto pb-1 scrollbar-none`}
@@ -2163,7 +2169,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
           onMouseDown={(e) => e.stopPropagation()}
           className="relative flex items-center justify-between text-white pt-1"
         >
-          {/* Left Controls: Play, Skip (Desktop), Volume & Slider, Time */}
+          {/* Left Controls: Hidden completely in Live Mode (Fullscreen-only player) */}
+          {isLive ? (
+            <div />
+          ) : (
           <div className="flex items-center space-x-1 sm:space-x-2 pl-2 sm:pl-0">
             <button
               onClick={(e) => {
@@ -2265,14 +2274,16 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               </div>
             )}
           </div>
+          )}
 
-          {/* Right Controls: Captions (CC), Settings Menu & Fullscreen */}
+          {/* Right Controls: Captions (CC), Settings Menu & Fullscreen (Fullscreen-only in Live Mode) */}
           <div
             onClick={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             className="flex items-center space-x-1.5 sm:space-x-2 pr-2 sm:pr-0"
           >
-            {/* Captions (CC) Button - Direct 1-tap toggle on control bar */}
+            {/* Captions (CC) Button - Hidden in Live Mode */}
+            {!isLive && (
             <button
               type="button"
               onClick={(e) => {
@@ -2288,28 +2299,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             >
               <span className="tracking-tighter font-mono text-[11px] sm:text-xs">CC</span>
             </button>
-
-            {/* Hide/Show Live Chat Button (Desktop Fullscreen Live Mode) */}
-            {isLive && isFullscreen && onToggleChat && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleChat();
-                }}
-                className={`px-2.5 py-1 rounded-full transition border-none outline-none cursor-pointer flex items-center gap-1.5 font-bold text-[11px] select-none ${
-                  isChatOpen
-                    ? 'bg-white/20 text-white'
-                    : 'hover:bg-white/15 text-slate-300 hover:text-white'
-                }`}
-                title={isChatOpen ? 'Hide Live Chat' : 'Show Live Chat'}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isChatOpen ? 'Hide Chat' : 'Live Chat'}</span>
-              </button>
             )}
 
-            {/* Unified Option / Settings Button */}
+            {/* Unified Option / Settings Button - Hidden in Live Mode */}
+            {!isLive && (
             <div className="relative" onClick={(e) => e.stopPropagation()}>
               <button
                 onClick={(e) => {
@@ -2473,6 +2466,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Fullscreen Button */}
             <button

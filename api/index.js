@@ -4233,8 +4233,12 @@ liveRouter.post("/stop", requireSignedInUser, requireAdminRole, (req, res) => {
   broadcastToRoom("global", { type: "live_class_ended", liveClassId });
   return res.json({ ok: true, liveClassId });
 });
-liveRouter.get("/active", requireSignedInUser, (req, res) => {
-  const role = req.verifiedRole === "admin" ? "admin" : "student";
+liveRouter.get("/active", async (req, res) => {
+  const authHeader = req.headers.authorization || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim() || (typeof req.query.token === "string" ? req.query.token : "");
+  const verifiedUser = token ? await verifyFirebaseToken(token) : null;
+  const role = verifiedUser && resolveUserRole(verifiedUser) === "admin" ? "admin" : "student";
   const batchIdsParam = typeof req.query.batchIds === "string" ? req.query.batchIds : "";
   const enrolledBatchIds = batchIdsParam ? batchIdsParam.split(",").filter(Boolean) : [];
   const list = [];
@@ -4254,7 +4258,9 @@ liveRouter.get("/:id/chat", requireSignedInUser, (req, res) => {
   }
   res.json({
     messages: session.messages,
-    ytChatSyncStatus: session.ytChatSyncStatus
+    ytChatSyncStatus: session.ytChatSyncStatus,
+    pinnedMessage: session.pinnedMessage || null,
+    isChatMuted: Boolean(session.isChatMuted)
   });
 });
 liveRouter.post("/:id/chat", requireSignedInUser, async (req, res) => {

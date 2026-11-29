@@ -405,7 +405,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
-  const [activeLectureId, setActiveLectureId] = useState<string | null>(null);
+  const [activeLectureId, setActiveLectureIdState] = useState<string | null>(null);
   const [securityToast, setSecurityToast] = useState<string | null>(null);
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -2346,6 +2346,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsLiveClassMinimizedState(minimized);
   }, []);
 
+  const setActiveLectureId = useCallback(
+    (id: string | null) => {
+      setActiveLectureIdState(id);
+      if (id) {
+        // Give preference to the newly started recorded lecture by stopping any active/minimized live class
+        setActiveLiveClassIdState(null);
+        setIsLiveClassMinimizedState(false);
+      }
+    },
+    []
+  );
+
   const setActiveLiveClassId = useCallback(
     (idOrUpdater: string | null | ((prev: string | null) => string | null)) => {
       setActiveLiveClassIdState((prev) => {
@@ -2353,6 +2365,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (next) {
           lastLiveExpandAtRef.current = Date.now();
           setIsLiveClassMinimizedState(false);
+          // Give preference to the newly joined live class by stopping any active/minimized recorded lecture
+          setActiveLectureIdState(null);
         }
         return next;
       });
