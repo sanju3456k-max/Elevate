@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { MathTest, MathQuestion, normalizeQuestions, checkIsOptionCorrect } from '../types';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { useBackHandler } from '../hooks/useBackNavigation';
 import { formatTestToText } from '../utils/testFormatConverter';
 
@@ -369,7 +370,8 @@ export const GeminiTestCanvasModal: React.FC<GeminiTestCanvasModalProps> = ({
               </button>
             </div>
           ) : (
-            filteredQuestions.map((q, idx) => {
+            filteredQuestions.map((rawQ, idx) => {
+              const q = interpolateQuestionWithFixedVars(rawQ);
               const qId = q.id || `q_${idx + 1}`;
               const isExplanationOpen = Boolean(expandedExplanations[qId]);
               const isMcq = Array.isArray(q.options) && q.options.length > 0;

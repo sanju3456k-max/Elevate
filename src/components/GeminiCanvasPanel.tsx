@@ -27,6 +27,7 @@ import { InteractiveGraphWidget, FunctionPlotConfig, ChartDataSeries } from './I
 import { InteractiveTableWidget, TableConfig } from './InteractiveTableWidget';
 import { MindMapVisualizer, MindMapNode } from './MindMapVisualizer';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import type { MathTest } from '../types';
 
 export type { MindMapNode };
@@ -1019,7 +1020,9 @@ export const GeminiCanvasPanel: React.FC<GeminiCanvasPanelProps> = ({
 
             {/* Questions list */}
             <div className="space-y-3">
-              {artifact.testData.questions.map((q, idx) => (
+              {artifact.testData.questions.map((rawQ, idx) => {
+                const q = interpolateQuestionWithFixedVars(rawQ);
+                return (
                 <div
                   key={`canvas-test-q-${artifact.id || 'artifact'}-${q.id || 'q'}-${idx}`}
                   className="p-4 rounded-[20px] bg-[#f8fafc] dark:bg-[#21222e] border border-[#e2e8f0] dark:border-zinc-800/60 space-y-2"
@@ -1061,7 +1064,8 @@ export const GeminiCanvasPanel: React.FC<GeminiCanvasPanelProps> = ({
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

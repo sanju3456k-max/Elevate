@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { MathTest, normalizeQuestions, checkIsOptionCorrect } from '../types';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { APP_STYLES } from './ui/AppStyles';
 import { formatTestToText } from '../utils/testFormatConverter';
@@ -335,7 +336,8 @@ export const GeminiTestActionCard: React.FC<GeminiTestActionCardProps> = ({
 
           {isExpanded && (
             <div className="p-3 sm:p-3.5 space-y-3 max-h-[32rem] overflow-y-auto">
-              {(showAllQuestions ? effectiveTest.questions : effectiveTest.questions.slice(0, 3)).map((q, idx) => {
+              {(showAllQuestions ? effectiveTest.questions : effectiveTest.questions.slice(0, 3)).map((rawQ, idx) => {
+                const q = interpolateQuestionWithFixedVars(rawQ);
                 const isNewQuestion = isUpdate && existingTest && !existingTest.questions?.some(
                   (eq) => (eq.id && q.id && eq.id === q.id) || (eq.text && q.text && eq.text.trim().toLowerCase() === q.text.trim().toLowerCase())
                 );

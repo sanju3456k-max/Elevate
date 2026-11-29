@@ -42,6 +42,7 @@ import { TestLeaderboardModal } from './TestLeaderboardModal';
 import { APP_STYLES } from './ui/AppStyles';
 import { useBackHandler } from '../hooks/useBackNavigation';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { initFocusLossProtector, enableContentSecurityDeterrence } from '../lms/security';
 
@@ -2604,7 +2605,8 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
               {selectedSubtopicQuestionsModal.subtopicItem.questions.map((qMeta) => {
                 const qNum = qMeta.questionNumber;
                 const qDetail = questionDetails.find((qd) => qd.questionNumber === qNum) || questionDetails[qNum - 1];
-                const q = qDetail?.question || null;
+                const rawQ = qDetail?.question || null;
+                const q = rawQ ? interpolateQuestionWithFixedVars(rawQ) : null;
                 const { correctOpt, userOpt } = computeQuestionLetters(q, qDetail);
 
                 return (

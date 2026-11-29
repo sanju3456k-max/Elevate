@@ -907,8 +907,9 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
   }, [viewMode, isQuestionPanelOpen, testQuestions.length]);
 
   const handleAskAiTutor = async (questionId: string) => {
-    const q = testQuestions.find((x) => x.id === questionId);
-    if (!q) return;
+    const rawQ = testQuestions.find((x) => x.id === questionId);
+    if (!rawQ) return;
+    const q = interpolateQuestionWithFixedVars(rawQ);
 
     setLoadingAi((prev) => ({ ...prev, [questionId]: true }));
     try {

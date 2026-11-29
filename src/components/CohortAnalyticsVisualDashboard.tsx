@@ -27,6 +27,7 @@ import type { MathTest, TestAttempt } from '../types';
 import { getQuestionExplanation } from '../types';
 import type { PerTestCohortAnalytics, StudentAttemptRow } from '../lib/masterAccount';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 
 export interface CohortAnalyticsVisualDashboardProps {
@@ -74,7 +75,8 @@ export const CohortAnalyticsVisualDashboard: React.FC<CohortAnalyticsVisualDashb
   const inspectedQuestionData = useMemo(() => {
     if (inspectedQuestionNumber === null) return null;
     const stat = analytics.questionErrorStats.find((s) => s.questionNumber === inspectedQuestionNumber) || null;
-    const qObj = Array.isArray(test.questions) ? test.questions[inspectedQuestionNumber - 1] || null : null;
+    const rawQObj = Array.isArray(test.questions) ? test.questions[inspectedQuestionNumber - 1] || null : null;
+    const qObj = rawQObj ? interpolateQuestionWithFixedVars(rawQObj) : null;
     return { stat, question: qObj };
   }, [inspectedQuestionNumber, analytics.questionErrorStats, test.questions]);
 

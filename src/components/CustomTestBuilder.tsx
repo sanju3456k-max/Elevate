@@ -41,6 +41,7 @@ import { useBackHandler } from '../hooks/useBackNavigation';
 import { APP_STYLES } from './ui/AppStyles';
 import { formatTestToText } from '../utils/testFormatConverter';
 import { isQuestionDynamicEligible, instantiateQuestion } from '../lib/dynamicMathEngine';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 
 interface CustomTestBuilderProps {
   tests: MathTest[];
@@ -1059,7 +1060,7 @@ export const CustomTestBuilder: React.FC<CustomTestBuilderProps> = ({
                                 )}
                               </div>
                               <div className="line-clamp-3">
-                                <MathRenderer content={q.text} />
+                                <MathRenderer content={interpolateQuestionWithFixedVars(q).text} />
                               </div>
                             </div>
                           </div>

@@ -64,8 +64,30 @@ export function interpolateVariables(
  */
 export function interpolateQuestionWithFixedVars(q: MathQuestion): MathQuestion {
   if (!q) return q;
-  const scope: Record<string, number | string> =
-    q.fixedVars && typeof q.fixedVars === 'object' ? q.fixedVars : {};
+  const scope: Record<string, number | string> = {
+    ...(q.fixedVars && typeof q.fixedVars === 'object' ? q.fixedVars : {}),
+  };
+  // Seed scope with any inline {name = defaultVal} or [name: defaultVal] definitions
+  // so plain {name} references in other fields (e.g. options/explanation) also resolve.
+  const fieldsToScan = [
+    q.text,
+    ...(Array.isArray(q.options) ? q.options : []),
+    q.explanation,
+    q.solution,
+    q.hint,
+  ];
+  const inlineDefRegex = /(?:\{|\[)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g;
+  for (const field of fieldsToScan) {
+    if (typeof field !== 'string' || !field) continue;
+    let m: RegExpExecArray | null;
+    inlineDefRegex.lastIndex = 0;
+    while ((m = inlineDefRegex.exec(field)) !== null) {
+      const key = m[1];
+      if (scope[key] === undefined) {
+        scope[key] = m[2].trim();
+      }
+    }
+  }
   return {
     ...q,
     text: interpolateVariables(q.text, scope),

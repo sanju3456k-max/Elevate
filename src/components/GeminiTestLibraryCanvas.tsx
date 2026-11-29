@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { MathTest, MathQuestion, TestAttempt, normalizeQuestions, checkIsOptionCorrect } from '../types';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 
 interface GeminiTestLibraryCanvasProps {
   tests: MathTest[];
@@ -389,8 +390,9 @@ export const GeminiTestLibraryCanvas: React.FC<GeminiTestLibraryCanvasProps> = (
                   </span>
                 </div>
 
-                {(activeTest.questions || []).map((q, idx) => {
-                  const isEditing = editingQuestionId === q.id;
+                {(activeTest.questions || []).map((rawQ, idx) => {
+                  const q = interpolateQuestionWithFixedVars(rawQ);
+                  const isEditing = editingQuestionId === rawQ.id;
                   return (
                     <div
                       key={`library-q-${activeTest.id || 'test'}-${q.id || 'q'}-${idx}`}
@@ -410,9 +412,9 @@ export const GeminiTestLibraryCanvas: React.FC<GeminiTestLibraryCanvasProps> = (
                             if (isEditing) {
                               setEditingQuestionId(null);
                             } else {
-                              setEditingQuestionId(q.id || `q_${idx+1}`);
-                              setEditedQuestionText(q.text);
-                              setEditedCorrectAnswer(String(q.correctAnswer ?? ''));
+                              setEditingQuestionId(rawQ.id || `q_${idx+1}`);
+                              setEditedQuestionText(rawQ.text);
+                              setEditedCorrectAnswer(String(rawQ.correctAnswer ?? ''));
                             }
                           }}
                           className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"

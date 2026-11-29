@@ -26,6 +26,7 @@ import {
 import type { MathTest, MathQuestion, QuestionPaperLayout } from '../types';
 import { triggerSystemPrint } from '../lib/omrPrintDownload';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { normalizeDiagramUrl } from '../lib/diagramPresets';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { generateOmrSheetBlueprint } from '../lib/omrGeometry';
@@ -472,7 +473,8 @@ export function cleanBlankLines(text: string): string {
 function buildLinearStreamItems(questions: MathQuestion[]): StreamFlowItem[] {
   const stream: StreamFlowItem[] = [];
 
-  questions.forEach((q, idx) => {
+  questions.forEach((rawQ, idx) => {
+    const q = interpolateQuestionWithFixedVars(rawQ);
     const qNumber = idx + 1;
     const qId = q.id || `q_${qNumber}`;
     const statementText = cleanBlankLines(q.text || '');

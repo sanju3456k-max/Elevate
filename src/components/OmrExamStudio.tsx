@@ -57,6 +57,7 @@ import { OmrCropModal } from './OmrCropModal';
 import { OmrLiveCameraModal } from './omr/OmrLiveCameraModal';
 import { evaluateScannedOmrImage, redrawOmrOverlay } from '../lib/omrScannerEngine';
 import { MathRenderer } from './MathRenderer';
+import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { useBackHandler } from '../hooks/useBackNavigation';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -1476,7 +1477,8 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80">
                         {editableDetections.map((det, idx) => {
-                          const q = test.questions[det.questionNumber - 1];
+                          const rawQ = test.questions[det.questionNumber - 1];
+                          const q = rawQ ? interpolateQuestionWithFixedVars(rawQ) : undefined;
                           const isUnattempted = det.detectedOption === '';
                           const isCorrect = det.isCorrect;
                           const isExpanded = expandedDropdownRows.has(idx);
@@ -1696,7 +1698,8 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
               {/* Modal Top Header */}
               {(() => {
                 const currentDet = editableDetections[solutionModalQIndex];
-                const currentQ = test.questions[solutionModalQIndex];
+                const rawCurrentQ = test.questions[solutionModalQIndex];
+                const currentQ = rawCurrentQ ? interpolateQuestionWithFixedVars(rawCurrentQ) : undefined;
                 const totalQCount = editableDetections.length;
                 const isCorrect = currentDet?.isCorrect;
                 const isUnattempted = currentDet?.detectedOption === '';
