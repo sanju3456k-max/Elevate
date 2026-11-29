@@ -38,8 +38,21 @@ import {
   Bookmark,
   BarChart3,
   Video,
-  Flame
+  Flame,
+  Activity
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  PieChart,
+  Pie,
+  Cell,
+} from 'recharts';
 import type { TestAttempt, MathTest, MathQuestion, UserProfile, TopicStatRollup } from '../types';
 import type { User } from 'firebase/auth';
 import { isAttemptOmrMode, type CachedAuthUser } from '../lib/storage';
@@ -53,6 +66,127 @@ import {
   computeActiveStreakDays,
   getCompletedVideosCount,
 } from '../utils/activityStats';
+
+export type ProgressionRange = '10' | '30d' | '90d' | 'all';
+export type ProgressionGranularity = 'individual' | 'weekly' | 'monthly';
+
+export interface ProgressionPoint {
+  index: number;
+  date: string;
+  fullTitle: string;
+  percentage: number;
+  score?: number;
+  totalPoints?: number;
+  mode: string;
+  isAggregated: boolean;
+  testCount: number;
+  bestPercentage: number;
+}
+
+/**
+ * Filters, sorts chronologically, and auto-aggregates test attempts into
+ * individual (<=30), weekly (31-90), or monthly (>90) points for responsive charting.
+ */
+export function buildProgressionCurveData(
+  attempts: TestAttempt[],
+  range: ProgressionRange,
+  nowMs: number = Date.now()
+): { points: ProgressionPoint[]; granularity: ProgressionGranularity; totalFiltered: number } {
+  if (!Array.isArray(attempts) || attempts.length === 0) {
+    return { points: [], granularity: 'individual', totalFiltered: 0 };
+  }
+
+  const sorted = [...attempts].sort(
+    (a, b) => new Date(a.completedAt || 0).getTime() - new Date(b.completedAt || 0).getTime()
+  );
+
+  let filtered = sorted;
+  if (range === '10') {
+    filtered = sorted.slice(-10);
+  } else if (range === '30d' || range === '90d') {
+    const days = range === '30d' ? 30 : 90;
+    const cutoffMs = nowMs - days * 24 * 60 * 60 * 1000;
+    filtered = sorted.filter((a) => new Date(a.completedAt || 0).getTime() >= cutoffMs);
+  }
+
+  if (filtered.length === 0) {
+    return { points: [], granularity: 'individual', totalFiltered: 0 };
+  }
+
+  if (filtered.length <= 30) {
+    const points: ProgressionPoint[] = filtered.map((att, i) => {
+      const dateObj = new Date(att.completedAt || 0);
+      const dateStr = isNaN(dateObj.getTime())
+        ? `Test ${i + 1}`
+        : dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      const pct = Math.round(att.percentage || 0);
+      return {
+        index: i + 1,
+        date: dateStr,
+        fullTitle: att.testTitle || `Test ${i + 1}`,
+        percentage: pct,
+        score: att.score,
+        totalPoints: att.totalPoints,
+        mode: (att.attemptMode || 'online').toUpperCase(),
+        isAggregated: false,
+        testCount: 1,
+        bestPercentage: pct,
+      };
+    });
+    return { points, granularity: 'individual', totalFiltered: filtered.length };
+  }
+
+  const granularity: ProgressionGranularity = filtered.length <= 90 ? 'weekly' : 'monthly';
+  const buckets = new Map<string, { label: string; fullTitle: string; sumPct: number; bestPct: number; count: number }>();
+
+  filtered.forEach((att) => {
+    const d = new Date(att.completedAt || 0);
+    const validDate = isNaN(d.getTime()) ? new Date(nowMs) : d;
+    let key: string;
+    let label: string;
+    let fullTitle: string;
+
+    if (granularity === 'weekly') {
+      // Bucket by start of week (Monday)
+      const day = validDate.getDay();
+      const diffToMon = (day + 6) % 7;
+      const weekStart = new Date(validDate);
+      weekStart.setHours(0, 0, 0, 0);
+      weekStart.setDate(validDate.getDate() - diffToMon);
+      key = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`;
+      label = weekStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      fullTitle = `Week of ${label}`;
+    } else {
+      key = `${validDate.getFullYear()}-${String(validDate.getMonth() + 1).padStart(2, '0')}`;
+      const shortYear = String(validDate.getFullYear()).slice(-2);
+      label = `${validDate.toLocaleDateString(undefined, { month: 'short' })} '${shortYear}`;
+      fullTitle = validDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    }
+
+    const pct = Math.round(att.percentage || 0);
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.sumPct += pct;
+      existing.bestPct = Math.max(existing.bestPct, pct);
+      existing.count += 1;
+    } else {
+      buckets.set(key, { label, fullTitle, sumPct: pct, bestPct: pct, count: 1 });
+    }
+  });
+
+  const points: ProgressionPoint[] = Array.from(buckets.values()).map((b, idx) => ({
+    index: idx + 1,
+    date: b.label,
+    fullTitle: b.fullTitle,
+    percentage: Math.round(b.sumPct / b.count),
+    mode: granularity === 'weekly' ? 'WEEKLY AVG' : 'MONTHLY AVG',
+    isAggregated: true,
+    testCount: b.count,
+    bestPercentage: b.bestPct,
+  }));
+
+  return { points, granularity, totalFiltered: filtered.length };
+}
 
 export interface PerformanceAnalyticsProps {
   attempts: TestAttempt[];
@@ -515,6 +649,34 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
     return Object.keys(aggregatedStats.topicStats);
   }, [aggregatedStats.topicStats]);
 
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() =>
+    typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      setIsDarkMode(document.documentElement.classList.contains('dark'));
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
+  // Chronological Score Progression Curve Data (with range filter + Weekly/Monthly auto-aggregation)
+  const [progressionRange, setProgressionRange] = useState<ProgressionRange>('all');
+  const progressionResult = useMemo(
+    () => buildProgressionCurveData(attempts, progressionRange),
+    [attempts, progressionRange]
+  );
+  const progressionData = progressionResult.points;
+
+  // Question Response Distribution Data (matching 360° View Donut Chart)
+  const questionDistributionData = useMemo(() => ([
+    { name: 'Correct', value: aggregatedStats.totalCorrect, color: '#10b981' },
+    { name: 'Incorrect', value: aggregatedStats.totalWrong, color: '#f43f5e' },
+    { name: 'Unanswered', value: aggregatedStats.totalUnattempted, color: '#94a3b8' },
+  ]), [aggregatedStats.totalCorrect, aggregatedStats.totalWrong, aggregatedStats.totalUnattempted]);
+
   const handleBack = onBack || onNavigateToTests;
 
   // Intercept browser and system back gestures to return to Home
@@ -731,77 +893,206 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
         </div>
       </div>
 
-      {/* Analytics Insights Row: Question Distribution & Topic Mastery */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3.5">
-        <div className="p-4 sm:p-6 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BarChart2 className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                Question Breakdown
-              </h2>
+      {/* Chronological Score Progression Curve (360° View Style with Range Filter & Auto-Aggregation) */}
+      <div className="p-4 sm:p-6 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 sm:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-zinc-100 flex items-center gap-2 tracking-tight">
+              <TrendingUp className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+              <span>Chronological Score Progression Curve</span>
+            </h2>
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              {progressionResult.granularity === 'weekly'
+                ? 'Auto-grouped by week for clear long-term trend analysis.'
+                : progressionResult.granularity === 'monthly'
+                ? 'Auto-grouped by month for clear yearly trend analysis.'
+                : 'Test-to-test performance trend over time across completed attempts.'}
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
+            {/* Range Filter Pills */}
+            <div className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[#f0f4f9] dark:bg-[#141619]">
+              {([
+                { id: '10', label: 'Last 10' },
+                { id: '30d', label: '30D' },
+                { id: '90d', label: '90D' },
+                { id: 'all', label: 'All' },
+              ] as const).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setProgressionRange(pill.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer border-0 ${
+                    progressionRange === pill.id
+                      ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
             </div>
-            <span className="text-xs font-mono text-slate-600 dark:text-zinc-400 font-bold">
+
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#f0f4f9] dark:bg-[#141619] text-slate-700 dark:text-zinc-300 tabular-nums shrink-0">
+              {progressionResult.granularity === 'individual'
+                ? `${progressionData.length} ${progressionData.length === 1 ? 'Test Event' : 'Test Events'}`
+                : progressionResult.granularity === 'weekly'
+                ? `${progressionData.length} Weeks • ${progressionResult.totalFiltered} Tests`
+                : `${progressionData.length} Months • ${progressionResult.totalFiltered} Tests`}
+            </span>
+          </div>
+        </div>
+
+        {progressionData.length === 0 ? (
+          <div className="h-44 sm:h-52 flex items-center justify-center text-xs text-slate-500 dark:text-zinc-400 italic text-center px-4">
+            {attempts.length > 0
+              ? 'No completed test attempts in the selected time range.'
+              : 'Complete a test attempt to view your test-to-test score progression curve.'}
+          </div>
+        ) : (
+          <div className="w-full h-52 sm:h-64 lg:h-72 min-w-0 pt-1">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={progressionData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="analyticsScoreProgressionGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0b57d0" stopOpacity={0.25} />
+                    <stop offset="95%" stopColor="#0b57d0" stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDarkMode ? '#27272a' : '#f1f5f9'} />
+                <XAxis
+                  dataKey="date"
+                  stroke={isDarkMode ? '#71717a' : '#94a3b8'}
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                  interval="preserveStartEnd"
+                  minTickGap={24}
+                />
+                <YAxis
+                  domain={[0, 100]}
+                  stroke={isDarkMode ? '#71717a' : '#94a3b8'}
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(val) => `${val}%`}
+                />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      const d = payload[0].payload as ProgressionPoint;
+                      return (
+                        <div className="p-3 bg-white dark:bg-[#1f222a] rounded-2xl shadow-xl border border-slate-100 dark:border-zinc-800 text-xs space-y-1 max-w-[240px]">
+                          <p className="font-bold text-slate-900 dark:text-zinc-100 truncate">
+                            {d.fullTitle}
+                          </p>
+                          <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                            {d.isAggregated ? `${d.testCount} Tests • ${d.mode}` : `${d.date} • ${d.mode}`}
+                          </p>
+                          <div className="pt-1 flex items-center justify-between gap-3 font-bold tabular-nums">
+                            <span className="text-[#0b57d0] dark:text-[#a8c7fa]">
+                              {d.isAggregated ? `Avg: ${d.percentage}%` : `Percentage: ${d.percentage}%`}
+                            </span>
+                            <span className="text-slate-700 dark:text-zinc-300">
+                              {d.isAggregated ? `Best: ${d.bestPercentage}%` : `${d.score}/${d.totalPoints} Marks`}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="percentage"
+                  stroke="#0b57d0"
+                  strokeWidth={2.5}
+                  fillOpacity={1}
+                  fill="url(#analyticsScoreProgressionGradient)"
+                  activeDot={{ r: 6, stroke: '#0b57d0', strokeWidth: 2, fill: '#ffffff' }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </div>
+
+      {/* Analytics Insights Row: Question Distribution (360° Donut) & Topic Mastery */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
+        <div className="p-4 sm:p-6 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-zinc-100 flex items-center gap-2 tracking-tight">
+                <Activity className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span>Question Response Distribution</span>
+              </h2>
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Aggregate breakdown of all questions answered across tests.
+              </p>
+            </div>
+            <span className="text-[11px] font-mono text-slate-600 dark:text-zinc-400 font-bold shrink-0">
               {aggregatedStats.totalQuestionsCount} Total
             </span>
           </div>
 
-          <div className="h-3 w-full rounded-full bg-[#f0f4f9] dark:bg-[#141619] flex overflow-hidden">
-            {aggregatedStats.totalQuestionsCount > 0 && (
-              <>
-                <div 
-                  style={{ width: `${(aggregatedStats.totalCorrect / aggregatedStats.totalQuestionsCount) * 100}%` }}
-                  className="bg-[#0b57d0] dark:bg-[#a8c7fa] h-full"
-                  title={`Correct: ${aggregatedStats.totalCorrect}`}
+          <div className="h-52 sm:h-56 min-w-0 flex items-center justify-center relative">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={questionDistributionData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={55}
+                  outerRadius={80}
+                  paddingAngle={4}
+                  dataKey="value"
+                >
+                  {questionDistributionData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      const d = payload[0];
+                      return (
+                        <div className="px-3 py-1.5 bg-white dark:bg-[#1f222a] rounded-xl shadow-lg border border-slate-100 dark:border-zinc-800 text-xs font-bold text-slate-900 dark:text-zinc-100">
+                          {d.name}: {d.value} questions
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
                 />
-                <div 
-                  style={{ width: `${(aggregatedStats.totalWrong / aggregatedStats.totalQuestionsCount) * 100}%` }}
-                  className="bg-rose-500 h-full"
-                  title={`Incorrect: ${aggregatedStats.totalWrong}`}
-                />
-                <div 
-                  style={{ width: `${(aggregatedStats.totalUnattempted / aggregatedStats.totalQuestionsCount) * 100}%` }}
-                  className="bg-slate-300 dark:bg-zinc-600 h-full"
-                  title={`Unattempted: ${aggregatedStats.totalUnattempted}`}
-                />
-              </>
-            )}
+              </PieChart>
+            </ResponsiveContainer>
+
+            {/* Center Ring Metric */}
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-xl font-black text-slate-900 dark:text-zinc-100 tabular-nums">
+                {aggregatedStats.overallAccuracy}%
+              </span>
+              <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase">
+                Accuracy
+              </span>
+            </div>
           </div>
 
-          <div className="space-y-2 pt-1 text-xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#0b57d0] dark:bg-[#a8c7fa]" />
-                <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">Correct Answers</span>
+          {/* Legend Chips */}
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs font-medium pt-1">
+            {questionDistributionData.map((item) => (
+              <div key={item.name} className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                <span className="text-slate-600 dark:text-zinc-400 font-bold">{item.name}</span>
+                <span className="tabular-nums text-slate-900 dark:text-zinc-100">({item.value})</span>
               </div>
-              <span className="font-mono font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
-                {aggregatedStats.totalCorrect} ({aggregatedStats.totalQuestionsCount > 0 ? Math.round((aggregatedStats.totalCorrect / aggregatedStats.totalQuestionsCount) * 100) : 0}%)
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">Incorrect Answers</span>
-              </div>
-              <span className="font-mono font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
-                {aggregatedStats.totalWrong} ({aggregatedStats.totalQuestionsCount > 0 ? Math.round((aggregatedStats.totalWrong / aggregatedStats.totalQuestionsCount) * 100) : 0}%)
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-zinc-500" />
-                <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">Skipped / Unattempted</span>
-              </div>
-              <span className="font-mono font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
-                {aggregatedStats.totalUnattempted} ({aggregatedStats.totalQuestionsCount > 0 ? Math.round((aggregatedStats.totalUnattempted / aggregatedStats.totalQuestionsCount) * 100) : 0}%)
-              </span>
-            </div>
+            ))}
           </div>
         </div>
 
-        <div className="md:col-span-2 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-4 sm:p-6 space-y-3 flex flex-col justify-between">
+        <div className="lg:col-span-2 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-4 sm:p-6 space-y-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
