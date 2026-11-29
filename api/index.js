@@ -3977,7 +3977,7 @@ function appendChatMessage(session, msg) {
 var liveRouter = Router11();
 liveRouter.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
-  res.header("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.header("Access-Control-Allow-Headers", "Content-Type,Authorization");
   if (req.method === "OPTIONS") {
     return res.sendStatus(204);
@@ -4127,21 +4127,53 @@ liveRouter.post("/:id/chat", async (req, res) => {
   if (!session) {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
-  const { senderName, senderRole, message } = req.body || {};
+  const { senderId, senderName, senderRole, isGuest, clientMsgId, message } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: "Message cannot be empty." });
   }
   const msgObj = {
     id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    clientMsgId: typeof clientMsgId === "string" ? clientMsgId : void 0,
     liveClassId: session.id,
+    senderId: typeof senderId === "string" ? senderId : void 0,
     senderName: String(senderName || "Student").trim(),
     senderRole: senderRole === "admin" ? "admin" : "student",
+    isGuest: senderRole !== "admin" && Boolean(isGuest),
     message: String(message).trim().slice(0, 500),
     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
     source: "app"
   };
   appendChatMessage(session, msgObj);
   res.status(201).json({ message: msgObj });
+});
+function deleteSessionChatMessage(session, messageId, requesterId, requesterRole) {
+  const idx = session.messages.findIndex((m) => m.id === messageId);
+  if (idx === -1) return false;
+  const target = session.messages[idx];
+  const isAdmin = requesterRole === "admin";
+  const isOwner = Boolean(requesterId && target.senderId && target.senderId === requesterId);
+  if (!isAdmin && !isOwner) return false;
+  session.messages.splice(idx, 1);
+  session.seenMessageIds.delete(messageId);
+  broadcastToRoom(session.id, {
+    type: "chat_message_deleted",
+    messageId
+  });
+  return true;
+}
+liveRouter.delete("/:id/chat/:msgId", (req, res) => {
+  const session = activeLiveClasses.get(req.params.id);
+  if (!session) {
+    return res.status(404).json({ error: "Live class not found or ended." });
+  }
+  const body = req.body || {};
+  const requesterId = typeof body.senderId === "string" ? body.senderId : typeof req.query.senderId === "string" ? req.query.senderId : void 0;
+  const requesterRole = typeof body.senderRole === "string" ? body.senderRole : typeof req.query.senderRole === "string" ? req.query.senderRole : void 0;
+  const deleted = deleteSessionChatMessage(session, req.params.msgId, requesterId, requesterRole);
+  if (!deleted) {
+    return res.status(403).json({ error: "Message not found or permission denied." });
+  }
+  return res.json({ ok: true, messageId: req.params.msgId });
 });
 var live_default = liveRouter;
 

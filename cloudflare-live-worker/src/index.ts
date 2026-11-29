@@ -26,6 +26,7 @@ export interface LiveChatMessageRecord {
   id: string;
   clientMsgId?: string;
   liveClassId: string;
+  senderId?: string;
   senderName: string;
   senderRole: "admin" | "student";
   isGuest?: boolean;
@@ -99,7 +100,7 @@ const MAX_ROOM_MESSAGES = 200;
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
 };
 
@@ -291,6 +292,20 @@ export class LiveRoomDO extends DurableObject<Env> {
     return msg;
   }
 
+  async deleteMessage(messageId: string, requesterId?: string, requesterRole?: string): Promise<boolean> {
+    const list = await this.getMessages();
+    const target = list.find((m) => m.id === messageId);
+    if (!target) return false;
+    const isAdmin = requesterRole === "admin";
+    const isOwner = Boolean(requesterId && target.senderId && target.senderId === requesterId);
+    if (!isAdmin && !isOwner) return false;
+
+    const next = list.filter((m) => m.id !== messageId);
+    await this.ctx.storage.put("messages", next);
+    this.broadcast({ type: "chat_message_deleted", messageId });
+    return true;
+  }
+
   async endRoom(liveClassId: string): Promise<void> {
     this.broadcast({ type: "live_class_ended", liveClassId });
     for (const ws of this.ctx.getWebSockets()) {
@@ -332,6 +347,15 @@ export class LiveRoomDO extends DurableObject<Env> {
       const saved = await this.appendMessage(msg);
       return jsonResponse({ message: saved }, 201);
     }
+    if (url.pathname === "/delete" && request.method === "POST") {
+      const { messageId, senderId, senderRole } = (await request.json()) as {
+        messageId: string;
+        senderId?: string;
+        senderRole?: string;
+      };
+      const deleted = await this.deleteMessage(messageId, senderId, senderRole);
+      return jsonResponse({ ok: deleted, messageId }, deleted ? 200 : 403);
+    }
     if (url.pathname === "/end" && request.method === "POST") {
       const { liveClassId } = (await request.json()) as { liveClassId: string };
       await this.endRoom(liveClassId);
@@ -368,6 +392,7 @@ export class LiveRoomDO extends DurableObject<Env> {
           id: `app_${now}_${Math.random().toString(36).slice(2, 7)}`,
           clientMsgId: typeof data.clientMsgId === "string" ? data.clientMsgId : undefined,
           liveClassId: String(data.liveClassId),
+          senderId: typeof data.senderId === "string" ? data.senderId : undefined,
           senderName: String(data.senderName || "Student").trim().slice(0, 80),
           senderRole,
           isGuest: senderRole !== "admin" && Boolean(data.isGuest),
@@ -376,6 +401,14 @@ export class LiveRoomDO extends DurableObject<Env> {
           source: "app",
         };
         await this.appendMessage(msgObj);
+      }
+
+      if (data?.type === "delete_chat_message" && data?.messageId && data?.liveClassId) {
+        await this.deleteMessage(
+          String(data.messageId),
+          typeof data.senderId === "string" ? data.senderId : undefined,
+          typeof data.senderRole === "string" ? data.senderRole : undefined
+        );
       }
     } catch {}
   }
@@ -657,6 +690,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
             id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             clientMsgId: typeof body.clientMsgId === "string" ? body.clientMsgId : undefined,
             liveClassId,
+            senderId: typeof body.senderId === "string" ? body.senderId : undefined,
             senderName: String(body.senderName || "Student").trim().slice(0, 80),
             senderRole,
             isGuest: senderRole !== "admin" && Boolean(body.isGuest),
@@ -666,6 +700,27 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
           }),
         });
       }
+    }
+
+    const deleteChatMatch = pathname.match(/^\/api\/live\/([^/]+)\/chat\/([^/]+)$/);
+    if (deleteChatMatch && request.method === "DELETE") {
+      const liveClassId = decodeURIComponent(deleteChatMatch[1]);
+      const messageId = decodeURIComponent(deleteChatMatch[2]);
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const targetInstituteId =
+        typeof body.instituteId === "string" && body.instituteId.trim()
+          ? body.instituteId.trim()
+          : instituteId;
+      const targetRoom = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
+      return targetRoom.fetch("https://do/delete", {
+        method: "POST",
+        body: JSON.stringify({
+          messageId,
+          senderId: typeof body.senderId === "string" ? body.senderId : url.searchParams.get("senderId") || undefined,
+          senderRole:
+            typeof body.senderRole === "string" ? body.senderRole : url.searchParams.get("senderRole") || undefined,
+        }),
+      });
     }
 
     return jsonResponse({ error: "Not found" }, 404);

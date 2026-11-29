@@ -250,6 +250,7 @@ export interface LiveClassSession {
 export interface LiveChatMessage {
   id: string;
   liveClassId: string;
+  senderId?: string;
   senderName: string;
   senderRole: 'admin' | 'student';
   isGuest?: boolean;

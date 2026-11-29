@@ -76,9 +76,12 @@ function deobfuscateVideoKey(encryptedKey: string): string {
 
 export interface LiveChatMessageRecord {
   id: string;
+  clientMsgId?: string;
   liveClassId: string;
+  senderId?: string;
   senderName: string;
   senderRole: "admin" | "student";
+  isGuest?: boolean;
   message: string;
   timestamp: string;
   source: "app" | "youtube";
@@ -172,7 +175,7 @@ const liveRouter = Router();
 
 liveRouter.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
-  res.header("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
   res.header("Access-Control-Allow-Headers", "Content-Type,Authorization");
   if (req.method === "OPTIONS") {
     return res.sendStatus(204);
@@ -344,16 +347,19 @@ liveRouter.post("/:id/chat", async (req, res) => {
     return res.status(404).json({ error: "Live class not found or ended." });
   }
 
-  const { senderName, senderRole, message } = req.body || {};
+  const { senderId, senderName, senderRole, isGuest, clientMsgId, message } = req.body || {};
   if (!message || !String(message).trim()) {
     return res.status(400).json({ error: "Message cannot be empty." });
   }
 
   const msgObj: LiveChatMessageRecord = {
     id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    clientMsgId: typeof clientMsgId === "string" ? clientMsgId : undefined,
     liveClassId: session.id,
+    senderId: typeof senderId === "string" ? senderId : undefined,
     senderName: String(senderName || "Student").trim(),
     senderRole: senderRole === "admin" ? "admin" : "student",
+    isGuest: senderRole !== "admin" && Boolean(isGuest),
     message: String(message).trim().slice(0, 500),
     timestamp: new Date().toISOString(),
     source: "app",
@@ -362,6 +368,54 @@ liveRouter.post("/:id/chat", async (req, res) => {
   appendChatMessage(session, msgObj);
 
   res.status(201).json({ message: msgObj });
+});
+
+function deleteSessionChatMessage(
+  session: LiveSessionRecord,
+  messageId: string,
+  requesterId?: string,
+  requesterRole?: string
+): boolean {
+  const idx = session.messages.findIndex((m) => m.id === messageId);
+  if (idx === -1) return false;
+  const target = session.messages[idx];
+  const isAdmin = requesterRole === "admin";
+  const isOwner = Boolean(requesterId && target.senderId && target.senderId === requesterId);
+  if (!isAdmin && !isOwner) return false;
+
+  session.messages.splice(idx, 1);
+  session.seenMessageIds.delete(messageId);
+  broadcastToRoom(session.id, {
+    type: "chat_message_deleted",
+    messageId,
+  });
+  return true;
+}
+
+liveRouter.delete("/:id/chat/:msgId", (req, res) => {
+  const session = activeLiveClasses.get(req.params.id);
+  if (!session) {
+    return res.status(404).json({ error: "Live class not found or ended." });
+  }
+  const body = (req.body || {}) as Record<string, unknown>;
+  const requesterId =
+    typeof body.senderId === "string"
+      ? body.senderId
+      : typeof req.query.senderId === "string"
+      ? req.query.senderId
+      : undefined;
+  const requesterRole =
+    typeof body.senderRole === "string"
+      ? body.senderRole
+      : typeof req.query.senderRole === "string"
+      ? req.query.senderRole
+      : undefined;
+
+  const deleted = deleteSessionChatMessage(session, req.params.msgId, requesterId, requesterRole);
+  if (!deleted) {
+    return res.status(403).json({ error: "Message not found or permission denied." });
+  }
+  return res.json({ ok: true, messageId: req.params.msgId });
 });
 
 export function attachLiveWebSocket(server: HttpServer) {
@@ -394,15 +448,29 @@ export function attachLiveWebSocket(server: HttpServer) {
 
           const msgObj: LiveChatMessageRecord = {
             id: `app_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            clientMsgId: typeof data.clientMsgId === "string" ? data.clientMsgId : undefined,
             liveClassId: session.id,
+            senderId: typeof data.senderId === "string" ? data.senderId : undefined,
             senderName: String(data.senderName || "Student").trim(),
             senderRole: data.senderRole === "admin" ? "admin" : "student",
+            isGuest: data.senderRole !== "admin" && Boolean(data.isGuest),
             message: String(data.message).trim().slice(0, 500),
             timestamp: new Date().toISOString(),
             source: "app",
           };
 
           appendChatMessage(session, msgObj);
+        }
+
+        if (data.type === "delete_chat_message" && data.liveClassId && data.messageId) {
+          const session = activeLiveClasses.get(data.liveClassId);
+          if (!session) return;
+          deleteSessionChatMessage(
+            session,
+            String(data.messageId),
+            typeof data.senderId === "string" ? data.senderId : undefined,
+            typeof data.senderRole === "string" ? data.senderRole : undefined
+          );
         }
       } catch {
         // ignore malformed packets

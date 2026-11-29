@@ -14,6 +14,7 @@ import {
   Play,
   Pause,
   X,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../../../lms/LmsContext';
 import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
@@ -197,6 +198,8 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             if (filtered.some((m) => m.id === incoming.id)) return filtered;
             return [...filtered, incoming];
           });
+        } else if (data.type === 'chat_message_deleted' && data.messageId) {
+          setMessages((prev) => prev.filter((m) => m.id !== data.messageId));
         } else if (data.type === 'live_class_ended' && data.liveClassId === liveClass.id) {
           setIsStreamEnded(true);
         }
@@ -247,6 +250,54 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     ? getGuestDisplayName() || (user.name && user.name !== 'Guest Student' ? user.name : 'Guest Student')
     : user.name || 'Student';
 
+  const currentSenderId = React.useMemo(() => {
+    if (!isGuestSender && user.id && user.id !== 'guest-user' && user.id !== 'anonymous') {
+      return user.id;
+    }
+    try {
+      const key = 'elevate_live_guest_id_v1';
+      let gid = localStorage.getItem(key);
+      if (!gid) {
+        gid = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem(key, gid);
+      }
+      return gid;
+    } catch {
+      return user.id || 'guest-user';
+    }
+  }, [isGuestSender, user.id]);
+
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!messageId || isStreamEnded) return;
+    // 1-tap instant removal
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    if (messageId.startsWith('temp_')) return;
+
+    try {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            type: 'delete_chat_message',
+            liveClassId: liveClass.id,
+            messageId,
+            senderId: currentSenderId,
+            senderRole: user.role,
+          })
+        );
+      } else {
+        await fetch(`${getLiveApiBaseUrl()}/api/live/${liveClass.id}/chat/${encodeURIComponent(messageId)}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            instituteId: getActiveAppInstituteIdOrPrimary(),
+            senderId: currentSenderId,
+            senderRole: user.role,
+          }),
+        });
+      }
+    } catch {}
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
@@ -260,6 +311,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     const optimisticMsg: LiveChatMessage = {
       id: optimisticId,
       liveClassId: liveClass.id,
+      senderId: currentSenderId,
       senderName: resolvedSenderName,
       senderRole: user.role === 'admin' ? 'admin' : 'student',
       isGuest: isGuestSender,
@@ -279,6 +331,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             type: 'chat_message',
             clientMsgId: optimisticId,
             liveClassId: liveClass.id,
+            senderId: currentSenderId,
             senderName: resolvedSenderName,
             senderRole: user.role,
             isGuest: isGuestSender,
@@ -292,6 +345,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
           body: JSON.stringify({
             instituteId: getActiveAppInstituteIdOrPrimary(),
             clientMsgId: optimisticId,
+            senderId: currentSenderId,
             senderName: resolvedSenderName,
             senderRole: user.role,
             isGuest: isGuestSender,
@@ -618,44 +672,65 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               ) : (
                 messages.map((msg) => {
                   const isAdmin = msg.senderRole === 'admin';
+                  const canDelete =
+                    !msg.id.startsWith('sys_') &&
+                    (user.role === 'admin' || (Boolean(msg.senderId) && msg.senderId === currentSenderId));
                   return (
                     <div
                       key={msg.id}
                       className="px-2.5 py-1.5 lg:px-2 lg:py-1 rounded-xl transition hover:bg-black/5 dark:hover:bg-white/5 text-slate-900 dark:text-slate-100"
                     >
-                      <div className="flex items-baseline justify-between gap-1.5">
-                        <div className="flex items-center space-x-1.5 min-w-0">
-                          <span
-                            className={`font-bold truncate text-[13.5px] lg:text-[11.5px] ${
-                              isAdmin
-                                ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                                : 'text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            {msg.senderName}
-                          </span>
-                          {isAdmin && (
-                            <span className="px-1.5 py-0.5 lg:py-0.2 rounded-full bg-[#0b57d0] text-white text-[10px] lg:text-[9px] font-extrabold uppercase shrink-0">
-                              Admin
-                            </span>
-                          )}
-                          {!isAdmin && msg.isGuest && (
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center space-x-1.5 min-w-0">
                             <span
-                              title="Guest Mode"
-                              className="inline-flex items-center justify-center w-4.5 h-4.5 lg:w-4 lg:h-4 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] lg:text-[9px] font-black shrink-0"
+                              className={`font-bold truncate text-[13.5px] lg:text-[11.5px] ${
+                                isAdmin
+                                  ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
+                                  : 'text-slate-700 dark:text-slate-300'
+                              }`}
                             >
-                              G
+                              {msg.senderName}
                             </span>
+                            {isAdmin && (
+                              <span className="px-1.5 py-0.5 lg:py-0.2 rounded-full bg-[#0b57d0] text-white text-[10px] lg:text-[9px] font-extrabold uppercase shrink-0">
+                                Admin
+                              </span>
+                            )}
+                            {!isAdmin && msg.isGuest && (
+                              <span
+                                title="Guest Mode"
+                                className="inline-flex items-center justify-center w-4.5 h-4.5 lg:w-4 lg:h-4 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] lg:text-[9px] font-black shrink-0"
+                              >
+                                G
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[14px] lg:text-[12px] leading-snug break-words mt-0.5 lg:mt-0">
+                            {msg.message}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col items-end shrink-0 gap-0.5">
+                          <span className="text-[11px] lg:text-[9.5px] text-slate-400 font-mono">
+                            {new Date(msg.timestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMessage(msg.id)}
+                              title="Delete message"
+                              aria-label="Delete message"
+                              className="p-1 rounded-full text-slate-400 hover:text-red-500 hover:bg-red-500/10 border-none outline-none cursor-pointer bg-transparent transition active:scale-90"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
+                            </button>
                           )}
                         </div>
-                        <span className="text-[11px] lg:text-[9.5px] text-slate-400 font-mono shrink-0">
-                          {new Date(msg.timestamp).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
                       </div>
-                      <p className="text-[14px] lg:text-[12px] leading-snug break-words mt-0.5 lg:mt-0">{msg.message}</p>
                     </div>
                   );
                 })
