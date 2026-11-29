@@ -94,6 +94,11 @@ const QUALITY_CODE_TO_LABEL: Record<string, string> = {
   default: 'Auto',
 };
 
+const IS_IOS_DEVICE =
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
 export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   encryptedVideoId,
   title,
@@ -663,7 +668,8 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             onReady: (event: any) => {
               setIsPlayerReady(true);
 
-              const shouldPlay = (autoPlay || isMini) && isPlayingProp !== false;
+              // iOS Safari/PWA blocks unmuted loadVideoById autoplay without a direct tap inside the iframe
+              const shouldPlay = !IS_IOS_DEVICE && (autoPlay || isMini) && isPlayingProp !== false;
               const startSec = (seekToSeconds !== undefined && seekToSeconds !== null && seekToSeconds > 0) ? seekToSeconds : 0;
 
               // Phase 2: Send the videoId strictly through encrypted postMessage command
@@ -1640,7 +1646,9 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         isInNativePip
           ? '!fixed !inset-0 !z-[9999999] !w-screen !h-screen !rounded-none flex items-center justify-center'
           : isFullscreen
-            ? 'h-full w-full aspect-auto rounded-none flex items-center justify-center'
+            ? externalFullscreenContainerRef?.current
+              ? 'h-full w-full aspect-auto rounded-none flex items-center justify-center'
+              : '!fixed !inset-0 !z-[999999] !w-screen !h-[100dvh] !rounded-none flex items-center justify-center'
             : isMini
               ? 'h-full w-full rounded-none'
               : 'w-full h-full aspect-video rounded-none lg:rounded-3xl shadow-none group'
@@ -1648,9 +1656,15 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     >
       {/* 1. HD Scaled YouTube Iframe Engine (Adapts cleanly to UI & device width without artificial zoom distortion) */}
       {authStatus === 'authorized' && (
-        <div className="absolute inset-0 w-full h-full overflow-hidden pointer-events-none flex items-center justify-center select-none bg-black">
+        <div
+          className={`absolute inset-0 w-full h-full overflow-hidden flex items-center justify-center select-none bg-black ${
+            IS_IOS_DEVICE && !hasEverPlayed && !isMini ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
           <div
-            className="relative pointer-events-none flex items-center justify-center w-full h-full"
+            className={`relative flex items-center justify-center w-full h-full ${
+              IS_IOS_DEVICE && !hasEverPlayed && !isMini ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
             style={{
               width: '100%',
               height: '100%',
@@ -1662,9 +1676,26 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
           >
             <div
               id={playerContainerId.current}
-              className="w-full h-full pointer-events-none [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:pointer-events-none [&_iframe]:pointer-events-none"
+              className={`w-full h-full [&>iframe]:w-full [&>iframe]:h-full ${
+                IS_IOS_DEVICE && !hasEverPlayed && !isMini
+                  ? 'pointer-events-auto [&>iframe]:pointer-events-auto [&_iframe]:pointer-events-auto'
+                  : 'pointer-events-none [&>iframe]:pointer-events-none [&_iframe]:pointer-events-none'
+              }`}
             />
           </div>
+          {/* On iOS before first play, keep corner shields over "Watch on YouTube" & share icon while allowing center play tap */}
+          {IS_IOS_DEVICE && !hasEverPlayed && !isMini && (
+            <>
+              <div
+                className="absolute top-0 inset-x-0 h-14 z-25 pointer-events-auto bg-transparent"
+                onClick={(e) => e.stopPropagation()}
+              />
+              <div
+                className="absolute bottom-0 right-0 w-44 h-14 z-25 pointer-events-auto bg-transparent"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </>
+          )}
         </div>
       )}
 
@@ -1814,7 +1845,9 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         onMouseUp={handleSurfaceMouseUp}
         onMouseLeave={handleSurfaceMouseLeave}
         onClick={handleSurfaceClick}
-        className="absolute inset-0 z-20 flex select-none cursor-pointer bg-transparent pointer-events-auto"
+        className={`absolute inset-0 z-20 flex select-none cursor-pointer bg-transparent ${
+          IS_IOS_DEVICE && !hasEverPlayed && !isMini ? 'pointer-events-none' : 'pointer-events-auto'
+        }`}
         style={{ touchAction: 'none' }}
       >
         {/* Left 35%: double-tap rewind feedback (Ringless Minimal Modern UI) */}
@@ -1903,7 +1936,13 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
       )}
 
       {/* 4. Center Play/Pause Floating Control (YouTube frame handles its own native loading effect) */}
-      {!is2xSpeedActive && !seekFeedback && isControlsVisible && !isBufferingOrStarting && isPlayerReady && authStatus === 'authorized' && (
+      {!is2xSpeedActive &&
+        !seekFeedback &&
+        isControlsVisible &&
+        !isBufferingOrStarting &&
+        isPlayerReady &&
+        authStatus === 'authorized' &&
+        !(IS_IOS_DEVICE && !hasEverPlayed && !isMini) && (
         <div
           className="absolute inset-0 z-22 flex items-center justify-center pointer-events-none bg-transparent"
         >
@@ -2436,6 +2475,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
             {/* Fullscreen Button */}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 toggleFullscreen();
