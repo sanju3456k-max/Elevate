@@ -154,6 +154,30 @@ service cloud.firestore {
       );
     }
 
+    function isGlobalAllBatchesGuestAccessEnabled() {
+      return exists(/databases/$(database)/documents/master_catalog/lms_guest_policy) &&
+        'globalGuestAccessMode' in get(/databases/$(database)/documents/master_catalog/lms_guest_policy).data &&
+        get(/databases/$(database)/documents/master_catalog/lms_guest_policy).data.globalGuestAccessMode == 'all_batches';
+    }
+
+    function isBatchDataGuestAccessible(batchData) {
+      return (!('isPublished' in batchData) || batchData.isPublished != false) &&
+        (!('isPrivateRosterOnly' in batchData) || batchData.isPrivateRosterOnly != true) && (
+          ('allowGuestAccess' in batchData && batchData.allowGuestAccess == true) || (
+            (!('allowGuestAccess' in batchData) || batchData.allowGuestAccess != false) &&
+            isGlobalAllBatchesGuestAccessEnabled()
+          )
+        );
+    }
+
+    function isBatchGuestAccessible(batchId) {
+      return batchId is string &&
+        batchId.size() > 0 &&
+        batchId.size() <= 128 &&
+        exists(/databases/$(database)/documents/batches/$(batchId)) &&
+        isBatchDataGuestAccessible(get(/databases/$(database)/documents/batches/$(batchId)).data);
+    }
+
     function isEnrolledInBatch(batchId) {
       return isSignedIn() &&
         batchId is string &&
@@ -444,11 +468,14 @@ service cloud.firestore {
       }
 
       // Lectures video and resource library
-      // Free previews (isFreePreview == true) are publicly readable; paid lectures require workspace admin or active batch enrollment.
+      // Free previews (isFreePreview == true) are publicly readable;
+      // guest-accessible parent batches allow lecture reads;
+      // paid/private lectures require workspace admin or active batch enrollment.
       match /lectures/{lectureId} {
-        allow read: if resource.data.isFreePreview == true ||
+        allow read: if ('isFreePreview' in resource.data && resource.data.isFreePreview == true) ||
           isBatchWorkspaceAdmin(batchId) ||
-          isEnrolledInBatch(batchId);
+          isEnrolledInBatch(batchId) ||
+          isBatchGuestAccessible(batchId);
         allow create, update: if isBatchWorkspaceAdmin(batchId) &&
           isValidBatchLecture(request.resource.data, batchId);
         allow delete: if isBatchWorkspaceAdmin(batchId);

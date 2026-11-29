@@ -173,6 +173,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
   } = useApp();
 
   const isMaster = isMasterUser(auth.currentUser) || (Boolean(isMasterEditMode) && isMasterUser(user as any));
+  const hasBatchLectureAccess = selectedBatchId ? (isEnrolled(selectedBatchId) || isGuestAllowedForBatch(selectedBatchId)) : false;
 
   // Modal state for Creating New Batch (Master User)
   const [isCreateBatchModalOpen, setIsCreateBatchModalOpen] = useState(false);
@@ -427,7 +428,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         if (unsubTests) unsubTests();
       };
     } else {
-      loadCurriculumForBatch(selectedBatchId);
+      loadCurriculumForBatch(selectedBatchId, hasBatchLectureAccess);
 
       const batchRevKey = cleanKeyForFirestore(selectedBatchId);
       let lastSeenBatchRev = getCachedBatchRevision(selectedBatchId);
@@ -462,7 +463,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         unsubBeacon();
       };
     }
-  }, [selectedBatchId, loadCurriculumForBatch, applyBatchCurriculumSnapshot, isMaster]);
+  }, [selectedBatchId, loadCurriculumForBatch, applyBatchCurriculumSnapshot, isMaster, hasBatchLectureAccess]);
 
   // Gracefully handle if current lecture was deleted by instructor in real time
   useEffect(() => {
