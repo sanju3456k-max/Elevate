@@ -1374,18 +1374,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const curriculumDebounceTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const activeCurriculumPromises = useRef<Map<string, Promise<void>>>(new Map());
 
+  const CURRICULUM_TTL_MS = 30 * 60 * 1000; // 30m TTL fallback for manual console edits
+
   const loadCurriculumForBatch = useCallback(async (batchId: string, forceRefresh = false) => {
     if (!batchId) return;
 
-    // Reuse in-flight promise if a request is already executing for this batchId
+    const currentAccessKey = String(
+      isEnrolled(batchId) || isGuestAllowedForBatch(batchId)
+    );
+
+    // Skip redundant Firestore collection scans if local cache is fresh (<30m),
+    // access permissions haven't changed, and no beacon revision bump requested a refresh.
     if (!forceRefresh) {
       const inFlight = activeCurriculumPromises.current.get(batchId);
       if (inFlight) return inFlight;
+
+      try {
+        const lastSyncAt = Number(secureStorage.getItem(`math_mock_batch_curr_time_${batchId}`) || 0);
+        const lastAccessKey = secureStorage.getItem(`math_mock_batch_curr_access_${batchId}`);
+        const hasCachedChaps = chapters.some((c) => c.batchId === batchId);
+        if (
+          hasCachedChaps &&
+          lastAccessKey === currentAccessKey &&
+          lastSyncAt > 0 &&
+          Date.now() - lastSyncAt < CURRICULUM_TTL_MS
+        ) {
+          return;
+        }
+      } catch {}
     }
 
     const executeLoad = async () => {
       try {
         const { chapters: cloudChaps, lectures: cloudLecs } = await fetchBatchCurriculumFromFirestore(batchId);
+        try {
+          secureStorage.setItem(`math_mock_batch_curr_time_${batchId}`, String(Date.now()));
+          secureStorage.setItem(`math_mock_batch_curr_access_${batchId}`, currentAccessKey);
+        } catch {}
 
         // 1. Authoritative Chapter Reconciliation:
         // Replace chapters for batchId with cloud chapters (purging deleted ones)

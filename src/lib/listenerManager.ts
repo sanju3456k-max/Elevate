@@ -33,7 +33,7 @@ class EnterpriseListenerManager {
   private registry: Map<string, SharedListenerRecord> = new Map();
   private isVisibilityListenerAttached = false;
   private hiddenGraceTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly HIDDEN_DETACH_GRACE_MS = 30000; // 30s cooldown to prevent Android app-switch churn
+  private readonly HIDDEN_DETACH_GRACE_MS = 5 * 60 * 1000; // 5m cooldown to avoid re-read bursts on brief app switches
 
   constructor() {
     this.initVisibilityListener();

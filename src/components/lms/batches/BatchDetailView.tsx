@@ -428,7 +428,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         if (unsubTests) unsubTests();
       };
     } else {
-      loadCurriculumForBatch(selectedBatchId, hasBatchLectureAccess);
+      loadCurriculumForBatch(selectedBatchId, false);
 
       const batchRevKey = cleanKeyForFirestore(selectedBatchId);
       let lastSeenBatchRev = getCachedBatchRevision(selectedBatchId);
@@ -448,6 +448,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
             if (serverBatchRev > lastSeenBatchRev) {
               lastSeenBatchRev = serverBatchRev;
               setCachedBatchRevision(selectedBatchId, serverBatchRev);
+              loadCurriculumForBatch(selectedBatchId, true);
             }
             return;
           }
