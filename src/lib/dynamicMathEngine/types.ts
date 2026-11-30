@@ -60,3 +60,24 @@ export interface DynamicInstanceResult {
   resolvedVars: Record<string, number | string>;
   archetype: MathArchetype;
 }
+
+export interface VariableSchema {
+  name: string;
+  type: 'range' | 'set' | 'formula';
+  min?: number;
+  max?: number;
+  step?: number;
+  values?: (number | string)[];
+  formula?: string;
+  tierOverrides?: Partial<Record<DifficultyLevel, {
+    min?: number;
+    max?: number;
+    step?: number;
+    values?: (number | string)[];
+  }>>;
+}
+
+export interface QuestionVariableSchema {
+  vars: Record<string, VariableSchema>;
+  constraints: string[];
+}

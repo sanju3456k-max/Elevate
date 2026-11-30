@@ -49,7 +49,10 @@ export interface MathQuestion {
   paperLayout?: QuestionPaperLayout;
   // Algorithmic Dynamic Math Questions
   isDynamic?: boolean;
+  isStatic?: boolean;
   fixedVars?: Record<string, number | string>;
+  formulaVars?: Record<string, string>;
+  constraints?: string[];
   dynamicTemplate?: {
     templateText?: string;
     templateOptions?: string[];

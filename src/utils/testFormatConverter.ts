@@ -186,11 +186,30 @@ export function formatQuestionToText(q: MathQuestion, index?: number): string {
     lines.push(`Hint: ${q.hint.trim()}`);
   }
 
-  // Fixed Variables for Algorithmic Dynamic Questions
-  if (q.fixedVars && Object.keys(q.fixedVars).length > 0) {
+  // Question Type: Static vs Dynamic
+  if (q.isStatic) {
+    lines.push('Type: Static');
+  } else if (q.isDynamic) {
+    lines.push('Type: Dynamic');
+  }
+
+  // Fixed Variables & Formula Variables for Algorithmic Dynamic Questions
+  const allVars = {
+    ...(q.fixedVars || {}),
+    ...(q.formulaVars || {}),
+  };
+  if (Object.keys(allVars).length > 0) {
     lines.push('Vars:');
-    for (const [k, v] of Object.entries(q.fixedVars)) {
-      lines.push(`${k}: ${v}`);
+    for (const [k, v] of Object.entries(allVars)) {
+      lines.push(`  ${k}: ${v}`);
+    }
+  }
+
+  // Domain & Mathematical Constraints
+  if (q.constraints && q.constraints.length > 0) {
+    lines.push('Constraints:');
+    for (const c of q.constraints) {
+      lines.push(`  ${c}`);
     }
   }
 
@@ -262,11 +281,15 @@ export function extractInlineVariables(
 }
 
 /**
- * Helper to parse variable definitions like "speed: 60, time: 2.5" or "speed: 60"
+ * Helper to parse variable definitions like "speed: 60, time: 2.5" or "s = 40..80 step 10"
  */
-function parseVarDefinitions(rawLine: string, target: Record<string, number | string>) {
+function parseVarDefinitions(
+  rawLine: string,
+  target: Record<string, number | string>,
+  formulaTarget?: Record<string, string>
+) {
   if (!rawLine) return;
-  const tokens = rawLine.includes(',') ? rawLine.split(',') : [rawLine];
+  const tokens = rawLine.includes(';') ? rawLine.split(';') : [rawLine];
   for (const token of tokens) {
     const trimmedToken = token.trim();
     if (!trimmedToken) continue;
@@ -275,7 +298,14 @@ function parseVarDefinitions(rawLine: string, target: Record<string, number | st
       const key = m[1].trim();
       const valStr = m[2].trim();
       const num = parseFloat(valStr);
-      target[key] = !isNaN(num) && String(num) === valStr ? num : valStr;
+      if (!isNaN(num) && String(num) === valStr) {
+        target[key] = num;
+      } else {
+        target[key] = valStr;
+        if (formulaTarget) {
+          formulaTarget[key] = valStr;
+        }
+      }
     }
   }
 }
@@ -293,12 +323,16 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
   let qExplanationImageUrl = '';
   const optionsMap: Record<string, string> = {};
   const fixedVars: Record<string, number | string> = {};
+  const formulaVars: Record<string, string> = {};
+  const constraints: string[] = [];
+  let isExplicitStatic = false;
+  let isExplicitDynamic = false;
   let correctRaw = 'A';
   let explanation = '';
   let hint = '';
   let qPaperLayout: any = undefined;
 
-  let currentField: 'text' | 'explanation' | 'hint' | 'opt' | 'vars' | 'none' = 'none';
+  let currentField: 'text' | 'explanation' | 'hint' | 'opt' | 'vars' | 'constraints' | 'none' = 'none';
   let currentOptKey = '';
 
   for (let i = 0; i < lines.length; i++) {
@@ -315,9 +349,20 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
 
     // When inside vars block, parse variable definitions directly until a known section keyword is encountered
     if (currentField === 'vars') {
-      const isNewSection = /^(?:(?:Q|Question)\s*\d+|Topic:|Subtopic:|Question:|Text:|Prompt:|Image:|ExplanationImage:|Correct(?:\s*Answer)?:\s*[A-H]|Explanation:|Solution:|Exp:|Hint:|PaperLayout:)/i.test(trimmed);
+      const isNewSection = /^(?:(?:Q|Question)\s*\d+|Topic:|Subtopic:|Type:|Constraints?:|Question:|Text:|Prompt:|Image:|ExplanationImage:|Correct(?:\s*Answer)?:\s*[A-H]|Explanation:|Solution:|Exp:|Hint:|PaperLayout:)/i.test(trimmed);
       if (!isNewSection) {
-        parseVarDefinitions(line, fixedVars);
+        parseVarDefinitions(line, fixedVars, formulaVars);
+        continue;
+      } else {
+        currentField = 'none';
+      }
+    }
+
+    // When inside constraints block, parse constraint statements
+    if (currentField === 'constraints') {
+      const isNewSection = /^(?:(?:Q|Question)\s*\d+|Topic:|Subtopic:|Type:|Vars:|Variables:|Question:|Text:|Prompt:|Image:|ExplanationImage:|Correct(?:\s*Answer)?:\s*[A-H]|Explanation:|Solution:|Exp:|Hint:|PaperLayout:)/i.test(trimmed);
+      if (!isNewSection) {
+        constraints.push(trimmed);
         continue;
       } else {
         currentField = 'none';
@@ -417,13 +462,38 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
       continue;
     }
 
+    // Question Type prefix e.g. "Type: Static", "Type: Dynamic", "@static", "@dynamic"
+    const typeMatch = trimmed.match(/^(?:Type:\s*|@)(static|dynamic)/i);
+    if (typeMatch) {
+      if (typeMatch[1].toLowerCase() === 'static') {
+        isExplicitStatic = true;
+        isExplicitDynamic = false;
+      } else {
+        isExplicitDynamic = true;
+        isExplicitStatic = false;
+      }
+      currentField = 'none';
+      continue;
+    }
+
+    // Constraints block prefix e.g. "Constraints:"
+    const constraintsMatch = trimmed.match(/^Constraints?:\s*(.*)$/i);
+    if (constraintsMatch) {
+      currentField = 'constraints';
+      const inlineRest = constraintsMatch[1].trim();
+      if (inlineRest) {
+        constraints.push(inlineRest);
+      }
+      continue;
+    }
+
     // Fixed Variables prefix e.g. "Vars:", "Variables:", "FixedVars:"
     const varsMatch = trimmed.match(/^(?:Vars|Variables|FixedVars):\s*(.*)$/i);
     if (varsMatch) {
       currentField = 'vars';
       const inlineRest = varsMatch[1].trim();
       if (inlineRest) {
-        parseVarDefinitions(inlineRest, fixedVars);
+        parseVarDefinitions(inlineRest, fixedVars, formulaVars);
       }
       continue;
     }
@@ -503,11 +573,31 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
 
   // Fixed variables & dynamic template registration
   const hasFixedVars = Object.keys(fixedVars).length > 0;
+  const hasFormulaVars = Object.keys(formulaVars).length > 0;
+
+  if (isExplicitStatic) {
+    question.isStatic = true;
+    question.isDynamic = false;
+  } else if (isExplicitDynamic) {
+    question.isDynamic = true;
+    question.isStatic = false;
+  } else if (hasFixedVars || hasFormulaVars || /\{[a-zA-Z0-9_]+\}/.test(qText)) {
+    question.isDynamic = true;
+    question.isStatic = false;
+  } else {
+    // Conceptual / invariant questions without variables default to Static!
+    question.isStatic = true;
+    question.isDynamic = false;
+  }
+
   if (hasFixedVars) {
     question.fixedVars = fixedVars;
-    question.isDynamic = true;
-  } else if (/\{[a-zA-Z0-9_]+\}/.test(qText)) {
-    question.isDynamic = true;
+  }
+  if (hasFormulaVars) {
+    question.formulaVars = formulaVars;
+  }
+  if (constraints.length > 0) {
+    question.constraints = constraints;
   }
 
   return question;

@@ -2507,10 +2507,25 @@ function formatQuestionToText(q, index) {
   if (q.hint && q.hint.trim()) {
     lines.push(`Hint: ${q.hint.trim()}`);
   }
-  if (q.fixedVars && Object.keys(q.fixedVars).length > 0) {
+  if (q.isStatic) {
+    lines.push("Type: Static");
+  } else if (q.isDynamic) {
+    lines.push("Type: Dynamic");
+  }
+  const allVars = {
+    ...q.fixedVars || {},
+    ...q.formulaVars || {}
+  };
+  if (Object.keys(allVars).length > 0) {
     lines.push("Vars:");
-    for (const [k, v] of Object.entries(q.fixedVars)) {
-      lines.push(`${k}: ${v}`);
+    for (const [k, v] of Object.entries(allVars)) {
+      lines.push(`  ${k}: ${v}`);
+    }
+  }
+  if (q.constraints && q.constraints.length > 0) {
+    lines.push("Constraints:");
+    for (const c of q.constraints) {
+      lines.push(`  ${c}`);
     }
   }
   if (q.paperLayout && typeof q.paperLayout === "object" && Object.keys(q.paperLayout).length > 0) {

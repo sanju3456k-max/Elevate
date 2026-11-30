@@ -2318,7 +2318,17 @@ export function materializeRemedialTest(
         for (let i = 0; i < seedStr.length; i++) {
           hash = (Math.imul(31, hash) + seedStr.charCodeAt(i)) | 0;
         }
-        finalQ = instantiateQuestion(q, Math.abs(hash) || undefined);
+
+        // Adaptive difficulty determination based on assignment or question difficulty
+        const assignedDifficulty: DifficultyLevel =
+          (assignment.difficulty as DifficultyLevel) ||
+          (q.difficulty as DifficultyLevel) ||
+          'Easy';
+
+        finalQ = instantiateQuestion(q, {
+          seed: Math.abs(hash) || undefined,
+          difficulty: assignedDifficulty,
+        });
       }
 
       const qKey = finalQ.id || `${ptr.sourceTestId}_${ptr.questionIndex}`;
