@@ -516,7 +516,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-slate-200/90 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden cursor-pointer ${
                 !isTestMode ? 'flex flex-col' : 'hidden'
               }`
-            : 'fixed inset-x-0 bottom-0 top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] z-[48] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-2.5 lg:pb-2.5 overflow-hidden bg-[#e5e9f0] dark:bg-[#0b0c10]'
+            : 'fixed inset-x-0 bottom-0 top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] z-[48] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-2.5 lg:pb-48 overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-[#e5e9f0] dark:bg-[#0b0c10]'
         }
       >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}
@@ -528,7 +528,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             ? 'w-full flex flex-col'
             : isTheatreFullscreen
             ? 'flex-1 flex flex-row min-h-0 min-w-0 w-full h-full'
-            : 'flex-1 min-h-0 flex flex-col lg:flex-row lg:gap-5'
+            : 'flex-1 min-h-0 lg:flex-none lg:min-h-fit flex flex-col lg:flex-row lg:items-start lg:gap-5'
         }
       >
         {/* LEFT / TOP: Cloaked Video Player + Title Card (Never unmounts across Expanded / MiniPlayer / PiP) */}
@@ -540,7 +540,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               ? 'w-full flex flex-col'
               : isTheatreFullscreen
               ? 'flex-1 min-w-0 h-full flex flex-col bg-black relative'
-              : 'shrink-0 lg:flex-[999_1_0%] lg:min-w-0 lg:max-w-[calc((100vh-11.75rem)*16/9)] lg:h-full lg:overflow-y-auto lg:overscroll-contain flex flex-col lg:space-y-2.5'
+              : 'shrink-0 lg:flex-1 lg:min-w-0 lg:max-w-[calc((100vh-5.5rem)*16/9)] flex flex-col lg:space-y-3'
           }
         >
           {/* Video Player Frame */}
@@ -712,7 +712,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             className={
               isTheatreFullscreen
                 ? 'w-[300px] xl:w-[320px] h-full flex flex-col bg-white/95 dark:bg-[#12141a] text-slate-900 dark:text-white shrink-0'
-                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-1 lg:min-h-0' : 'flex-1 min-h-0'} lg:flex-[1_0_320px] xl:flex-[1_0_340px] 2xl:flex-[1_0_380px] lg:max-w-[440px] flex flex-col lg:h-full bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] lg:rounded-3xl lg:shadow-sm overflow-hidden`
+                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-none' : 'flex-1 min-h-0'} lg:flex-none lg:w-[320px] xl:w-[350px] 2xl:w-[380px] lg:shrink-0 lg:sticky lg:top-0 flex flex-col lg:h-[calc(100vh-5.25rem)] bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] lg:rounded-3xl lg:shadow-sm overflow-hidden`
             }
           >
             {/* Chat Header (Borderless) */}
