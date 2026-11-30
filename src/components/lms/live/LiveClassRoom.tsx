@@ -26,7 +26,7 @@ import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
 import { getActiveAppInstituteIdOrPrimary } from '../../../lib/masterWorkspace';
 import { getGuestDisplayName } from '../../../lib/guestIdentity';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
-import { enterNativePip, isNativeAndroid, setNativePlaybackPlaying } from '../../../lib/nativeHardwareBridge';
+import { enterNativePip, isNativeAndroid, setNativePlaybackPlaying, syncNativeStatusBarTheme } from '../../../lib/nativeHardwareBridge';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
 import type { LiveChatMessage, LiveClassSession } from '../../../lms/types';
 
@@ -86,15 +86,26 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   );
   const [isTheatreFullscreen, setIsTheatreFullscreen] = useState(false);
   const [isFullscreenChatOpen, setIsFullscreenChatOpen] = useState(true);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const updateViewportHeight = () => {
-      if (window.innerWidth < 1024 && window.visualViewport) {
-        setViewportHeight(window.visualViewport.height);
+      const isTouchOrAndroid = isNativeAndroid() || ('ontouchstart' in window);
+      const vv = window.visualViewport;
+      if (vv) {
+        const keyboardActive = vv.height < window.innerHeight - 80;
+        setIsKeyboardOpen(keyboardActive);
+        // Apply on mobile portrait OR any touch/Android device when keyboard is active (including landscape tablets)
+        if (window.innerWidth < 1024 || (isTouchOrAndroid && keyboardActive)) {
+          setViewportHeight(vv.height);
+        } else {
+          setViewportHeight(null);
+        }
       } else {
         setViewportHeight(null);
+        setIsKeyboardOpen(false);
       }
     };
     updateViewportHeight();
@@ -107,6 +118,13 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       window.removeEventListener('resize', updateViewportHeight);
     };
   }, []);
+
+  // Sync status bar theme for native Android
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const isDark = document.documentElement.classList.contains('dark');
+    syncNativeStatusBarTheme(isDark);
+  }, [isDesktop]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -591,7 +609,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       {/* Mobile & Tablet Status Bar Background Guard (Matches Video Player top safe-area) */}
       {!isMinimized && !isInNativePip && !isTheatreFullscreen && (
         <div
-          className={`fixed top-0 inset-x-0 h-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] bg-[#e5e9f0] dark:bg-[#0b0c10] z-50 pointer-events-none transition-colors ${
+          className={`fixed top-0 inset-x-0 h-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] bg-white dark:bg-[#0b0c10] lg:bg-[#e5e9f0] lg:dark:bg-[#0b0c10] z-50 pointer-events-none transition-colors ${
             isNativeAndroid() ? 'block' : 'lg:hidden'
           }`}
         />
@@ -623,7 +641,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 isNativeAndroid()
                   ? 'top-0 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)]'
                   : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] lg:pt-2.5'
-              } z-[48] flex flex-col w-full lg:max-w-[1760px] lg:mx-auto px-0 lg:px-8 pb-0 lg:pb-24 overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-white dark:bg-[#0b0c10] lg:bg-[#e5e9f0] lg:dark:bg-[#0b0c10]`
+              } z-[48] flex flex-col w-full lg:max-w-[1760px] lg:mx-auto px-0 lg:px-8 pb-0 lg:pb-24 ${
+                isKeyboardOpen ? 'overflow-hidden' : 'overflow-hidden lg:overflow-y-auto lg:overscroll-contain'
+              } bg-white dark:bg-[#0b0c10] lg:bg-[#e5e9f0] lg:dark:bg-[#0b0c10]`
         }
       >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}
@@ -816,10 +836,20 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
         {/* RIGHT / BOTTOM: White Card on Desktop (Fixed height, adapts remaining width), Plain White on Mobile */}
         {!isMinimized && !isInNativePip && (!isTheatreFullscreen || isFullscreenChatOpen) && (
           <div
+            style={
+              isKeyboardOpen && viewportHeight && isDesktop
+                ? {
+                    height: `calc(${viewportHeight}px - var(--android-status-bar-height, 0px) - 1.5rem)`,
+                    maxHeight: `calc(${viewportHeight}px - var(--android-status-bar-height, 0px) - 1.5rem)`,
+                  }
+                : undefined
+            }
             className={
               isTheatreFullscreen
                 ? 'w-[300px] xl:w-[320px] h-full flex flex-col bg-white/95 dark:bg-[#12141a] text-slate-900 dark:text-white shrink-0'
-                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-1' : 'flex-1 min-h-0'} lg:flex-1 lg:min-w-[340px] xl:min-w-[380px] lg:sticky lg:top-0 flex flex-col lg:h-[calc(100vh-5.25rem)] bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] rounded-none lg:rounded-3xl shadow-none lg:shadow-sm overflow-hidden`
+                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-1' : 'flex-1 min-h-0'} lg:flex-1 lg:min-w-[340px] xl:min-w-[380px] lg:sticky lg:top-0 flex flex-col ${
+                    isKeyboardOpen ? 'h-full' : 'lg:h-[calc(100vh-5.25rem)]'
+                  } bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] rounded-none lg:rounded-3xl shadow-none lg:shadow-sm overflow-hidden`
             }
           >
             {/* Chat Header (Borderless) */}
@@ -1004,7 +1034,11 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               onSubmit={handleSendMessage}
               className={`${
                 isMobileChatCollapsed && !isTheatreFullscreen ? 'hidden lg:block' : ''
-              } relative px-2.5 py-2 shrink-0 bg-transparent pb-[max(0.5rem,env(safe-area-inset-bottom))]`}
+              } relative px-2.5 shrink-0 bg-transparent transition-all ${
+                isKeyboardOpen
+                  ? 'pt-1.5 pb-2.5'
+                  : 'py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+              }`}
             >
               {showEmojiPicker && (
                 <div className="absolute bottom-14 left-2.5 right-2.5 p-2 rounded-2xl bg-white dark:bg-[#1e2028] shadow-lg flex flex-wrap gap-1.5 z-20">
