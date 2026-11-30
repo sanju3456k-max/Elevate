@@ -130,10 +130,11 @@ export const MasterTeamAccessPanel: React.FC<MasterTeamAccessPanelProps> = ({
         actorEmail: currentUserEmail,
       });
       if (res.success) {
+        const added = newTeamEmail.trim().toLowerCase();
         setNewTeamEmail('');
-        onNotify(res.message, 'info');
+        onNotify(`Added ${added} to Team Admins for ${activeWorkspace.name}.`, 'info');
       } else {
-        onNotify(res.message, 'warn');
+        onNotify(res.error || 'Failed to add team member.', 'warn');
       }
     } catch (err: any) {
       onNotify(err?.message || 'Failed to add team member.', 'warn');
@@ -149,7 +150,12 @@ export const MasterTeamAccessPanel: React.FC<MasterTeamAccessPanelProps> = ({
         emailToRemove: email,
         actorEmail: currentUserEmail,
       });
-      onNotify(res.message, res.success ? 'info' : 'warn');
+      onNotify(
+        res.success
+          ? `Removed ${email} from Team Admins.`
+          : res.error || 'Failed to remove team member.',
+        res.success ? 'info' : 'warn'
+      );
     } catch (err: any) {
       onNotify(err?.message || 'Failed to remove team member.', 'warn');
     }

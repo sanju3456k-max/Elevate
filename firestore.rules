@@ -216,13 +216,26 @@ service cloud.firestore {
     // Domain Validators
     function isValidMasterWorkspace(data) {
       return data.keys().hasAll(['id', 'name', 'ownerEmail', 'teamAdminEmails', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'name', 'ownerEmail', 'teamAdminEmails', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'ownerEmail', 'teamAdminEmails', 'createdAt', 'updatedAt',
+          'slug', 'logoUrl', 'primaryColor', 'packageName', 'apkDownloadUrl',
+          'apkVersion', 'allowIosPwa', 'iosAllowedStudentEmails', 'firebaseWebConfig'
+        ]) &&
         data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
         isValidEmail(data.ownerEmail) &&
         data.teamAdminEmails is list && data.teamAdminEmails.size() <= 50 &&
         data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+        data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64 &&
+        (!('slug' in data) || (data.slug is string && data.slug.size() <= 128)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 2000)) &&
+        (!('primaryColor' in data) || (data.primaryColor is string && data.primaryColor.size() <= 32)) &&
+        (!('packageName' in data) || (data.packageName is string && data.packageName.size() <= 128)) &&
+        (!('apkDownloadUrl' in data) || (data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 2000)) &&
+        (!('apkVersion' in data) || (data.apkVersion is string && data.apkVersion.size() <= 64)) &&
+        (!('allowIosPwa' in data) || data.allowIosPwa is bool) &&
+        (!('iosAllowedStudentEmails' in data) || (data.iosAllowedStudentEmails is list && data.iosAllowedStudentEmails.size() <= 500)) &&
+        (!('firebaseWebConfig' in data) || data.firebaseWebConfig is map);
     }
 
     function isValidWorkspaceTest(data, workspaceId) {

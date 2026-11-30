@@ -887,6 +887,11 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   setTimeout(() => {
                     try {
                       if (!document.hidden && globalActivePlayerId === playerContainerId.current) {
+                        const dur = event.target.getDuration ? (event.target.getDuration() || 0) : 0;
+                        const curr = event.target.getCurrentTime ? (event.target.getCurrentTime() || 0) : 0;
+                        if (dur > 0 && curr < dur - 8) {
+                          event.target.seekTo?.(dur, true);
+                        }
                         event.target.playVideo?.();
                       }
                     } catch {}
@@ -1232,15 +1237,66 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     handleSurfaceTap(zone);
   };
 
-  // Screen Security & Focus Listener (Pause recorded videos if tab/app minimised; keep Live Streams playing & auto-resume on return)
+  // Screen Security & Focus Listener (Pause recorded videos if tab/app minimised; keep Live Streams playing & auto-resume to live edge on return)
   useEffect(() => {
-    const resumeLivePlayback = () => {
+    let wasBackgrounded = false;
+    let lastCheckedTime = -1;
+    let stalledTicks = 0;
+    const resumeTimers: ReturnType<typeof setTimeout>[] = [];
+
+    const clearResumeTimers = () => {
+      while (resumeTimers.length > 0) {
+        const t = resumeTimers.pop();
+        if (t) clearTimeout(t);
+      }
+    };
+
+    const getDesiredQuality = () => {
+      const targetLabel = selectedQualityRef.current || '1080p HD';
+      const targetObj = QUALITY_OPTIONS.find((o) => o.label === targetLabel);
+      return targetObj && targetObj.value !== 'default' ? targetObj.value : 'hd1080';
+    };
+
+    const forceLiveEdgeReload = () => {
+      if (!isLive || (typeof document !== 'undefined' && document.hidden)) return;
+      if (globalActivePlayerId && globalActivePlayerId !== playerContainerId.current) return;
+      claimGlobalActivePlayer(playerContainerId.current);
+      safeCallPlayer((p) => {
+        try {
+          if (p.loadVideoById) {
+            p.loadVideoById({
+              videoId: safeVideoId,
+              suggestedQuality: getDesiredQuality(),
+            });
+          } else {
+            p.playVideo?.();
+          }
+          const iframe = containerRef.current?.querySelector('iframe');
+          iframe?.contentWindow?.postMessage(
+            JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+            '*'
+          );
+          isPlayingRef.current = true;
+          setIsPlaying(true);
+          onPlayStateChangeRef.current?.(true);
+        } catch {}
+      });
+    };
+
+    const resumeLivePlayback = (jumpToLiveEdge = false) => {
       if (!isLive || (typeof document !== 'undefined' && document.hidden)) return;
       if (globalActivePlayerId && globalActivePlayerId !== playerContainerId.current) return;
       claimGlobalActivePlayer(playerContainerId.current);
       safeCallPlayer((p) => {
         try {
           const state = p.getPlayerState ? p.getPlayerState() : -1;
+          const dur = p.getDuration ? (p.getDuration() || 0) : 0;
+          const curr = p.getCurrentTime ? (p.getCurrentTime() || 0) : 0;
+
+          if (jumpToLiveEdge && dur > 0 && curr < dur - 8) {
+            p.seekTo?.(dur, true);
+          }
+
           if (state !== 1) {
             p.playVideo?.();
             const iframe = containerRef.current?.querySelector('iframe');
@@ -1254,19 +1310,56 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     };
 
     const scheduleLiveResume = () => {
-      resumeLivePlayback();
-      setTimeout(resumeLivePlayback, 200);
-      setTimeout(resumeLivePlayback, 600);
+      clearResumeTimers();
+      const timeAtReturn = (() => {
+        let t = -1;
+        safeCallPlayer((p) => {
+          try {
+            t = p.getCurrentTime ? (p.getCurrentTime() || 0) : -1;
+          } catch {}
+        });
+        return t;
+      })();
+
+      resumeLivePlayback(true);
+      resumeTimers.push(setTimeout(() => resumeLivePlayback(true), 250));
+      resumeTimers.push(setTimeout(() => resumeLivePlayback(true), 700));
+      resumeTimers.push(
+        setTimeout(() => {
+          if (!isLive || (typeof document !== 'undefined' && document.hidden)) return;
+          safeCallPlayer((p) => {
+            try {
+              const state = p.getPlayerState ? p.getPlayerState() : -1;
+              const curr = p.getCurrentTime ? (p.getCurrentTime() || 0) : -1;
+              const isFrozen = state !== 1 || (wasBackgrounded && timeAtReturn >= 0 && curr >= 0 && Math.abs(curr - timeAtReturn) < 0.25);
+              if (isFrozen) {
+                forceLiveEdgeReload();
+              }
+              wasBackgrounded = false;
+            } catch {}
+          });
+        }, 1400)
+      );
+    };
+
+    const markBackgrounded = () => {
+      if (isLive) {
+        wasBackgrounded = true;
+        stalledTicks = 0;
+        clearResumeTimers();
+      }
     };
 
     const handleVisibilityChange = () => {
       if (isLive) {
-        if (!document.hidden) {
+        if (document.hidden) {
+          markBackgrounded();
+        } else {
           scheduleLiveResume();
         }
         return;
       }
-      if (document.hidden && isPlaying) {
+      if (document.hidden && isPlayingRef.current) {
         handlePause();
         showNoticeWithDecay('Playback paused: Application focus lost.', 5000);
       }
@@ -1281,39 +1374,84 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('pageshow', handleWindowFocus);
+    window.addEventListener('blur', markBackgrounded);
 
-    let capAppListener: any = null;
+    const capListeners: any[] = [];
     try {
       if (isNativeAndroid()) {
         CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-          if (isActive && isLive) {
+          if (!isLive) return;
+          if (isActive) {
+            scheduleLiveResume();
+          } else {
+            markBackgrounded();
+          }
+        }).then((h) => capListeners.push(h)).catch(() => {});
+
+        CapacitorApp.addListener('resume', () => {
+          if (isLive) {
             scheduleLiveResume();
           }
-        }).then((handle) => {
-          capAppListener = handle;
-        }).catch(() => {});
+        }).then((h) => capListeners.push(h)).catch(() => {});
+
+        CapacitorApp.addListener('pause', () => {
+          markBackgrounded();
+        }).then((h) => capListeners.push(h)).catch(() => {});
       }
     } catch {}
 
-    // Watchdog: while Live Stream is visible, ensure OS/Recents pause never leaves it stuck
+    // Watchdog: inspect real YT player state & progress so OS/Recents freeze never leaves live video stuck
     const liveWatchdog = isLive
       ? setInterval(() => {
-          if (!document.hidden && !isPlayingRef.current) {
-            resumeLivePlayback();
-          }
-        }, 1000)
+          if (document.hidden) return;
+          if (globalActivePlayerId && globalActivePlayerId !== playerContainerId.current) return;
+          safeCallPlayer((p) => {
+            try {
+              const state = p.getPlayerState ? p.getPlayerState() : -1;
+              const curr = p.getCurrentTime ? (p.getCurrentTime() || 0) : -1;
+
+              if (state === 1) {
+                if (lastCheckedTime >= 0 && curr >= 0 && Math.abs(curr - lastCheckedTime) < 0.15) {
+                  stalledTicks += 1;
+                } else {
+                  stalledTicks = 0;
+                }
+                lastCheckedTime = curr;
+                if (stalledTicks >= 2) {
+                  stalledTicks = 0;
+                  forceLiveEdgeReload();
+                }
+                return;
+              }
+
+              // If paused (2), unstarted (-1), cued (5), or ended (0) while visible, resume immediately
+              if (state !== 3) {
+                stalledTicks += 1;
+                resumeLivePlayback(true);
+                if (stalledTicks >= 2) {
+                  stalledTicks = 0;
+                  forceLiveEdgeReload();
+                }
+              }
+            } catch {}
+          });
+        }, 1500)
       : null;
 
     return () => {
+      clearResumeTimers();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('pageshow', handleWindowFocus);
+      window.removeEventListener('blur', markBackgrounded);
       if (liveWatchdog) clearInterval(liveWatchdog);
-      try {
-        capAppListener?.remove?.();
-      } catch {}
+      capListeners.forEach((h) => {
+        try {
+          h?.remove?.();
+        } catch {}
+      });
     };
-  }, [isPlaying, isLive]);
+  }, [isLive, safeVideoId]);
 
   // Control Handlers
   const handleStartPlayback = () => {

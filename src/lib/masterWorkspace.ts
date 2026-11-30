@@ -348,8 +348,14 @@ async function persistWorkspace(ws: MasterWorkspace): Promise<MasterWorkspace> {
     ? current.map((w) => (w.id === clean.id ? clean : w))
     : [...current, clean];
   saveCachedMasterWorkspaces(next);
-  await setDoc(doc(db, 'master_workspaces', clean.id), sanitizeForFirestore(clean), { merge: true });
-  return clean;
+  try {
+    await setDoc(doc(db, 'master_workspaces', clean.id), sanitizeForFirestore(clean), { merge: true });
+    return clean;
+  } catch (err) {
+    // Roll back optimistic local cache if Firestore rejects the write
+    saveCachedMasterWorkspaces(current);
+    throw err;
+  }
 }
 
 export async function addTeamAdminToWorkspace(params: {
