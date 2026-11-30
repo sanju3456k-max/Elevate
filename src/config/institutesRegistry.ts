@@ -25,6 +25,11 @@ export interface StorePageConfig {
   enableComments?: boolean;
   accentColor?: string;
   reviews?: StoreReviewItem[];
+  /**
+   * Author-controlled flag allowing this institute's app to be listed
+   * on the public Elevate Labs Apps directory (`/apps`).
+   */
+  publishedToAppStore?: boolean;
 }
 
 export interface StaticInstituteEntry extends MasterWorkspace {

@@ -4,6 +4,7 @@ import { auth } from './firebase';
 
 const PRODUCTION_API_ORIGIN = 'https://labselevate.vercel.app';
 const FCM_TOKEN_STORAGE_KEY = 'elevate_fcm_device_token_v1';
+const FCM_SUBSCRIBED_SIG_KEY = 'elevate_fcm_subscribed_sig_v1';
 
 let isPushBridgeInitialized = false;
 
@@ -23,12 +24,28 @@ export async function subscribeDeviceToTopics(topics: string[], explicitToken?: 
   const token = explicitToken || getCachedFcmToken();
   if (!token || !Array.isArray(topics) || topics.length === 0) return;
 
+  const sortedTopics = Array.from(new Set(topics)).sort();
+  const signature = `${token}::${sortedTopics.join(',')}`;
   try {
-    await fetch(`${getApiBase()}/api/push/subscribe`, {
+    if (localStorage.getItem(FCM_SUBSCRIBED_SIG_KEY) === signature) {
+      return;
+    }
+  } catch {}
+
+  try {
+    const res = await fetch(`${getApiBase()}/api/push/subscribe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, topics }),
+      body: JSON.stringify({ token, topics: sortedTopics }),
     });
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json?.ok === true) {
+        try {
+          localStorage.setItem(FCM_SUBSCRIBED_SIG_KEY, signature);
+        } catch {}
+      }
+    }
   } catch {
     // Non-fatal; retry on next app open
   }

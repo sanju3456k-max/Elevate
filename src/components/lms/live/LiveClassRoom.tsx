@@ -540,7 +540,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               ? 'w-full flex flex-col'
               : isTheatreFullscreen
               ? 'flex-1 min-w-0 h-full flex flex-col bg-black relative'
-              : 'shrink-0 lg:flex-1 lg:min-w-0 lg:max-w-[calc((100vh-5.5rem)*16/9)] flex flex-col lg:space-y-3'
+              : 'shrink-0 lg:w-full lg:shrink lg:min-w-0 lg:max-w-[calc((100vh-11rem)*16/9)] flex flex-col lg:space-y-3'
           }
         >
           {/* Video Player Frame */}
@@ -712,7 +712,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             className={
               isTheatreFullscreen
                 ? 'w-[300px] xl:w-[320px] h-full flex flex-col bg-white/95 dark:bg-[#12141a] text-slate-900 dark:text-white shrink-0'
-                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-none' : 'flex-1 min-h-0'} lg:flex-none lg:w-[320px] xl:w-[350px] 2xl:w-[380px] lg:shrink-0 lg:sticky lg:top-0 flex flex-col lg:h-[calc(100vh-5.25rem)] bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] lg:rounded-3xl lg:shadow-sm overflow-hidden`
+                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-1' : 'flex-1 min-h-0'} lg:flex-1 lg:min-w-[340px] xl:min-w-[380px] lg:sticky lg:top-0 flex flex-col lg:h-[calc(100vh-5.25rem)] bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] lg:rounded-3xl lg:shadow-sm overflow-hidden`
             }
           >
             {/* Chat Header (Borderless) */}

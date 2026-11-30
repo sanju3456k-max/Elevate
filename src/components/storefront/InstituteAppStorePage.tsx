@@ -117,9 +117,12 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
   }, [overridesMap]);
 
   const filteredInstitutes = useMemo(() => {
+    const listed = institutes.filter(
+      (inst) => inst.id === 'ws_primary' || inst.storePage?.publishedToAppStore === true
+    );
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return institutes;
-    return institutes.filter(
+    if (!q) return listed;
+    return listed.filter(
       (inst) =>
         inst.name.toLowerCase().includes(q) ||
         inst.slug.toLowerCase().includes(q) ||
@@ -372,6 +375,38 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
     }
   };
 
+  const handleTogglePublishToAppStore = async () => {
+    if (!editorMode?.institute) return;
+    const nextPublished = !Boolean(draftStorePage.publishedToAppStore);
+    const nextStorePage: StorePageConfig = {
+      ...draftStorePage,
+      publishedToAppStore: nextPublished,
+    };
+    setDraftStorePage(nextStorePage);
+    setIsSaving(true);
+    setSaveToast(null);
+    try {
+      const saved = await saveStorefrontOverride(editorMode.institute.id, {
+        appName: draftAppName.trim() || editorMode.institute.name,
+        apkVersion: draftVersion.trim() || editorMode.institute.apkVersion || '1.0',
+        storePage: nextStorePage,
+        updatedBy: editorMode.userEmail || '',
+      });
+      setOverridesMap((prev) => ({ ...prev, [editorMode.institute.id]: saved }));
+      setSaveToast(
+        nextPublished
+          ? 'Allowed! This app is now listed on the Elevate Labs Apps store page.'
+          : 'Removed from the Elevate Labs Apps store listing.'
+      );
+      setTimeout(() => setSaveToast(null), 4000);
+    } catch (err: any) {
+      setDraftStorePage(draftStorePage);
+      setSaveToast(err?.message || 'Failed to update App Store status. Please verify Firestore rules.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const renderAppIcon = (inst: StaticInstituteEntry, sizeClass = 'w-14 h-14') =>
     inst.logoUrl ? (
       <img
@@ -447,9 +482,37 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
               </div>
             )}
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
               {isEditorCapable && (
                 <>
+                  {!isPrimary && (
+                    <button
+                      type="button"
+                      onClick={handleTogglePublishToAppStore}
+                      disabled={isSaving}
+                      title={
+                        draftStorePage.publishedToAppStore
+                          ? 'Click to remove this app from the public Elevate Labs Apps store'
+                          : 'Allow and publish this institute app to the Elevate Labs Apps store'
+                      }
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors disabled:opacity-50 ${
+                        draftStorePage.publishedToAppStore
+                          ? 'bg-blue-50 text-[#0b57d0] hover:bg-blue-100 ring-1 ring-[#0b57d0]/25'
+                          : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white'
+                      }`}
+                    >
+                      {draftStorePage.publishedToAppStore ? (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Globe className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {draftStorePage.publishedToAppStore
+                          ? 'Listed in App Store'
+                          : 'Allow in App Store'}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleSaveChanges}
