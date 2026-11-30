@@ -86,6 +86,27 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   );
   const [isTheatreFullscreen, setIsTheatreFullscreen] = useState(false);
   const [isFullscreenChatOpen, setIsFullscreenChatOpen] = useState(true);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateViewportHeight = () => {
+      if (window.innerWidth < 1024 && window.visualViewport) {
+        setViewportHeight(window.visualViewport.height);
+      } else {
+        setViewportHeight(null);
+      }
+    };
+    updateViewportHeight();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', updateViewportHeight);
+    }
+    window.addEventListener('resize', updateViewportHeight);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', updateViewportHeight);
+      window.removeEventListener('resize', updateViewportHeight);
+    };
+  }, []);
 
   const wsRef = useRef<WebSocket | null>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -578,6 +599,11 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       <div
         ref={theatreRef}
         onClick={isMinimized && !isInNativePip ? () => onExpand?.() : undefined}
+        style={
+          viewportHeight && !isMinimized && !isInNativePip && !isTheatreFullscreen
+            ? { height: `${viewportHeight}px`, bottom: 'auto' }
+            : undefined
+        }
         className={
           isInNativePip
             ? 'is-native-pip fixed inset-0 w-full h-full z-[99999] bg-black overflow-hidden flex items-center justify-center p-0 m-0'
@@ -591,13 +617,13 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-slate-200/90 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden cursor-pointer ${
                 !isTestMode ? 'flex flex-col' : 'hidden'
               }`
-            : `fixed inset-x-0 bottom-0 ${
+            : `fixed inset-x-0 ${
+                viewportHeight ? 'top-0' : 'bottom-0'
+              } ${
                 isNativeAndroid()
                   ? 'top-0 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)]'
                   : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] lg:pt-2.5'
-              } z-[48] flex flex-col w-full lg:max-w-[1760px] lg:mx-auto px-3.5 sm:px-6 lg:px-8 ${
-                isNativeAndroid() ? 'pb-2 sm:pb-3' : 'pb-2 sm:pb-3 lg:pb-24'
-              } overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-[#e5e9f0] dark:bg-[#0b0c10]`
+              } z-[48] flex flex-col w-full lg:max-w-[1760px] lg:mx-auto px-0 lg:px-8 pb-0 lg:pb-24 overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-white dark:bg-[#0b0c10] lg:bg-[#e5e9f0] lg:dark:bg-[#0b0c10]`
         }
       >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}
@@ -633,7 +659,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 ? 'w-full aspect-video shrink-0 rounded-t-2xl md:rounded-t-3xl overflow-hidden relative bg-black group/minivid'
                 : isTheatreFullscreen
                 ? 'flex-1 min-h-0 w-full h-full flex items-center justify-center bg-black'
-                : 'w-full aspect-video bg-black lg:rounded-3xl overflow-hidden shrink-0 relative'
+                : 'w-full aspect-video bg-black rounded-none lg:rounded-3xl overflow-hidden shrink-0 relative'
             }
           >
             {isMinimized && !isInNativePip && (
@@ -750,7 +776,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
 
           {/* Compact Metadata & Status Card (Live Stream Active + End Class live here on Desktop) */}
           {!isTheatreFullscreen && !isMinimized && !isInNativePip && (
-            <div className="px-3.5 py-3 lg:px-4 lg:py-3 bg-white dark:bg-[#0b0c10] lg:dark:bg-[#1e2028] lg:rounded-2xl shrink-0">
+            <div className="px-4 py-2.5 lg:px-4 lg:py-3 bg-white dark:bg-[#0b0c10] lg:dark:bg-[#1e2028] rounded-none lg:rounded-2xl border-b border-slate-100 dark:border-white/5 lg:border-none shrink-0">
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center space-x-2.5 min-w-0">
                   <h1 className="text-lg sm:text-xl lg:text-base font-extrabold text-slate-900 dark:text-white truncate">
@@ -793,7 +819,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             className={
               isTheatreFullscreen
                 ? 'w-[300px] xl:w-[320px] h-full flex flex-col bg-white/95 dark:bg-[#12141a] text-slate-900 dark:text-white shrink-0'
-                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-1' : 'flex-1 min-h-0'} lg:flex-1 lg:min-w-[340px] xl:min-w-[380px] lg:sticky lg:top-0 flex flex-col lg:h-[calc(100vh-5.25rem)] bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] lg:rounded-3xl lg:shadow-sm overflow-hidden`
+                : `${isMobileChatCollapsed ? 'shrink-0 lg:flex-1' : 'flex-1 min-h-0'} lg:flex-1 lg:min-w-[340px] xl:min-w-[380px] lg:sticky lg:top-0 flex flex-col lg:h-[calc(100vh-5.25rem)] bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] rounded-none lg:rounded-3xl shadow-none lg:shadow-sm overflow-hidden`
             }
           >
             {/* Chat Header (Borderless) */}
@@ -1020,6 +1046,16 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
+                    onFocus={() => {
+                      requestAnimationFrame(() => {
+                        if (typeof window !== 'undefined') window.scrollTo(0, 0);
+                        if (theatreRef.current) theatreRef.current.scrollTop = 0;
+                      });
+                      setTimeout(() => {
+                        if (typeof window !== 'undefined') window.scrollTo(0, 0);
+                        if (theatreRef.current) theatreRef.current.scrollTop = 0;
+                      }, 100);
+                    }}
                     onBlur={() => {
                       resetScrollToTop();
                     }}
