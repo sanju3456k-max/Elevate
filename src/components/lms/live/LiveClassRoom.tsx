@@ -138,27 +138,6 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     }, duration);
   };
 
-  const handleToggleMiniPlay = (e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    showMiniControlsForDuration(5000);
-    const nextIsPlaying = !isPlaying;
-    try {
-      const iframes = document.querySelectorAll('iframe');
-      iframes.forEach((ifr) => {
-        if (ifr.src && (ifr.src.includes('youtube') || ifr.src.includes('youtu.be'))) {
-          ifr.contentWindow?.postMessage(
-            JSON.stringify({ event: 'command', func: nextIsPlaying ? 'playVideo' : 'pauseVideo', args: [] }),
-            '*'
-          );
-        }
-      });
-    } catch {}
-    try {
-      window.dispatchEvent(new CustomEvent('elevate_player_toggle_play', { detail: { isPlaying: nextIsPlaying } }));
-    } catch {}
-    setIsPlaying(nextIsPlaying);
-  };
-
   const isTestMode = activeTab === 'take-test' || activeTab === 'omr-test';
   const isBottomNavVisible = !isInsideBatch && ['home', 'batches', 'tests', 'analytics'].includes(activeTab);
 
@@ -579,13 +558,16 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
             {isMinimized && !isInNativePip && (
               <div
                 className={`absolute inset-0 z-30 transition-opacity duration-200 pointer-events-auto select-none ${
-                  !isPlaying || isMiniControlsActive
+                  isMiniControlsActive
                     ? 'opacity-100'
                     : 'opacity-0 group-hover/minivid:opacity-100'
                 }`}
                 onMouseEnter={() => showMiniControlsForDuration(5000)}
                 onTouchStart={() => showMiniControlsForDuration(5000)}
-                onClick={handleToggleMiniPlay}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  showMiniControlsForDuration(5000);
+                }}
               >
                 <div
                   className="absolute top-0 inset-x-0 h-14 bg-gradient-to-b from-black/80 via-black/40 to-transparent flex items-start justify-between px-2.5 pt-2 z-10"
@@ -687,7 +669,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
 
           {/* Compact Metadata & Status Card (Live Stream Active + End Class live here on Desktop) */}
           {!isTheatreFullscreen && !isMinimized && !isInNativePip && (
-            <div className="px-3.5 py-3 lg:px-4 lg:py-3 bg-white dark:bg-[#16181f] lg:dark:bg-[#1e2028] lg:rounded-2xl shrink-0">
+            <div className="px-3.5 py-3 lg:px-4 lg:py-3 bg-white dark:bg-[#0b0c10] lg:dark:bg-[#1e2028] lg:rounded-2xl shrink-0">
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center space-x-2.5 min-w-0">
                   <h1 className="text-lg sm:text-xl lg:text-base font-extrabold text-slate-900 dark:text-white truncate">

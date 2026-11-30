@@ -881,6 +881,17 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   }
                 } catch {}
               } else if (event.data === 2) {
+                // In Live Mode, never stay stuck paused while visible & active (e.g. after background/focus transition)
+                if (isLive && typeof document !== 'undefined' && !document.hidden && globalActivePlayerId === playerContainerId.current) {
+                  setTimeout(() => {
+                    try {
+                      if (!document.hidden && globalActivePlayerId === playerContainerId.current) {
+                        event.target.playVideo?.();
+                      }
+                    } catch {}
+                  }, 150);
+                  return;
+                }
                 // Ignore transient seek pause events so controls NEVER pop up after double-tap seek
                 if (seekFeedbackRef.current || Date.now() - lastSeekEndTimeRef.current < 800) {
                   return;
@@ -1220,18 +1231,36 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     handleSurfaceTap(zone);
   };
 
-  // Screen Security & Focus Listener (Pause if student switches tab / minimises)
+  // Screen Security & Focus Listener (Pause recorded videos if tab/app minimised; keep Live Streams playing & auto-resume on return)
   useEffect(() => {
     const handleVisibilityChange = () => {
+      if (isLive) {
+        if (!document.hidden && globalActivePlayerId === playerContainerId.current) {
+          handlePlay();
+        }
+        return;
+      }
       if (document.hidden && isPlaying) {
         handlePause();
         showNoticeWithDecay('Playback paused: Application focus lost.', 5000);
       }
     };
 
+    const handleWindowFocus = () => {
+      if (isLive && !document.hidden && globalActivePlayerId === playerContainerId.current && !isPlayingRef.current) {
+        handlePlay();
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlaying]);
+    window.addEventListener('focus', handleWindowFocus);
+    window.addEventListener('pageshow', handleWindowFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('pageshow', handleWindowFocus);
+    };
+  }, [isPlaying, isLive]);
 
   // Control Handlers
   const handleStartPlayback = () => {
