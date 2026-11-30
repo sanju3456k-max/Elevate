@@ -146,7 +146,8 @@ const PersistentLiveClassHost: React.FC<{
   activeTab: string;
   isInsideBatch: boolean;
   onCloseBatchPlayback?: () => void;
-}> = ({ activeTab, isInsideBatch, onCloseBatchPlayback }) => {
+  onLiveRoomActiveChange?: (active: boolean) => void;
+}> = ({ activeTab, isInsideBatch, onCloseBatchPlayback, onLiveRoomActiveChange }) => {
   const {
     liveClasses,
     activeLiveClassId,
@@ -157,6 +158,14 @@ const PersistentLiveClassHost: React.FC<{
   } = useApp();
   const activeLive = liveClasses.find((lc) => lc.id === activeLiveClassId);
   const prevTabRef = useRef(activeTab);
+
+  // Sync global live room expanded state across all tabs
+  useEffect(() => {
+    onLiveRoomActiveChange?.(Boolean(activeLive && !isLiveClassMinimized));
+    return () => {
+      onLiveRoomActiveChange?.(false);
+    };
+  }, [activeLive, isLiveClassMinimized, onLiveRoomActiveChange]);
 
   // Close batch video miniplayer whenever a live class is opened
   useEffect(() => {
@@ -205,17 +214,9 @@ const PersistentLiveClassHost: React.FC<{
 
 const HomeLiveBannerSection: React.FC<{
   children: React.ReactNode;
-  onLiveRoomActiveChange?: (active: boolean) => void;
-}> = ({ children, onLiveRoomActiveChange }) => {
+}> = ({ children }) => {
   const { liveClasses, activeLiveClassId, setActiveLiveClassId, isLiveClassMinimized } = useApp();
   const activeLive = liveClasses.find((lc) => lc.id === activeLiveClassId);
-
-  useEffect(() => {
-    onLiveRoomActiveChange?.(Boolean(activeLive && !isLiveClassMinimized));
-    return () => {
-      onLiveRoomActiveChange?.(false);
-    };
-  }, [activeLive, isLiveClassMinimized, onLiveRoomActiveChange]);
 
   return (
     <>
@@ -3350,7 +3351,7 @@ export default function App() {
           >
           {/* Home Dashboard (Elevate Unified Coaching & Assessment Feed) */}
           {activeTab === 'home' && (
-            <HomeLiveBannerSection onLiveRoomActiveChange={setIsLiveRoomActive}>
+            <HomeLiveBannerSection>
               <div className={isLiveRoomActive || isFullVideoPlayerActive ? 'hidden' : 'contents'}>
                 <HomeDashboard
               tests={mergePublishedMasterTests(
@@ -3941,6 +3942,7 @@ export default function App() {
         activeTab={activeTab}
         isInsideBatch={isInsideBatch}
         onCloseBatchPlayback={handleCloseBatchPlayback}
+        onLiveRoomActiveChange={setIsLiveRoomActive}
       />
 
       {/* Strict Single-Device Security Barrier Modal */}
