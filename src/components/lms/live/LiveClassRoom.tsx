@@ -1034,14 +1034,14 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               onSubmit={handleSendMessage}
               className={`${
                 isMobileChatCollapsed && !isTheatreFullscreen ? 'hidden lg:block' : ''
-              } relative px-2.5 shrink-0 bg-transparent transition-all ${
+              } relative px-3.5 shrink-0 bg-white dark:bg-[#0b0c10] lg:bg-transparent transition-all ${
                 isKeyboardOpen
-                  ? 'pt-1.5 pb-2.5'
-                  : 'py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+                  ? 'pt-2 pb-4 sm:pb-5'
+                  : 'py-2 pb-[max(1rem,env(safe-area-inset-bottom,1rem))]'
               }`}
             >
               {showEmojiPicker && (
-                <div className="absolute bottom-14 left-2.5 right-2.5 p-2 rounded-2xl bg-white dark:bg-[#1e2028] shadow-lg flex flex-wrap gap-1.5 z-20">
+                <div className="absolute bottom-16 left-2.5 right-2.5 p-2 rounded-2xl bg-white dark:bg-[#1e2028] shadow-lg flex flex-wrap gap-1.5 z-20">
                   {QUICK_EMOJIS.map((emoji) => (
                     <button
                       key={emoji}
