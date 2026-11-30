@@ -15,7 +15,12 @@
           } else {
             document.documentElement.classList.remove('dark');
           }
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
           document.documentElement.style.backgroundColor = bg;
+          var metaScheme = document.getElementById('app-color-scheme-meta') || document.querySelector('meta[name="color-scheme"]');
+          if (metaScheme) {
+            metaScheme.setAttribute('content', isDark ? 'dark' : 'light');
+          }
           var metaTheme = document.getElementById('app-theme-color-meta') || document.querySelector('meta[name="theme-color"]');
           if (metaTheme) {
             metaTheme.setAttribute('content', bg);
@@ -154,6 +159,7 @@
     <link rel="apple-touch-icon" sizes="512x512" href="./icon-512.png?v=17" />
     
     <!-- Chrome / Android PWA APK & Theme Colors (Matching Welcome Splash and Theme Colors Seamlessly) -->
+    <meta name="color-scheme" id="app-color-scheme-meta" content="light dark" />
     <meta name="theme-color" id="app-theme-color-meta" content="#e5e9f0" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />

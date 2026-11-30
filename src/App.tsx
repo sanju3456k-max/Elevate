@@ -145,7 +145,8 @@ import { PullToRefreshWrapper } from './components/ui/PullToRefreshWrapper';
 const PersistentLiveClassHost: React.FC<{
   activeTab: string;
   isInsideBatch: boolean;
-}> = ({ activeTab, isInsideBatch }) => {
+  onCloseBatchPlayback?: () => void;
+}> = ({ activeTab, isInsideBatch, onCloseBatchPlayback }) => {
   const {
     liveClasses,
     activeLiveClassId,
@@ -156,6 +157,23 @@ const PersistentLiveClassHost: React.FC<{
   } = useApp();
   const activeLive = liveClasses.find((lc) => lc.id === activeLiveClassId);
   const prevTabRef = useRef(activeTab);
+
+  // Close batch video miniplayer whenever a live class is opened
+  useEffect(() => {
+    if (activeLiveClassId) {
+      onCloseBatchPlayback?.();
+    }
+  }, [activeLiveClassId, onCloseBatchPlayback]);
+
+  // Close live class (including minimized live strip) whenever a batch video starts
+  useEffect(() => {
+    const handleCloseLive = () => {
+      setActiveLiveClassId(null);
+      setIsLiveClassMinimized(false);
+    };
+    window.addEventListener('elevate:close-live-class', handleCloseLive);
+    return () => window.removeEventListener('elevate:close-live-class', handleCloseLive);
+  }, [setActiveLiveClassId, setIsLiveClassMinimized]);
 
   useEffect(() => {
     if (prevTabRef.current !== activeTab) {
@@ -388,6 +406,8 @@ export default function App() {
   const persistentPlaybackRef = useRef<PersistentPlaybackData | null>(null);
   persistentPlaybackRef.current = persistentPlayback;
 
+  const handleCloseBatchPlayback = useCallback(() => setPersistentPlayback(null), []);
+
   const handlePlayLecture = useCallback(
     (
       lecture: {
@@ -422,6 +442,10 @@ export default function App() {
         (batch as any)?.name ||
         'Course Batch'
       ).toString().trim() || 'Course Batch';
+
+      try {
+        window.dispatchEvent(new CustomEvent('elevate:close-live-class'));
+      } catch {}
 
       setPersistentPlayback({
         lectureId: lecture.id,
@@ -872,6 +896,12 @@ export default function App() {
       }
 
       setAppThemeColor(statusBarColor);
+      document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
+      document.documentElement.style.backgroundColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+      const metaScheme = document.getElementById('app-color-scheme-meta') || document.querySelector('meta[name="color-scheme"]');
+      if (metaScheme) {
+        metaScheme.setAttribute('content', isDarkMode ? 'dark' : 'light');
+      }
 
       // Update iOS status bar appearance
       const appleStatusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
@@ -3893,7 +3923,11 @@ export default function App() {
       />
 
       {/* Persistent Single-Instance Live Class Player (Supports In-App MiniPlayer & Android OS PiP) */}
-      <PersistentLiveClassHost activeTab={activeTab} isInsideBatch={isInsideBatch} />
+      <PersistentLiveClassHost
+        activeTab={activeTab}
+        isInsideBatch={isInsideBatch}
+        onCloseBatchPlayback={handleCloseBatchPlayback}
+      />
 
       {/* Strict Single-Device Security Barrier Modal */}
       {deviceLockStatus && !deviceLockStatus.allowed && (
