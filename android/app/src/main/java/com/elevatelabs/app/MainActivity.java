@@ -32,6 +32,8 @@ import java.util.List;
 
 public class MainActivity extends BridgeActivity {
     public static boolean isVideoPlaying = false;
+    public static String activePlaybackTitle = "Elevate Live Class";
+    public static boolean activePlaybackIsLive = true;
     public static final String ACTION_PIP_PLAY_PAUSE = "com.elevatelabs.app.ACTION_PIP_PLAY_PAUSE";
 
     private BroadcastReceiver pipActionReceiver;
@@ -234,6 +236,45 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         super.onPause();
         stopNetworkSecurityMonitoring();
+        keepWebViewAliveForBackgroundPlayback();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        keepWebViewAliveForBackgroundPlayback();
+    }
+
+    private void keepWebViewAliveForBackgroundPlayback() {
+        boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+        if (!isVideoPlaying && !inPip) return;
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView webView = getBridge().getWebView();
+                webView.onResume();
+                webView.resumeTimers();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public void syncMediaPlaybackService() {
+        try {
+            if (isVideoPlaying) {
+                Intent serviceIntent = new Intent(this, MediaPlaybackService.class);
+                serviceIntent.setAction(MediaPlaybackService.ACTION_START);
+                serviceIntent.putExtra(MediaPlaybackService.EXTRA_TITLE, activePlaybackTitle);
+                serviceIntent.putExtra(MediaPlaybackService.EXTRA_IS_LIVE, activePlaybackIsLive);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent);
+                } else {
+                    startService(serviceIntent);
+                }
+            } else {
+                stopService(new Intent(this, MediaPlaybackService.class));
+            }
+        } catch (Exception e) {
+            android.util.Log.w("MainActivity", "syncMediaPlaybackService notice: " + e.getMessage());
+        }
     }
 
     private void startNetworkSecurityMonitoring() {
@@ -368,6 +409,9 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception ignored) {}
             pipActionReceiver = null;
         }
+        try {
+            stopService(new Intent(this, MediaPlaybackService.class));
+        } catch (Exception ignored) {}
         super.onDestroy();
     }
 
@@ -451,6 +495,7 @@ public class MainActivity extends BridgeActivity {
      * Dynamically updates the Play/Pause action button on the active PiP window.
      */
     public void updatePictureInPictureActions() {
+        syncMediaPlaybackService();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         runOnUiThread(() -> {
             try {

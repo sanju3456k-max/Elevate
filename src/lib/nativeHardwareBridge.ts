@@ -290,11 +290,18 @@ export async function requestNativeMediaPermissions(): Promise<void> {
 /**
  * Updates video playback status to enable auto-PiP when student hits Home button.
  */
-export function setNativePlaybackPlaying(isPlaying: boolean): void {
+export function setNativePlaybackPlaying(
+  isPlaying: boolean,
+  meta?: { title?: string; isLive?: boolean }
+): void {
   isNativeVideoPlayingState = isPlaying;
   if (!isNativeAndroid()) return;
   try {
-    (Capacitor as any).Plugins?.PipBridge?.setPlaybackState({ isPlaying });
+    (Capacitor as any).Plugins?.PipBridge?.setPlaybackState({
+      isPlaying,
+      title: meta?.title || 'Elevate Live Class',
+      isLive: meta?.isLive ?? true,
+    });
   } catch {}
 }
 

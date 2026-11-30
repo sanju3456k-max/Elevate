@@ -1237,6 +1237,93 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     handleSurfaceTap(zone);
   };
 
+  // Web MediaSession API: registers lock-screen / OS media-tray controls and signals active background media
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      const ms = navigator.mediaSession;
+      if (typeof (window as any).MediaMetadata === 'function') {
+        ms.metadata = new (window as any).MediaMetadata({
+          title: title || (isLive ? 'Live Class' : 'Video Lesson'),
+          artist: APP_BRAND.name || 'Elevate',
+          album: isLive ? 'Live Stream' : 'Course Lecture',
+        });
+      }
+      ms.playbackState = isPlaying ? 'playing' : 'paused';
+      ms.setActionHandler('play', () => {
+        safeCallPlayer((p) => {
+          p.playVideo?.();
+        });
+      });
+      ms.setActionHandler('pause', () => {
+        if (!isLive) {
+          handlePause();
+        }
+      });
+    } catch {}
+  }, [isPlaying, title, isLive, safeCallPlayer]);
+
+  // Web Floating Picture-in-Picture (Document PiP on supported desktop browsers)
+  const webPipWindowRef = useRef<Window | null>(null);
+  const handleToggleWebPip = async () => {
+    try {
+      const existing = webPipWindowRef.current;
+      if (existing && !existing.closed) {
+        existing.close();
+        webPipWindowRef.current = null;
+        return;
+      }
+      const docPip = (window as any).documentPictureInPicture;
+      if (!docPip || typeof docPip.requestWindow !== 'function') {
+        showNoticeWithDecay('Floating PiP requires Chrome/Edge desktop or the Android App.', 4000);
+        return;
+      }
+      const pipWin: Window = await docPip.requestWindow({ width: 480, height: 270 });
+      webPipWindowRef.current = pipWin;
+      const hostEl = containerRef.current;
+      if (!hostEl) return;
+      const parentEl = hostEl.parentElement;
+      const nextSibling = hostEl.nextSibling;
+
+      // Copy stylesheets so player controls render identically in floating window
+      Array.from(document.styleSheets).forEach((sheet) => {
+        try {
+          if (sheet.href) {
+            const link = pipWin.document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = sheet.href;
+            pipWin.document.head.appendChild(link);
+          } else if (sheet.cssRules) {
+            const style = pipWin.document.createElement('style');
+            style.textContent = Array.from(sheet.cssRules).map((r) => r.cssText).join('\n');
+            pipWin.document.head.appendChild(style);
+          }
+        } catch {}
+      });
+      pipWin.document.body.style.margin = '0';
+      pipWin.document.body.style.background = '#000';
+      pipWin.document.body.style.width = '100vw';
+      pipWin.document.body.style.height = '100vh';
+      pipWin.document.body.style.overflow = 'hidden';
+      pipWin.document.body.appendChild(hostEl);
+
+      pipWin.addEventListener('pagehide', () => {
+        webPipWindowRef.current = null;
+        try {
+          if (parentEl && !parentEl.contains(hostEl)) {
+            if (nextSibling && nextSibling.parentNode === parentEl) {
+              parentEl.insertBefore(hostEl, nextSibling);
+            } else {
+              parentEl.appendChild(hostEl);
+            }
+          }
+        } catch {}
+      });
+    } catch (err: any) {
+      showNoticeWithDecay(err?.message || 'Could not open floating PiP window.', 3500);
+    }
+  };
+
   // Screen Security & Focus Listener (Pause recorded videos if tab/app minimised; keep Live Streams playing & auto-resume to live edge on return)
   useEffect(() => {
     let wasBackgrounded = false;
@@ -2732,6 +2819,22 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 </div>
               )}
             </div>
+            )}
+
+            {/* Web Floating PiP Button (Desktop Chrome/Edge for background watching across tabs/apps) */}
+            {!isNativeAndroid() && isLive && !isMini && !isFullscreen && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleWebPip();
+                }}
+                className="p-1.5 sm:p-2 rounded-full transition border-none outline-none cursor-pointer hover:bg-white/15 text-slate-300 hover:text-white"
+                title="Floating Picture-in-Picture (Keep playing across tabs)"
+                aria-label="Floating Picture-in-Picture"
+              >
+                <PictureInPicture2 className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
             )}
 
             {/* Desktop Fullscreen Chat Toggle Button (Show/Hide Side Chat) */}

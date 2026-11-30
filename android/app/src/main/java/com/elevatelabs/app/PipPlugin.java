@@ -168,7 +168,11 @@ public class PipPlugin extends Plugin {
     @PluginMethod
     public void setPlaybackState(PluginCall call) {
         Boolean isPlaying = call.getBoolean("isPlaying", false);
+        String title = call.getString("title", "Elevate Live Class");
+        Boolean isLive = call.getBoolean("isLive", true);
         MainActivity.isVideoPlaying = Boolean.TRUE.equals(isPlaying);
+        MainActivity.activePlaybackTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "Elevate Live Class";
+        MainActivity.activePlaybackIsLive = Boolean.TRUE.equals(isLive);
         if (getActivity() instanceof MainActivity) {
             ((MainActivity) getActivity()).updatePictureInPictureActions();
         }

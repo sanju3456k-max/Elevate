@@ -107,13 +107,16 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     },
   });
 
-  // Keep native Android PiP bridge informed of active live playback
+  // Keep native Android PiP & MediaPlaybackService bridge informed of active live playback
   useEffect(() => {
-    setNativePlaybackPlaying(Boolean(isPlaying && !isStreamEnded));
+    setNativePlaybackPlaying(Boolean(isPlaying && !isStreamEnded), {
+      title: liveClass.title,
+      isLive: true,
+    });
     return () => {
       setNativePlaybackPlaying(false);
     };
-  }, [isPlaying, isStreamEnded]);
+  }, [isPlaying, isStreamEnded, liveClass.title]);
 
   // Listen for Android OS PiP mode changes (outside-app floating PiP window)
   useEffect(() => {
