@@ -2596,6 +2596,26 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             </div>
             )}
 
+            {/* Desktop Fullscreen Chat Toggle Button (Show/Hide Side Chat) */}
+            {isFullscreen && onToggleChat && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleChat();
+                }}
+                className={`p-1.5 sm:p-2 rounded-full transition border-none outline-none cursor-pointer ${
+                  isChatOpen
+                    ? 'bg-white/20 text-white hover:bg-white/30'
+                    : 'hover:bg-white/15 text-slate-300 hover:text-white'
+                }`}
+                title={isChatOpen ? 'Hide Live Chat' : 'Show Live Chat'}
+                aria-label={isChatOpen ? 'Hide Live Chat' : 'Show Live Chat'}
+              >
+                <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+            )}
+
             {/* Fullscreen Button */}
             <button
               type="button"
