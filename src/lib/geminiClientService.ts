@@ -440,12 +440,9 @@ export async function executeHybridGeminiChatbot(
   payload: GeminiChatbotPayload,
   signal?: AbortSignal
 ): Promise<GeminiChatbotResponse> {
-  if (isNativeAndroid()) {
-    return await callGeminiChatbotDirect(payload, signal);
-  }
-
+  const apiBase = isNativeAndroid() ? 'https://labselevate.vercel.app' : '';
   try {
-    const res = await fetch('/api/gemini/chatbot', {
+    const res = await fetch(`${apiBase}/api/gemini/chatbot`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal,
@@ -536,12 +533,9 @@ export async function explainMathQuestionHybrid(payload: {
   correctAnswer?: string;
   explanation?: string;
 }): Promise<{ explanation: string }> {
-  if (isNativeAndroid()) {
-    return await explainMathQuestionDirect(payload);
-  }
-
+  const apiBase = isNativeAndroid() ? 'https://labselevate.vercel.app' : '';
   try {
-    const res = await fetch('/api/explain-math-question', {
+    const res = await fetch(`${apiBase}/api/explain-math-question`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -612,12 +606,9 @@ export async function summarizeNoteHybrid(payload: {
   title?: string;
   code?: string;
 }): Promise<{ summary: string }> {
-  if (isNativeAndroid()) {
-    return await summarizeNoteDirect(payload);
-  }
-
+  const apiBase = isNativeAndroid() ? 'https://labselevate.vercel.app' : '';
   try {
-    const res = await fetch('/api/ai/summarize-note', {
+    const res = await fetch(`${apiBase}/api/ai/summarize-note`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
