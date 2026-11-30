@@ -91,6 +91,37 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
 
+  const resetScrollToTop = () => {
+    const isTouchOrMobile =
+      isNativeAndroid() ||
+      ('ontouchstart' in window) ||
+      (typeof window !== 'undefined' && window.innerWidth < 1024);
+    if (!isTouchOrMobile && !isNativeAndroid()) return;
+
+    const doReset = () => {
+      if (theatreRef.current && theatreRef.current.scrollTop !== 0) {
+        theatreRef.current.scrollTop = 0;
+      }
+      if (typeof window !== 'undefined' && (window.scrollY !== 0 || window.scrollX !== 0)) {
+        window.scrollTo(0, 0);
+      }
+      if (typeof document !== 'undefined') {
+        if (document.documentElement && document.documentElement.scrollTop !== 0) {
+          document.documentElement.scrollTop = 0;
+        }
+        if (document.body && document.body.scrollTop !== 0) {
+          document.body.scrollTop = 0;
+        }
+      }
+    };
+
+    doReset();
+    requestAnimationFrame(doReset);
+    setTimeout(doReset, 60);
+    setTimeout(doReset, 180);
+    setTimeout(doReset, 350);
+  };
+
   const dismissSoftKeyboardIfNeeded = () => {
     const isTouchOrMobile = isNativeAndroid() || ('ontouchstart' in window) || (typeof window !== 'undefined' && window.innerWidth < 1024);
     if (isTouchOrMobile) {
@@ -98,6 +129,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
+      resetScrollToTop();
     }
   };
 
@@ -168,6 +200,26 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       window.removeEventListener('resize', onResize);
       document.removeEventListener('fullscreenchange', onFsChange);
       document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
+  // Auto-reset scroll when soft keyboard collapses on mobile & tablet
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    let prevHeight = vv.height;
+
+    const handleViewportResize = () => {
+      // When viewport expands by more than 80px, software keyboard was dismissed
+      if (vv.height > prevHeight + 80) {
+        resetScrollToTop();
+      }
+      prevHeight = vv.height;
+    };
+
+    vv.addEventListener('resize', handleViewportResize);
+    return () => {
+      vv.removeEventListener('resize', handleViewportResize);
     };
   }, []);
 
@@ -543,7 +595,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 isNativeAndroid()
                   ? 'top-0 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)]'
                   : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] lg:pt-2.5'
-              } z-[48] flex flex-col w-full lg:max-w-[1760px] lg:mx-auto px-3.5 sm:px-6 lg:px-8 pb-48 overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-[#e5e9f0] dark:bg-[#0b0c10]`
+              } z-[48] flex flex-col w-full lg:max-w-[1760px] lg:mx-auto px-3.5 sm:px-6 lg:px-8 ${
+                isNativeAndroid() ? 'pb-2 sm:pb-3' : 'pb-2 sm:pb-3 lg:pb-24'
+              } overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-[#e5e9f0] dark:bg-[#0b0c10]`
         }
       >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}
@@ -966,6 +1020,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
+                    onBlur={() => {
+                      resetScrollToTop();
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         if (!chatInput.trim()) {
