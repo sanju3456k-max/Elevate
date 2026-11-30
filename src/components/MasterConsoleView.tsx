@@ -808,7 +808,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     selectedSourceTests.forEach((t) => {
       if (t && t.id && !cloudCohortAttemptsMap[t.id] && !fetchingTestIdsRef.current.has(t.id)) {
         fetchingTestIdsRef.current.add(t.id);
-        fetchCohortAttemptsForTest(t)
+        fetchCohortAttemptsForTest(t, false, { includeGuests: true })
           .then((cloudList) => {
             setCloudCohortAttemptsMap((prev) => ({
               ...prev,

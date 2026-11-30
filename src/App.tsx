@@ -43,6 +43,7 @@ import {
   isGuestUser,
   isMasterTest,
   isRemedialTest,
+  getAssignedRemedialTestsForStudent,
   markRemedialTestCompleted, 
   mergePublishedMasterTests,
   fetchPublishedMasterTestsFromCloud,
@@ -1832,13 +1833,26 @@ export default function App() {
   ) => {
     captureOriginContext(explicitOrigin);
     const isGuest = isGuestUser(currentUser || cachedUser);
-    if (isGuest && isRemedialTest(test)) {
+    const targetUid = currentUser?.uid || cachedUser?.uid || null;
+
+    const isAssignedRemedial = (t: Partial<MathTest> | null | undefined) => {
+      if (!t || !targetUid) return false;
+      const asg = (t as any).remedialAssignment;
+      if (asg && (asg.studentId === targetUid || asg.studentEmail === targetUid)) return true;
+      if (t.authorId === targetUid) return true;
+      try {
+        const localAsgs = getAssignedRemedialTestsForStudent(targetUid);
+        if (localAsgs.some((a) => a.id === t.id)) return true;
+      } catch {}
+      return false;
+    };
+
+    if (isGuest && isRemedialTest(test) && !isAssignedRemedial(test)) {
       showToast('Sign in required to access student-specific remedial tests.', 'warning');
       handleSignIn();
       return;
     }
 
-    const targetUid = currentUser?.uid || cachedUser?.uid || null;
     const targetBatchId = (test as any).batchId || selectedBatchId || null;
     const targetChunkId = (test as any).catalogChunkId || (test as any).chunkId || null;
 
@@ -1853,7 +1867,7 @@ export default function App() {
       }
     }
 
-    if (isGuest && isRemedialTest(fullTest)) {
+    if (isGuest && isRemedialTest(fullTest) && !isAssignedRemedial(fullTest)) {
       showToast('Sign in required to access student-specific remedial tests.', 'warning');
       handleSignIn();
       return;
@@ -1906,13 +1920,26 @@ export default function App() {
       captureOriginContext();
     }
     const isGuest = isGuestUser(currentUser || cachedUser);
-    if (isGuest && isRemedialTest(test)) {
+    const targetUid = currentUser?.uid || cachedUser?.uid || null;
+
+    const isAssignedRemedial = (t: Partial<MathTest> | null | undefined) => {
+      if (!t || !targetUid) return false;
+      const asg = (t as any).remedialAssignment;
+      if (asg && (asg.studentId === targetUid || asg.studentEmail === targetUid)) return true;
+      if (t.authorId === targetUid) return true;
+      try {
+        const localAsgs = getAssignedRemedialTestsForStudent(targetUid);
+        if (localAsgs.some((a) => a.id === t.id)) return true;
+      } catch {}
+      return false;
+    };
+
+    if (isGuest && isRemedialTest(test) && !isAssignedRemedial(test)) {
       showToast('Sign in required to access student-specific remedial tests.', 'warning');
       handleSignIn();
       return;
     }
 
-    const targetUid = currentUser?.uid || cachedUser?.uid || null;
     const targetBatchId = (test as any).batchId || selectedBatchId || null;
     const targetChunkId = (test as any).catalogChunkId || (test as any).chunkId || null;
 
@@ -1927,7 +1954,7 @@ export default function App() {
       }
     }
 
-    if (isGuest && isRemedialTest(fullTest)) {
+    if (isGuest && isRemedialTest(fullTest) && !isAssignedRemedial(fullTest)) {
       showToast('Sign in required to access student-specific remedial tests.', 'warning');
       handleSignIn();
       return;
@@ -1949,7 +1976,19 @@ export default function App() {
     const targetTestId = specificTestId || pendingStartTest?.test.id || activeTestSession?.testId;
     const session = (targetTestId ? loadScopedActiveSession(targetUid, targetTestId) : null) || activeTestSession;
 
-    if (isGuest && session?.test && isRemedialTest(session.test)) {
+    const isAssignedRemedial = (t: Partial<MathTest> | null | undefined) => {
+      if (!t || !targetUid) return false;
+      const asg = (t as any).remedialAssignment;
+      if (asg && (asg.studentId === targetUid || asg.studentEmail === targetUid)) return true;
+      if (t.authorId === targetUid) return true;
+      try {
+        const localAsgs = getAssignedRemedialTestsForStudent(targetUid);
+        if (localAsgs.some((a) => a.id === t.id)) return true;
+      } catch {}
+      return false;
+    };
+
+    if (isGuest && session?.test && isRemedialTest(session.test) && !isAssignedRemedial(session.test)) {
       showToast('Sign in required to access student-specific remedial tests.', 'warning');
       handleSignIn();
       setShowResumeModal(false);

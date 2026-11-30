@@ -318,8 +318,8 @@ export const TestList: React.FC<TestListProps> = ({
     window.addEventListener('remedial-tests-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
 
-    // Initial fetch from Cloud once on mount (only for authenticated students)
-    if (!isGuestUser(currentUser)) {
+    // Initial fetch from Cloud once on mount
+    if (currentUser?.uid || currentUser?.email) {
       fetchCloudAssignedRemedialTests(currentUser?.uid, currentUser?.email)
         .then((cloudAssignments) => {
           if (cloudAssignments && cloudAssignments.length > 0) {
@@ -336,10 +336,6 @@ export const TestList: React.FC<TestListProps> = ({
   }, [currentUser?.uid, currentUser?.email]);
 
   const assignedRemedialTests = useMemo(() => {
-    // Strictly disallow guest / anonymous / logged-out users from remedial & personalized tests
-    const isGuest = isGuestUser(currentUser);
-    if (isGuest) return [];
-
     const activeUid = (currentUser?.uid || '').trim();
     const activeEmail = (currentUser?.email || '').trim().toLowerCase();
     const emailSlug = activeEmail.replace(/[@.]/g, '_');
@@ -381,7 +377,6 @@ export const TestList: React.FC<TestListProps> = ({
 
   // Materialize assigned personalized tests into full MathTests for display in the main library grid
   const materializedRemedialTests: MathTest[] = useMemo(() => {
-    if (isGuestUser(currentUser)) return [];
     return assignedRemedialTests.map((assigned) => {
       const mat = materializeRemedialTest(assigned, tests);
       return {
@@ -633,9 +628,13 @@ export const TestList: React.FC<TestListProps> = ({
       if (seenIds.has(test.id)) return false;
       seenIds.add(test.id);
 
-      // Remedial personalized tests are student-specific, but all published Master tests are open
-      if (isGuest && isRemedialTest(test)) {
-        return false;
+      // Remedial personalized tests are student-specific; show if assigned to current user
+      if (isRemedialTest(test)) {
+        const isAssigned = (test as any).remedialAssignment?.studentId === (currentUser?.uid || '') ||
+          (test.id && assignedRemedialTests.some((a) => a.id === test.id));
+        if (!isAssigned) {
+          return false;
+        }
       }
 
       const matchesSearch = 

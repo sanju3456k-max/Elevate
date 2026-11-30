@@ -951,7 +951,7 @@ function getStudentAssignedKey(studentId: string): string {
  * Returns empty array for guest users.
  */
 export function getAssignedRemedialTestsForStudent(studentId: string): AssignedRemedialTest[] {
-  if (isGuestUser({ uid: studentId })) return [];
+  if (!studentId || !studentId.trim()) return [];
   try {
     const key = getStudentAssignedKey(studentId);
     const raw = localStorage.getItem(key);
@@ -1007,8 +1007,8 @@ export function removeAssignedRemedialTestForStudent(assignmentId: string, stude
  */
 export function saveAssignedRemedialTestForStudent(assignment: AssignedRemedialTest): void {
   try {
-    if (isGuestUser({ uid: assignment.studentId, email: assignment.studentEmail })) {
-      return; // Strictly never save remedial assignments for guest users!
+    if (!assignment || !assignment.studentId) {
+      return;
     }
 
     const ledger = getMasterDispatchLedger();
@@ -1902,12 +1902,12 @@ export function previewRemedialCohort(params: {
     const sId = (att.userId || '').trim();
     const sEmail = (att.userEmail || (att as any).studentEmail || '').trim();
 
-    // STRICTLY DISALLOW GUESTS from cohort extraction & remedial assignments
-    if (isGuestUser({ uid: sId, email: sEmail })) {
-      return; // Skip guest attempt!
+    if (!sId && !sEmail) {
+      return;
     }
 
-    const sName = (att.userName || '').trim() || sEmail.split('@')[0] || 'Student';
+    const isGuest = isGuestUser({ uid: sId, email: sEmail });
+    const sName = (att.userName || '').trim() || (isGuest ? 'Guest Learner' : sEmail.split('@')[0]) || 'Student';
 
     // If attempt belongs to Master Account
     const isMasterAttempt = (sEmail && sEmail.toLowerCase() === masterEmail.toLowerCase()) || (sId && sId === masterId);
@@ -2444,8 +2444,7 @@ export async function fetchCloudAssignedRemedialTests(
   studentId?: string | null,
   studentEmail?: string | null
 ): Promise<AssignedRemedialTest[]> {
-  // Strictly disallow guest users
-  if (isGuestUser({ uid: studentId, email: studentEmail })) {
+  if (!studentId && !studentEmail) {
     return [];
   }
 
@@ -2545,8 +2544,7 @@ export function subscribeToAssignedRemedialTests(
     studentEmail = studentEmailOrUpdate;
   }
 
-  // Strictly disallow guest users from subscriptions
-  if (isGuestUser({ uid: studentId, email: studentEmail })) {
+  if (!studentId && !studentEmail) {
     return () => {};
   }
 
@@ -2685,7 +2683,7 @@ export function getAllLocalAttemptsAcrossAccounts(): TestAttempt[] {
       if (
         key.startsWith('math_mock_attempts_account_') ||
         key.startsWith('math_mock_attempts_') ||
-        (key.startsWith('elevate_attempts_') && !key.includes('guest'))
+        key.startsWith('elevate_attempts_')
       ) {
         try {
           const raw = localStorage.getItem(key);
@@ -2694,10 +2692,6 @@ export function getAllLocalAttemptsAcrossAccounts(): TestAttempt[] {
             if (Array.isArray(parsed)) {
               parsed.forEach((att: TestAttempt) => {
                 if (att && att.id && !seenAttemptIds.has(att.id)) {
-                  if (isGuestUser({ uid: att.userId, email: att.userEmail })) {
-                    return; // Strictly exclude guest attempts from master console & cohort extraction
-                  }
-
                   seenAttemptIds.add(att.id);
                   results.push(att);
                 }
