@@ -3,7 +3,7 @@ import express from "express";
 import dotenv from "dotenv";
 
 // server/routes/index.ts
-import { Router as Router12 } from "express";
+import { Router as Router13 } from "express";
 
 // server/routes/drive.ts
 import { Router } from "express";
@@ -4320,6 +4320,173 @@ liveRouter.delete("/:id/chat/:msgId", requireSignedInUser, (req, res) => {
 });
 var live_default = liveRouter;
 
+// server/routes/push.ts
+import { Router as Router12 } from "express";
+import crypto4 from "crypto";
+var router11 = Router12();
+var cachedAccessToken = null;
+function getServiceAccount() {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed.project_id && parsed.client_email && parsed.private_key) {
+      return {
+        project_id: parsed.project_id,
+        client_email: parsed.client_email,
+        private_key: parsed.private_key.replace(/\\n/g, "\n")
+      };
+    }
+  } catch (err) {
+    console.warn("[Push] Invalid FIREBASE_SERVICE_ACCOUNT_JSON:", err);
+  }
+  return null;
+}
+function base64UrlEncode(input) {
+  return Buffer.from(input).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function getFcmAccessToken(sa) {
+  const nowSec = Math.floor(Date.now() / 1e3);
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 6e4) {
+    return cachedAccessToken.token;
+  }
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claimSet = base64UrlEncode(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: "https://www.googleapis.com/auth/firebase.messaging",
+      aud: "https://oauth2.googleapis.com/token",
+      exp: nowSec + 3600,
+      iat: nowSec
+    })
+  );
+  const signingInput = `${header}.${claimSet}`;
+  const signer = crypto4.createSign("RSA-SHA256");
+  signer.update(signingInput);
+  const signature = base64UrlEncode(signer.sign(sa.private_key));
+  const jwt = `${signingInput}.${signature}`;
+  const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt
+    })
+  });
+  if (!tokenRes.ok) {
+    throw new Error(`OAuth token exchange failed (${tokenRes.status}): ${await tokenRes.text()}`);
+  }
+  const tokenJson = await tokenRes.json();
+  cachedAccessToken = {
+    token: tokenJson.access_token,
+    expiresAt: Date.now() + (tokenJson.expires_in || 3600) * 1e3
+  };
+  return cachedAccessToken.token;
+}
+router11.post("/subscribe", async (req, res) => {
+  try {
+    const sa = getServiceAccount();
+    if (!sa) {
+      res.json({ ok: false, skipped: true, reason: "FIREBASE_SERVICE_ACCOUNT_JSON not configured" });
+      return;
+    }
+    const { token, topics } = req.body || {};
+    if (!token || !Array.isArray(topics) || topics.length === 0) {
+      res.status(400).json({ error: "token and topics[] are required" });
+      return;
+    }
+    const accessToken = await getFcmAccessToken(sa);
+    const cleanTopics = topics.map((t) => String(t || "").trim().replace(/[^a-zA-Z0-9-_.~%]/g, "_")).filter((t) => t.length > 0).slice(0, 20);
+    await Promise.all(
+      cleanTopics.map(
+        (topic) => fetch("https://iid.googleapis.com/iid/v1:batchAdd", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+            access_token_auth: "true"
+          },
+          body: JSON.stringify({
+            to: `/topics/${topic}`,
+            registration_tokens: [token]
+          })
+        })
+      )
+    );
+    res.json({ ok: true, subscribedTopics: cleanTopics });
+  } catch (err) {
+    console.warn("[Push] Subscribe error:", err?.message || err);
+    res.status(500).json({ error: err?.message || "Failed to subscribe token" });
+  }
+});
+router11.post("/send", async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || "";
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    const idToken = match?.[1]?.trim();
+    if (!idToken) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    const verified = await verifyFirebaseToken(idToken);
+    if (!verified || resolveUserRole(verified) !== "admin") {
+      res.status(403).json({ error: "Admin privileges required" });
+      return;
+    }
+    const sa = getServiceAccount();
+    if (!sa) {
+      res.json({ ok: false, skipped: true, reason: "FIREBASE_SERVICE_ACCOUNT_JSON not configured" });
+      return;
+    }
+    const { title, body, topic = "all_users", data = {} } = req.body || {};
+    if (!title || !body) {
+      res.status(400).json({ error: "title and body are required" });
+      return;
+    }
+    const cleanTopic = String(topic).trim().replace(/[^a-zA-Z0-9-_.~%]/g, "_") || "all_users";
+    const accessToken = await getFcmAccessToken(sa);
+    const fcmRes = await fetch(
+      `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({
+          message: {
+            topic: cleanTopic,
+            notification: {
+              title: String(title).slice(0, 120),
+              body: String(body).slice(0, 300)
+            },
+            data: Object.fromEntries(
+              Object.entries(data).map(([k, v]) => [String(k), String(v ?? "")])
+            ),
+            android: {
+              priority: "HIGH",
+              notification: {
+                channel_id: "elevate_updates",
+                sound: "default"
+              }
+            }
+          }
+        })
+      }
+    );
+    const result = await fcmRes.json().catch(() => ({}));
+    if (!fcmRes.ok) {
+      res.status(fcmRes.status).json({ error: "FCM send failed", details: result });
+      return;
+    }
+    res.json({ ok: true, result });
+  } catch (err) {
+    console.warn("[Push] Send error:", err?.message || err);
+    res.status(500).json({ error: err?.message || "Failed to send push notification" });
+  }
+});
+var push_default = router11;
+
 // server/middleware/rateLimiter.ts
 function createRateLimiter(options) {
   const {
@@ -4371,7 +4538,7 @@ function createRateLimiter(options) {
 }
 
 // server/routes/index.ts
-var router11 = Router12();
+var router12 = Router13();
 var aiRateLimiter = createRateLimiter({
   windowMs: 60 * 1e3,
   max: 60,
@@ -4382,25 +4549,41 @@ var generalRateLimiter = createRateLimiter({
   max: 180,
   message: "Too many requests. Please slow down and try again in a moment."
 });
-router11.use("/drive", generalRateLimiter, drive_default);
-router11.use("/share", generalRateLimiter, share_default);
-router11.use("/leaderboard", generalRateLimiter, leaderboard_default);
-router11.use("/ai", aiRateLimiter, ai_default);
-router11.use("/video-metadata", generalRateLimiter, videoMetadata_default);
-router11.use("/video-thumbnail", generalRateLimiter, videoThumbnail_default);
-router11.use("/live", generalRateLimiter, live_default);
-router11.use("/", aiRateLimiter, image_default);
-router11.use("/ai", aiRateLimiter, notes_default);
-router11.use("/gemini/chatbot", aiRateLimiter, chatbot_default);
-router11.use("/gemini", aiRateLimiter, chatbot_default);
-router11.use("/gemini", aiRateLimiter, notes_default);
-router11.use("/chatbot", aiRateLimiter, chatbot_default);
-router11.use("/", aiRateLimiter, test_default);
-var routes_default = router11;
+router12.use("/drive", generalRateLimiter, drive_default);
+router12.use("/share", generalRateLimiter, share_default);
+router12.use("/leaderboard", generalRateLimiter, leaderboard_default);
+router12.use("/ai", aiRateLimiter, ai_default);
+router12.use("/video-metadata", generalRateLimiter, videoMetadata_default);
+router12.use("/video-thumbnail", generalRateLimiter, videoThumbnail_default);
+router12.use("/live", generalRateLimiter, live_default);
+router12.use("/push", generalRateLimiter, push_default);
+router12.use("/", aiRateLimiter, image_default);
+router12.use("/ai", aiRateLimiter, notes_default);
+router12.use("/gemini/chatbot", aiRateLimiter, chatbot_default);
+router12.use("/gemini", aiRateLimiter, chatbot_default);
+router12.use("/gemini", aiRateLimiter, notes_default);
+router12.use("/chatbot", aiRateLimiter, chatbot_default);
+router12.use("/", aiRateLimiter, test_default);
+var routes_default = router12;
 
 // server/api.ts
 dotenv.config();
 var app = express();
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const isAllowed = !origin || origin === "https://labselevate.vercel.app" || origin === "https://localhost" || origin === "capacitor://localhost" || /^https?:\/\/localhost(:\d+)?$/i.test(origin) || /^https?:\/\/127\.0\.0\.1(:\d+)?$/i.test(origin) || origin.endsWith(".vercel.app");
+  if (isAllowed && origin) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.get(["/health", "/api/health"], (_req, res) => {

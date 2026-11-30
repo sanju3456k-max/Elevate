@@ -3351,6 +3351,7 @@ export default function App() {
           {/* Home Dashboard (Elevate Unified Coaching & Assessment Feed) */}
           {activeTab === 'home' && (
             <HomeLiveBannerSection onLiveRoomActiveChange={setIsLiveRoomActive}>
+              <div className={isLiveRoomActive || isFullVideoPlayerActive ? 'hidden' : 'contents'}>
                 <HomeDashboard
               tests={mergePublishedMasterTests(
                 tests,
@@ -3394,6 +3395,7 @@ export default function App() {
               onOpenCustomBuilder={() => setActiveTab('custom-builder')}
               onOpenCreatePost={() => setIsCreatePostModalOpen(true)}
             />
+              </div>
             </HomeLiveBannerSection>
           )}
 
