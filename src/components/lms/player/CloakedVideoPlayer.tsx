@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { APP_BRAND } from '../../../config/appBrand';
 import {
   Play,
@@ -1233,10 +1234,35 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
   // Screen Security & Focus Listener (Pause recorded videos if tab/app minimised; keep Live Streams playing & auto-resume on return)
   useEffect(() => {
+    const resumeLivePlayback = () => {
+      if (!isLive || (typeof document !== 'undefined' && document.hidden)) return;
+      if (globalActivePlayerId && globalActivePlayerId !== playerContainerId.current) return;
+      claimGlobalActivePlayer(playerContainerId.current);
+      safeCallPlayer((p) => {
+        try {
+          const state = p.getPlayerState ? p.getPlayerState() : -1;
+          if (state !== 1) {
+            p.playVideo?.();
+            const iframe = containerRef.current?.querySelector('iframe');
+            iframe?.contentWindow?.postMessage(
+              JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+              '*'
+            );
+          }
+        } catch {}
+      });
+    };
+
+    const scheduleLiveResume = () => {
+      resumeLivePlayback();
+      setTimeout(resumeLivePlayback, 200);
+      setTimeout(resumeLivePlayback, 600);
+    };
+
     const handleVisibilityChange = () => {
       if (isLive) {
-        if (!document.hidden && globalActivePlayerId === playerContainerId.current) {
-          handlePlay();
+        if (!document.hidden) {
+          scheduleLiveResume();
         }
         return;
       }
@@ -1247,18 +1273,45 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     };
 
     const handleWindowFocus = () => {
-      if (isLive && !document.hidden && globalActivePlayerId === playerContainerId.current && !isPlayingRef.current) {
-        handlePlay();
+      if (isLive && !document.hidden) {
+        scheduleLiveResume();
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('pageshow', handleWindowFocus);
+
+    let capAppListener: any = null;
+    try {
+      if (isNativeAndroid()) {
+        CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive && isLive) {
+            scheduleLiveResume();
+          }
+        }).then((handle) => {
+          capAppListener = handle;
+        }).catch(() => {});
+      }
+    } catch {}
+
+    // Watchdog: while Live Stream is visible, ensure OS/Recents pause never leaves it stuck
+    const liveWatchdog = isLive
+      ? setInterval(() => {
+          if (!document.hidden && !isPlayingRef.current) {
+            resumeLivePlayback();
+          }
+        }, 1000)
+      : null;
+
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('pageshow', handleWindowFocus);
+      if (liveWatchdog) clearInterval(liveWatchdog);
+      try {
+        capAppListener?.remove?.();
+      } catch {}
     };
   }, [isPlaying, isLive]);
 
