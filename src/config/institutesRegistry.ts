@@ -62,7 +62,7 @@ export const STATIC_INSTITUTES_REGISTRY: StaticInstituteEntry[] = [
     ownerEmail: 'sanju3456k@gmail.com',
     teamAdminEmails: [],
     packageName: 'com.elevate.app',
-    apkVersion: GENERATED_ELEVATE_APK_META.apkVersion || '1.0',
+    apkVersion: GENERATED_ELEVATE_APK_META.apkVersion || '1.1',
     apkDownloadUrl: './elevate.apk',
     storePage: {
       tagline: '',
