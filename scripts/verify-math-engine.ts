@@ -99,4 +99,23 @@ const reParsed = parseQuestionFromText(formatted);
 assert(reParsed.isDynamic === true, 'Re-parsed question preserves isDynamic');
 assert(Object.keys(reParsed.formulaVars || {}).length > 0, 'Re-parsed question preserves formulaVars');
 
+console.log('\n--- 6. Testing Ultra-Compact Inline Format (Minimalist Zero-Vars Code) ---');
+const ultraCompactText = `
+Question 3:
+A train travels at {s = 40..80 step 10} km/h for {t = 2..5} hours. Find the distance.
+A) {s * t} km
+B) {s * t + 20} km
+C) {s * t - 20} km
+D) {s * t + 40} km
+Correct: A
+Explanation: Distance = {s} × {t} = {s * t} km.
+`;
+const compactQ = parseQuestionFromText(ultraCompactText);
+assert(compactQ.isDynamic === true, 'Ultra-compact question is automatically marked isDynamic');
+const compactInst = instantiateQuestion(compactQ, { seed: 999 });
+assert(validateDistinctOptions(compactInst.options), `Ultra-compact options are distinct: ${compactInst.options.join(', ')}`);
+assert(!compactInst.text.includes('{s'), `Ultra-compact text interpolated speed: ${compactInst.text}`);
+assert(!compactInst.options[0].includes('{'), `Option A evaluated math formula {s * t}: ${compactInst.options[0]}`);
+assert(compactInst.explanation?.includes(compactInst.options[0]), 'Explanation matches the evaluated answer exactly!');
+
 console.log('\n🎉 ALL MATHEMATICAL REMEDIAL ENGINE VERIFICATIONS PASSED!\n');

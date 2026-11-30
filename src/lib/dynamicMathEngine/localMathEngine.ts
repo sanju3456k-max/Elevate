@@ -62,6 +62,27 @@ export function interpolateVariables(
     return match;
   });
 
+  // 3. Handle inline expressions: {s * t}, {s * t + 20}, {fraction(6 - k, 6)}
+  result = result.replace(/\{([^{}]+)\}/g, (match, expr) => {
+    const trimmed = expr.trim();
+    if (scope[trimmed] !== undefined) {
+      const val = scope[trimmed];
+      return typeof val === 'number' ? formatMathNumber(val) : String(val);
+    }
+    if (/[\+\-\*\/\%\^\(\)]/.test(trimmed)) {
+      try {
+        const evalVal = evaluateFormula(trimmed, scope);
+        if (typeof evalVal === 'number') {
+          return formatMathNumber(evalVal);
+        }
+        return String(evalVal);
+      } catch {
+        return match;
+      }
+    }
+    return match;
+  });
+
   return result;
 }
 
@@ -225,13 +246,24 @@ export function instantiateQuestion(
   const difficulty: DifficultyLevel = optObj.difficulty || q.difficulty || 'Easy';
   const baseSeed = optObj.seed !== undefined ? optObj.seed : Math.floor(Math.random() * 2147483647);
 
-  // 1. Explicit Formula Variables Mode
-  if (q.formulaVars && Object.keys(q.formulaVars).length > 0) {
+  // 1. Explicit Formula Variables Mode (including inline definitions like {s = 40..80})
+  const effectiveFormulaVars: Record<string, string> = {
+    ...(q.formulaVars || {}),
+  };
+  for (const [k, v] of Object.entries(q.fixedVars || {})) {
+    if (typeof v === 'string' && (v.includes('..') || v.startsWith('in ') || /[\+\-\*\/\%\^\(\)]/.test(v))) {
+      effectiveFormulaVars[k] = v;
+    }
+  }
+
+  if (Object.keys(effectiveFormulaVars).length > 0) {
     for (let attempt = 0; attempt < 10; attempt++) {
       const rng = createRandom(baseSeed + attempt * 7919);
-      const newScope: Record<string, number | string> = {};
+      const newScope: Record<string, number | string> = {
+        ...(q.fixedVars || {}),
+      };
 
-      for (const [varName, varDef] of Object.entries(q.formulaVars)) {
+      for (const [varName, varDef] of Object.entries(effectiveFormulaVars)) {
         newScope[varName] = sampleVariableValue(varDef, difficulty, newScope, rng);
       }
 
