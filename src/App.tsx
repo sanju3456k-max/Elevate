@@ -219,7 +219,7 @@ const HomeLiveBannerSection: React.FC<{
 
   return (
     <>
-      {liveClasses.length > 0 && (
+      {liveClasses.length > 0 && !(activeLive && !isLiveClassMinimized) && (
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-2 space-y-2">
           {liveClasses.map((lc) => (
             <div

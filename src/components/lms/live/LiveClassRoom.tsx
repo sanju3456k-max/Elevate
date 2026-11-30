@@ -519,7 +519,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-slate-200/90 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden cursor-pointer ${
                 !isTestMode ? 'flex flex-col' : 'hidden'
               }`
-            : 'fixed inset-x-0 bottom-0 top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] z-[48] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pt-2.5 lg:pb-48 overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-[#e5e9f0] dark:bg-[#0b0c10]'
+            : `fixed inset-x-0 bottom-0 top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] ${
+                isNativeAndroid() ? 'lg:pt-3' : 'lg:top-[62px] lg:h-[calc(100vh-62px)] lg:pt-2.5'
+              } z-[48] flex flex-col lg:w-full lg:max-w-[1760px] lg:mx-auto lg:px-6 lg:pb-48 overflow-hidden lg:overflow-y-auto lg:overscroll-contain bg-[#e5e9f0] dark:bg-[#0b0c10]`
         }
       >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}

@@ -209,6 +209,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isControlsVisible, setIsControlsVisible] = useState(true);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
+  const [isLiveStopped, setIsLiveStopped] = useState(false);
 
   // 4. Dynamic Moving DRM Watermark Coordinates (drift every 7s)
   const [watermarkPos, setWatermarkPos] = useState({ top: 22, left: 18 });
@@ -825,6 +826,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 claimGlobalActivePlayer(playerContainerId.current);
                 isPlayingRef.current = true;
                 setIsPlaying(true);
+                setIsLiveStopped(false);
                 setIsWindowObscured(false);
                 const isInitialStart = !hasEverPlayed;
                 setHasEverPlayed(true);
@@ -870,20 +872,23 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   } catch {}
                 }
               } else if (event.data === 2) {
-                // In Live Mode, never stay stuck paused while visible & active (e.g. after background/focus transition)
-                if (isLive && typeof document !== 'undefined' && !document.hidden && globalActivePlayerId === playerContainerId.current) {
-                  setTimeout(() => {
-                    try {
-                      if (!document.hidden && globalActivePlayerId === playerContainerId.current) {
-                        const dur = event.target.getDuration ? (event.target.getDuration() || 0) : 0;
-                        const curr = event.target.getCurrentTime ? (event.target.getCurrentTime() || 0) : 0;
-                        if (dur > 0 && curr < dur - 8) {
-                          event.target.seekTo?.(dur, true);
+                // In Live Mode, show recovery Play button if paused, while also attempting auto-resume
+                if (isLive) {
+                  setIsLiveStopped(true);
+                  if (typeof document !== 'undefined' && !document.hidden && globalActivePlayerId === playerContainerId.current) {
+                    setTimeout(() => {
+                      try {
+                        if (!document.hidden && globalActivePlayerId === playerContainerId.current) {
+                          const dur = event.target.getDuration ? (event.target.getDuration() || 0) : 0;
+                          const curr = event.target.getCurrentTime ? (event.target.getCurrentTime() || 0) : 0;
+                          if (dur > 0 && curr < dur - 8) {
+                            event.target.seekTo?.(dur, true);
+                          }
+                          event.target.playVideo?.();
                         }
-                        event.target.playVideo?.();
-                      }
-                    } catch {}
-                  }, 150);
+                      } catch {}
+                    }, 150);
+                  }
                   return;
                 }
                 // Ignore transient seek pause events so controls NEVER pop up after double-tap seek
@@ -1490,17 +1495,20 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   stalledTicks += 1;
                 } else {
                   stalledTicks = 0;
+                  setIsLiveStopped(false);
                 }
                 lastCheckedTime = curr;
                 if (stalledTicks >= 2) {
                   stalledTicks = 0;
+                  setIsLiveStopped(true);
                   forceLiveEdgeReload();
                 }
                 return;
               }
 
-              // If paused (2), unstarted (-1), cued (5), or ended (0) while visible, resume immediately
+              // If paused (2), unstarted (-1), cued (5), or ended (0) while visible, show recovery Play & auto-resume
               if (state !== 3) {
+                setIsLiveStopped(true);
                 stalledTicks += 1;
                 resumeLivePlayback(true);
                 if (stalledTicks >= 2) {
@@ -1588,6 +1596,37 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         }
         setIsControlsVisible(true);
       }
+    });
+  };
+
+  const handleLiveEdgeResume = () => {
+    claimGlobalActivePlayer(playerContainerId.current);
+    setIsLiveStopped(false);
+    setIsBufferingOrStarting(true);
+    safeCallPlayer((p) => {
+      try {
+        const targetLabel = selectedQualityRef.current || '1080p HD';
+        const targetObj = QUALITY_OPTIONS.find((o) => o.label === targetLabel);
+        const qualityValue = targetObj && targetObj.value !== 'default' ? targetObj.value : 'hd1080';
+        if (p.loadVideoById) {
+          p.loadVideoById({
+            videoId: safeVideoId,
+            suggestedQuality: qualityValue,
+          });
+        } else {
+          p.playVideo?.();
+        }
+        const iframe = containerRef.current?.querySelector('iframe');
+        iframe?.contentWindow?.postMessage(
+          JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+          '*'
+        );
+      } catch {
+        p.playVideo?.();
+      }
+      isPlayingRef.current = true;
+      setIsPlaying(true);
+      onPlayStateChangeRef.current?.(true);
     });
   };
 
@@ -2330,6 +2369,44 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
               )}
             </button>
+        </div>
+      )}
+
+      {/* 4b. Live Stream Recovery Play Button (Shown ONLY if live stream accidentally stopped/paused) */}
+      {isLive &&
+        isLiveStopped &&
+        !isInNativePip &&
+        !isBufferingOrStarting &&
+        isPlayerReady &&
+        authStatus === 'authorized' && (
+        <div
+          className="absolute inset-0 z-25 flex items-center justify-center pointer-events-none bg-black/20"
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (Date.now() - lastTouchHandledTimeRef.current < 600) {
+                return;
+              }
+              handleLiveEdgeResume();
+            }}
+            onTouchStart={(e) => {
+              e.stopPropagation();
+              lastTouchHandledTimeRef.current = Date.now();
+            }}
+            onTouchEnd={(e) => {
+              e.stopPropagation();
+              lastTouchHandledTimeRef.current = Date.now();
+              handleLiveEdgeResume();
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-zinc-950/90 text-white flex items-center justify-center border border-white/15 hover:border-white/35 hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer pointer-events-auto shadow-lg"
+            title="Resume Live Stream"
+            aria-label="Resume Live Stream"
+          >
+            <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
+          </button>
         </div>
       )}
 
