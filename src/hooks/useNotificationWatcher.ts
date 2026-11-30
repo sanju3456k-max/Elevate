@@ -99,8 +99,9 @@ export function useNotificationWatcher({
       return;
     }
 
-    // After hydration settles, only pop up genuinely live updates created around/after app open
-    const liveThresholdMs = appOpenedAtRef.current - 2 * 60 * 1000;
+    // After hydration settles, only pop up genuinely live updates created AFTER app open
+    // so previously missed updates never burst as pop-ups on launch.
+    const liveThresholdMs = appOpenedAtRef.current;
     const unreadUnseen = notifs.filter((n) => {
       if (n.read || readSet.has(n.id) || seenSet.has(n.id)) return false;
       const ts = new Date(n.timestamp).getTime();

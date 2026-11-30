@@ -255,6 +255,7 @@ import { HomeDashboard } from './components/home/HomeDashboard';
 import { NotificationsView } from './components/notifications/NotificationsView';
 import { CreatePostModal } from './components/admin/CreatePostModal';
 import { useNotificationWatcher } from './hooks/useNotificationWatcher';
+import { initNativePushNotifications } from './lib/pushNotificationBridge';
 import { setAppThemeColor } from './lib/appThemeColor';
 import { LmsProvider, useApp } from './lms/LmsContext';
 import { secureStorage } from './lib/secureStorage';
@@ -350,6 +351,17 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
     isMaster,
     isAppLoaded,
   });
+
+  useEffect(() => {
+    if (!isAppLoaded) return;
+    initNativePushNotifications(enrolledBatchIds, (data) => {
+      if (data?.actionTab) {
+        onNavigateTab(data.actionTab as ActiveTab);
+      } else {
+        onNavigateTab('notifications');
+      }
+    }).catch(() => {});
+  }, [isAppLoaded, enrolledBatchIds, onNavigateTab]);
 
   return null;
 };

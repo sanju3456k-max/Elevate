@@ -28,6 +28,7 @@ import {
 import { hydrateQuestionsForTest } from '../lib/questionCatalogService';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
 import { listenerManager } from '../lib/listenerManager';
+import { triggerAdminPushBroadcast } from '../lib/pushNotificationBridge';
 import { DEFAULT_HIGH_RES_BANNER } from '../components/lms/batches/BatchThumbnailPicker';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, arrayUnion } from 'firebase/firestore';
@@ -1323,7 +1324,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {}
       return next;
     });
-    syncLectureToFirestore(newLecture.batchId, newLecture).catch((err: any) => {
+    syncLectureToFirestore(newLecture.batchId, newLecture)
+      .then(() => {
+        triggerAdminPushBroadcast({
+          title: 'New Video Lecture',
+          body: newLecture.title,
+          batchId: newLecture.batchId,
+          data: { actionTab: 'batches', batchId: newLecture.batchId },
+        }).catch(() => {});
+      })
+      .catch((err: any) => {
       pendingLocalLecturesRef.current.delete(newLecture.id);
       showSecurityToast(
         `Could not save lecture to cloud: ${err?.code || err?.message || 'Permission or validation error'}`
@@ -1673,9 +1683,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         doc(db, 'master_catalog', 'lms_announcements'),
         sanitizeForFirestore({ list: next, updatedAt: new Date().toISOString() }),
         { merge: true }
-      ).catch((err) => {
-        console.warn('Failed to sync announcement to Firestore:', err);
-      });
+      )
+        .then(() => {
+          triggerAdminPushBroadcast({
+            title: newAnn.title || 'New Announcement',
+            body: newAnn.message || 'Tap to view update',
+            batchId: newAnn.batchId,
+            data: { actionTab: 'notifications' },
+          }).catch(() => {});
+        })
+        .catch((err) => {
+          console.warn('Failed to sync announcement to Firestore:', err);
+        });
       return next;
     });
     showSecurityToast('Broadcast post published');
@@ -2600,6 +2619,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, error: data.error || 'Failed to start live class' };
       }
       await refreshLiveClasses();
+      const targetBatch = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds[0] : undefined;
+      triggerAdminPushBroadcast({
+        title: `🔴 LIVE NOW: ${params.title}`,
+        body: params.description || `${params.instructorName || 'Faculty'} started a live class.`,
+        batchId: targetBatch,
+        data: { actionTab: 'live-classes' },
+      }).catch(() => {});
       return { success: true, liveClass: data.liveClass as LiveClassSession };
     } catch {
       return { success: false, error: 'Live server unreachable on localhost:3000.' };
