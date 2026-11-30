@@ -722,12 +722,6 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 <h3 className="text-[15px] sm:text-base lg:text-sm font-extrabold text-slate-900 dark:text-white truncate">
                   Live Chat
                 </h3>
-                {isChatMuted && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold shrink-0">
-                    <MessageSquareOff className="w-3 h-3" />
-                    <span>Muted</span>
-                  </span>
-                )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {user.role === 'admin' && (
