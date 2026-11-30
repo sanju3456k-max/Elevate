@@ -66,7 +66,9 @@ import {
   getAssignedRemedialTestsForStudent, 
   materializeRemedialTest, 
   fetchCloudAssignedRemedialTests,
+  fetchMasterDispatchLedgerFromCloud,
   getMasterDispatchLedger,
+  isMasterUser,
   isMasterTest,
   isRemedialTest,
   isGuestUser,
@@ -329,6 +331,14 @@ export const TestList: React.FC<TestListProps> = ({
         .catch(() => {});
     }
 
+    if (isMasterUser(currentUser)) {
+      fetchMasterDispatchLedgerFromCloud()
+        .then(() => {
+          setRemedialUpdateCounter((c) => c + 1);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       window.removeEventListener('remedial-tests-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
@@ -336,11 +346,13 @@ export const TestList: React.FC<TestListProps> = ({
   }, [currentUser?.uid, currentUser?.email]);
 
   const assignedRemedialTests = useMemo(() => {
+    const isMaster = isMasterUser(currentUser);
+    const isGuest = isGuestUser(currentUser);
     const activeUid = (currentUser?.uid || '').trim();
     const activeEmail = (currentUser?.email || '').trim().toLowerCase();
     const emailSlug = activeEmail.replace(/[@.]/g, '_');
 
-    if (!activeUid && !activeEmail) return [];
+    if (!activeUid && !activeEmail && !isMaster) return [];
 
     // Master Dispatch Ledger lookup for definitive revoked/unassigned status
     const ledger = getMasterDispatchLedger();
@@ -353,13 +365,17 @@ export const TestList: React.FC<TestListProps> = ({
       ...(emailSlug ? getAssignedRemedialTestsForStudent(emailSlug) : []),
     ];
 
+    const availableBatchIds = new Set(tests.map((t) => t.batchId).filter(Boolean));
+
     // 2. Lookup matches in Master Dispatch Ledger specifically targeted to this student
     const ledgerMatches = ledger.filter((item) => {
       if (!item || item.isUnassigned || unassignedSet.has(item.id)) return false;
+      if (isMaster) return true;
       const targetId = (item.studentId || '').trim();
       const targetEmail = (item.studentEmail || '').trim().toLowerCase();
       if (activeUid && targetId === activeUid) return true;
       if (activeEmail && (targetId === activeEmail || targetEmail === activeEmail || targetId === emailSlug)) return true;
+      if (isGuest && item.isGuest && item.batchId && (availableBatchIds.size === 0 || availableBatchIds.has(item.batchId))) return true;
       return false;
     });
 
@@ -373,7 +389,7 @@ export const TestList: React.FC<TestListProps> = ({
     });
 
     return uniqueList;
-  }, [currentUser, remedialUpdateCounter]);
+  }, [currentUser, tests, remedialUpdateCounter]);
 
   // Materialize assigned personalized tests into full MathTests for display in the main library grid
   const materializedRemedialTests: MathTest[] = useMemo(() => {
@@ -628,9 +644,12 @@ export const TestList: React.FC<TestListProps> = ({
       if (seenIds.has(test.id)) return false;
       seenIds.add(test.id);
 
-      // Remedial personalized tests are student-specific; show if assigned to current user
+      // Remedial personalized tests are student-specific; show if assigned to current user or if master user
       if (isRemedialTest(test)) {
-        const isAssigned = (test as any).remedialAssignment?.studentId === (currentUser?.uid || '') ||
+        const isMaster = isMasterUser(currentUser);
+        const isAssigned =
+          isMaster ||
+          (test as any).remedialAssignment?.studentId === (currentUser?.uid || '') ||
           (test.id && assignedRemedialTests.some((a) => a.id === test.id));
         if (!isAssigned) {
           return false;

@@ -87,15 +87,23 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   const [isTheatreFullscreen, setIsTheatreFullscreen] = useState(false);
   const [isFullscreenChatOpen, setIsFullscreenChatOpen] = useState(true);
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+  const [isInputFocused, setIsInputFocused] = useState(false);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const initialWindowHeightRef = useRef<number>(typeof window !== 'undefined' ? window.innerHeight : 0);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (initialWindowHeightRef.current === 0) {
+      initialWindowHeightRef.current = window.innerHeight;
+    }
     const updateViewportHeight = () => {
       const isTouchOrAndroid = isNativeAndroid() || ('ontouchstart' in window);
       const vv = window.visualViewport;
+      const baseHeight = initialWindowHeightRef.current || window.innerHeight;
       if (vv) {
-        const keyboardActive = vv.height < window.innerHeight - 80;
+        const keyboardActive =
+          vv.height < window.innerHeight - 80 ||
+          (baseHeight > 0 && window.innerHeight < baseHeight - 100);
         setIsKeyboardOpen(keyboardActive);
         // Apply on mobile portrait OR any touch/Android device when keyboard is active (including landscape tablets)
         if (window.innerWidth < 1024 || (isTouchOrAndroid && keyboardActive)) {
@@ -104,8 +112,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
           setViewportHeight(null);
         }
       } else {
+        const keyboardActive = baseHeight > 0 && window.innerHeight < baseHeight - 100;
         setViewportHeight(null);
-        setIsKeyboardOpen(false);
+        setIsKeyboardOpen(keyboardActive);
       }
     };
     updateViewportHeight();
@@ -1035,9 +1044,9 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               className={`${
                 isMobileChatCollapsed && !isTheatreFullscreen ? 'hidden lg:block' : ''
               } relative px-3.5 shrink-0 bg-white dark:bg-[#0b0c10] lg:bg-transparent transition-all ${
-                isKeyboardOpen
+                isKeyboardOpen || isInputFocused
                   ? 'pt-2 pb-4 sm:pb-5'
-                  : 'py-2 pb-[max(1rem,env(safe-area-inset-bottom,1rem))]'
+                  : 'pt-2 pb-[max(1rem,env(safe-area-inset-bottom,1rem))]'
               }`}
             >
               {showEmojiPicker && (
@@ -1081,6 +1090,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     onFocus={() => {
+                      setIsInputFocused(true);
                       requestAnimationFrame(() => {
                         if (typeof window !== 'undefined') window.scrollTo(0, 0);
                         if (theatreRef.current) theatreRef.current.scrollTop = 0;
@@ -1091,6 +1101,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                       }, 100);
                     }}
                     onBlur={() => {
+                      setIsInputFocused(false);
                       resetScrollToTop();
                     }}
                     onKeyDown={(e) => {
