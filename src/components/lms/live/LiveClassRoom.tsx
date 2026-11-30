@@ -89,6 +89,17 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
 
   const wsRef = useRef<WebSocket | null>(null);
   const chatScrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+
+  const dismissSoftKeyboardIfNeeded = () => {
+    const isTouchOrMobile = isNativeAndroid() || ('ontouchstart' in window) || (typeof window !== 'undefined' && window.innerWidth < 1024);
+    if (isTouchOrMobile) {
+      chatInputRef.current?.blur();
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    }
+  };
 
   useBackHandler({
     id: `live_class_room_${liveClass.id}`,
@@ -380,9 +391,14 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
-    if (!text || isStreamEnded || isSending) return;
+    if (!text) {
+      dismissSoftKeyboardIfNeeded();
+      return;
+    }
+    if (isStreamEnded || isSending) return;
     if (isChatMuted && user.role !== 'admin') return;
 
+    dismissSoftKeyboardIfNeeded();
     setIsSending(true);
     setChatInput('');
     setShowEmojiPicker(false);
@@ -946,9 +962,19 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                     <Smile className="w-[18px] h-[18px] lg:w-4 lg:h-4" />
                   </button>
                   <input
+                    ref={chatInputRef}
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        if (!chatInput.trim()) {
+                          e.preventDefault();
+                          dismissSoftKeyboardIfNeeded();
+                        }
+                      }
+                    }}
+                    enterKeyHint="send"
                     placeholder={`Chat as ${resolvedSenderName}...`}
                     maxLength={500}
                     className="flex-1 px-1.5 py-1 bg-transparent text-sm lg:text-xs text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 border-none outline-none"
@@ -956,6 +982,11 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                   <button
                     type="submit"
                     disabled={!chatInput.trim() || isSending}
+                    onTouchEnd={() => {
+                      if (chatInput.trim()) {
+                        dismissSoftKeyboardIfNeeded();
+                      }
+                    }}
                     className="p-2 rounded-full bg-[#0b57d0] text-white disabled:opacity-65 border-none outline-none cursor-pointer transition hover:scale-105 active:scale-95 shrink-0"
                     title="Send Reply"
                   >
