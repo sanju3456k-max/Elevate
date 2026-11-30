@@ -839,48 +839,36 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   showControlsForDuration(5000);
                 }
 
-                // Enforce maximum available quality as soon as streaming starts
-                try {
-                  const targetLabel = selectedQualityRef.current || '1080p HD';
-                  const targetObj = QUALITY_OPTIONS.find((o) => o.label === targetLabel);
-                  const qualityValue = targetObj && targetObj.value !== 'default' ? targetObj.value : 'hd1080';
-                  if (event.target.setPlaybackQualityRange) {
-                    event.target.setPlaybackQualityRange(qualityValue, 'highres');
-                  }
-                  if (event.target.setPlaybackQuality) {
-                    event.target.setPlaybackQuality(qualityValue);
-                  }
-                  const iframe = containerRef.current?.querySelector('iframe');
-                  if (iframe?.contentWindow) {
-                    iframe.contentWindow.postMessage(JSON.stringify({
-                      event: 'command',
-                      func: 'setPlaybackQuality',
-                      args: [qualityValue]
-                    }), '*');
-                    iframe.contentWindow.postMessage(JSON.stringify({
-                      event: 'command',
-                      func: 'setPlaybackQualityRange',
-                      args: [qualityValue, 'highres']
-                    }), '*');
-                  }
-                  if (event.target.getAvailableQualityLevels) {
-                    const levels = event.target.getAvailableQualityLevels();
-                    if (Array.isArray(levels) && levels.length > 0) {
-                      setAvailableQualityLevels(levels);
+                // Enforce maximum available quality only on initial start (avoid DASH audio/video glitch on resume)
+                if (isInitialStart) {
+                  try {
+                    const targetLabel = selectedQualityRef.current || '1080p HD';
+                    const targetObj = QUALITY_OPTIONS.find((o) => o.label === targetLabel);
+                    const qualityValue = targetObj && targetObj.value !== 'default' ? targetObj.value : 'hd1080';
+                    if (event.target.setPlaybackQualityRange) {
+                      event.target.setPlaybackQualityRange(qualityValue, 'highres');
+                    } else if (event.target.setPlaybackQuality) {
+                      event.target.setPlaybackQuality(qualityValue);
                     }
-                  }
+                    if (event.target.getAvailableQualityLevels) {
+                      const levels = event.target.getAvailableQualityLevels();
+                      if (Array.isArray(levels) && levels.length > 0) {
+                        setAvailableQualityLevels(levels);
+                      }
+                    }
 
-                  // Force captions off if not explicitly toggled on by user
-                  if (!captionsEnabledRef.current) {
-                    if (event.target.unloadModule) {
-                      event.target.unloadModule('captions');
+                    // Force captions off if not explicitly toggled on by user
+                    if (!captionsEnabledRef.current) {
+                      if (event.target.unloadModule) {
+                        event.target.unloadModule('captions');
+                      }
+                      if (event.target.setOption) {
+                        event.target.setOption('captions', 'track', {});
+                        event.target.setOption('captions', 'reload', false);
+                      }
                     }
-                    if (event.target.setOption) {
-                      event.target.setOption('captions', 'track', {});
-                      event.target.setOption('captions', 'reload', false);
-                    }
-                  }
-                } catch {}
+                  } catch {}
+                }
               } else if (event.data === 2) {
                 // In Live Mode, never stay stuck paused while visible & active (e.g. after background/focus transition)
                 if (isLive && typeof document !== 'undefined' && !document.hidden && globalActivePlayerId === playerContainerId.current) {

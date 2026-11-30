@@ -114,6 +114,8 @@ public class MediaPlaybackService extends Service {
             );
             channel.setDescription("Keeps live classes and video audio playing in the background");
             channel.setShowBadge(false);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(channel);

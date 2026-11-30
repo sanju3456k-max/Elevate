@@ -3378,7 +3378,7 @@ export async function fetchTestLeaderboard(
             if (g.userId && g.displayName) {
               cloudEntries.push({
                 userId: String(g.userId),
-                userName: `${String(g.displayName)} (Guest)`,
+                userName: String(g.displayName),
                 userEmail: '',
                 score: typeof g.score === 'number' ? g.score : 0,
                 totalPoints: typeof g.maxScore === 'number' ? g.maxScore : 200,

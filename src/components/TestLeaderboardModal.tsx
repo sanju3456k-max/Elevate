@@ -38,6 +38,29 @@ interface TestLeaderboardModalProps {
   onClose: () => void;
 }
 
+const isGuestLeaderboardEntry = (e: any): boolean =>
+  Boolean(
+    e?.isGuest ||
+      String(e?.userId || '').startsWith('guest') ||
+      /\(Guest\)\s*$/i.test(String(e?.userName || ''))
+  );
+
+const formatLeaderboardDisplayName = (name?: string): string =>
+  String(name || '').replace(/\s*\(Guest\)\s*$/i, '').trim() || 'Student';
+
+const renderGuestBadge = (entry: any) => {
+  if (!isGuestLeaderboardEntry(entry)) return null;
+  return (
+    <span
+      title="Guest User"
+      aria-label="Guest User"
+      className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-200/90 dark:bg-zinc-700/90 text-slate-600 dark:text-zinc-300 text-[9px] font-black leading-none shrink-0 border-0 select-none"
+    >
+      G
+    </span>
+  );
+};
+
 // Deterministic vibrant avatar background color by student name
 const getAvatarBgColor = (name: string) => {
   const colors = [
@@ -410,10 +433,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                           </span>
                         </div>
                         <div 
-                          className="font-bold text-[11px] sm:text-xs lg:text-[12.5px] text-slate-900 dark:text-zinc-100 text-center leading-tight break-words line-clamp-2 w-full px-0.5"
-                          title={top2.userName}
+                          className="font-bold text-[11px] sm:text-xs lg:text-[12.5px] text-slate-900 dark:text-zinc-100 text-center leading-tight break-words line-clamp-2 w-full px-0.5 flex items-center justify-center gap-1"
+                          title={formatLeaderboardDisplayName(top2.userName)}
                         >
-                          {top2.userName}
+                          <span className="truncate">{formatLeaderboardDisplayName(top2.userName)}</span>
+                          {renderGuestBadge(top2)}
                         </div>
                         <div className="text-[10px] sm:text-[11px] font-extrabold text-amber-700 dark:text-amber-400 font-mono">
                           {top2.percentage}%
@@ -450,10 +474,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                           </span>
                         </div>
                         <div 
-                          className="font-black text-xs sm:text-sm lg:text-[13.5px] text-slate-900 dark:text-zinc-100 text-center leading-tight break-words line-clamp-2 w-full px-0.5"
-                          title={top1.userName}
+                          className="font-black text-xs sm:text-sm lg:text-[13.5px] text-slate-900 dark:text-zinc-100 text-center leading-tight break-words line-clamp-2 w-full px-0.5 flex items-center justify-center gap-1"
+                          title={formatLeaderboardDisplayName(top1.userName)}
                         >
-                          {top1.userName}
+                          <span className="truncate">{formatLeaderboardDisplayName(top1.userName)}</span>
+                          {renderGuestBadge(top1)}
                         </div>
                         <div className="text-[11px] sm:text-xs font-black text-amber-700 dark:text-amber-400 font-mono">
                           {top1.percentage}%
@@ -489,10 +514,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                           </span>
                         </div>
                         <div 
-                          className="font-bold text-[11px] sm:text-xs lg:text-[12.5px] text-slate-900 dark:text-zinc-100 text-center leading-tight break-words line-clamp-2 w-full px-0.5"
-                          title={top3.userName}
+                          className="font-bold text-[11px] sm:text-xs lg:text-[12.5px] text-slate-900 dark:text-zinc-100 text-center leading-tight break-words line-clamp-2 w-full px-0.5 flex items-center justify-center gap-1"
+                          title={formatLeaderboardDisplayName(top3.userName)}
                         >
-                          {top3.userName}
+                          <span className="truncate">{formatLeaderboardDisplayName(top3.userName)}</span>
+                          {renderGuestBadge(top3)}
                         </div>
                         <div className="text-[10px] sm:text-[11px] font-extrabold text-amber-700 dark:text-amber-400 font-mono">
                           {top3.percentage}%
@@ -696,8 +722,9 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                         <div className="min-w-0 space-y-0.5 sm:space-y-1 flex-1">
                           <div className="flex items-center gap-1.5 sm:gap-2">
                             <span className="text-xs sm:text-sm md:text-base font-black text-slate-900 dark:text-zinc-100 truncate">
-                              {entry.userName}
+                              {formatLeaderboardDisplayName(entry.userName)}
                             </span>
+                            {renderGuestBadge(entry)}
                             {isCurrentUser && (
                               <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full text-[8.5px] sm:text-[9px] font-black bg-[#0b57d0] text-white shrink-0">
                                 YOU
@@ -771,8 +798,9 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                         <div className="min-w-0 space-y-0.5 sm:space-y-1 flex-1">
                           <div className="flex items-center gap-1.5 sm:gap-2">
                             <span className="text-xs sm:text-sm md:text-base font-black text-slate-900 dark:text-zinc-100 truncate">
-                              {summary.currentUserEntry.userName}
+                              {formatLeaderboardDisplayName(summary.currentUserEntry.userName)}
                             </span>
+                            {renderGuestBadge(summary.currentUserEntry)}
                             <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full text-[8.5px] sm:text-[9px] font-black bg-[#0b57d0] text-white shrink-0">
                               YOU
                             </span>

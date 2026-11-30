@@ -138,6 +138,7 @@ public class MainActivity extends BridgeActivity {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 WebView webView = getBridge().getWebView();
                 webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                webView.setSoundEffectsEnabled(false);
 
                 // 1. Force hardware-accelerated layer for 60-120 FPS rendering
                 webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
