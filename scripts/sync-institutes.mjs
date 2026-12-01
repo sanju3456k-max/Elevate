@@ -6,6 +6,10 @@ const rootDir = process.cwd();
 const institutesDir = path.join(rootDir, 'institutes');
 const androidTenantsDir = path.join(rootDir, 'android', 'tenants');
 const publicTenantsDir = path.join(rootDir, 'public', 'assets', 'tenants');
+const APK_RELEASE_ORIGIN = (
+  process.env.VITE_APK_RELEASE_ORIGIN ||
+  'https://github.com/sanju3456k-max/Elevate/releases/latest/download'
+).replace(/\/+$/, '');
 
 export function syncInstitutes({ filterTarget } = {}) {
   if (!fs.existsSync(institutesDir)) {
@@ -192,7 +196,7 @@ with Image.open(src) as img:
       `https://github.com/sanju3456k/elevate-android/releases/latest/download/${flavor}-release.apk`;
     const tenantAbsoluteApkUrl = tenantApkUrlRaw.startsWith('http')
       ? tenantApkUrlRaw
-      : `https://labselevate.vercel.app/${tenantApkUrlRaw.replace(/^\.\//, '')}`;
+      : `${APK_RELEASE_ORIGIN}/${tenantApkUrlRaw.replace(/^\.\//, '')}`;
 
     generatedEntries.push({
       id: cfg.instituteId,
@@ -273,7 +277,7 @@ with Image.open(src) as img:
       appName: 'Elevate',
       versionName: elevateVersion,
       versionCode: elevateVersionCode,
-      apkUrl: 'https://labselevate.vercel.app/elevate.apk',
+      apkUrl: `${APK_RELEASE_ORIGIN}/elevate.apk`,
       sizeLabel: elevateSizeLabel,
       updatedAt: new Date().toISOString(),
     },

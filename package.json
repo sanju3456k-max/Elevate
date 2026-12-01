@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.2.3",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -17,7 +17,8 @@
     "test:bot:purge": "tsx scripts/synthetic-tester/purge.ts",
     "institutes:sync": "node scripts/sync-institutes.mjs",
     "institutes:apk": "node scripts/build-tenant-apk.mjs",
-    "institutes:rules": "node scripts/generate-tenant-rules.mjs"
+    "institutes:rules": "node scripts/generate-tenant-rules.mjs",
+    "apks:publish": "node scripts/upload-apks-github.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",

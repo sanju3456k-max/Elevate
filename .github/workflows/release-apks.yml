@@ -1,0 +1,34 @@
+name: Publish Android APKs to GitHub Releases
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'public/*.apk'
+      - 'public/app-version.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: 'apk-releases'
+  cancel-in-progress: true
+
+jobs:
+  publish-apks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Publish APKs to apk-latest Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/upload-apks-github.mjs

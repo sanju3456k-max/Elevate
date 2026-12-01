@@ -48,12 +48,25 @@ import {
 } from 'firebase/firestore';
 import { listenerManager } from './listenerManager';
 import {
+  PRIMARY_WORKSPACE_ID,
   isMasterWorkspaceMember,
   canEmailUnlockInstituteWeb,
   getActiveAppInstituteIdOrPrimary,
 } from './masterWorkspace';
 
 import { APP_BRAND } from '../config/appBrand';
+import { isFeatureEnabled } from '../config/featureSwitches';
+import {
+  isCloudflareApiConfigured,
+  cfFetchAdminCohort,
+  cfSeedLeaderboardEntries,
+  cfListMasterDirectives,
+  cfListStudentDirectives,
+  cfUpsertRemedialDirective,
+  cfPatchRemedialDirective,
+  cfDeleteRemedialDirective,
+  cfPurgeRemedialDirectives,
+} from './cloudflareApiClient';
 
 /**
  * Designated Master Enterprise Account Email
@@ -98,9 +111,10 @@ export function getSharedRemedialDirectivesLocal(): AssignedRemedialTest[] {
 
 export function saveSharedRemedialDirectivesLocal(directives: AssignedRemedialTest[]): void {
   try {
+    const deletedIds = getDeletedRemedialIds();
     const byId = new Map<string, AssignedRemedialTest>();
     directives.forEach((d) => {
-      if (d && d.id) byId.set(d.id, d);
+      if (d && d.id && !deletedIds.has(d.id)) byId.set(d.id, d);
     });
     localStorage.setItem(SHARED_REMEDIAL_DIRECTIVES_KEY, JSON.stringify(Array.from(byId.values())));
   } catch {}
@@ -226,11 +240,296 @@ export function getDeletedRemedialIds(): Set<string> {
  * Record a deleted remedial test ID into the local persistent blacklist.
  */
 export function recordDeletedRemedialId(id: string): void {
+  recordDeletedRemedialIds([id]);
+}
+
+export function recordDeletedRemedialIds(ids: Iterable<string>): void {
   try {
     const set = getDeletedRemedialIds();
-    set.add(id);
-    localStorage.setItem(ELEVATE_DELETED_REMEDIAL_IDS_KEY, JSON.stringify(Array.from(set)));
+    let changed = false;
+    for (const id of ids) {
+      if (id && !set.has(id)) {
+        set.add(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      // Cap local blacklist cleanly while retaining most recent entries
+      const arr = Array.from(set);
+      const trimmed = arr.length > 500 ? arr.slice(arr.length - 500) : arr;
+      localStorage.setItem(ELEVATE_DELETED_REMEDIAL_IDS_KEY, JSON.stringify(trimmed));
+    }
   } catch {}
+}
+
+export function mergeTombstoneDeletedIds(
+  existing: Record<string, string> | undefined,
+  additions: string[],
+  nowIso: string = new Date().toISOString()
+): Record<string, string> {
+  const merged: Record<string, string> = { ...(existing || {}) };
+  additions.forEach((id) => {
+    if (id) merged[id] = nowIso;
+  });
+  const entries = Object.entries(merged);
+  if (entries.length <= 200) return merged;
+  entries.sort((a, b) => new Date(b[1] || 0).getTime() - new Date(a[1] || 0).getTime());
+  return Object.fromEntries(entries.slice(0, 200));
+}
+
+export interface CloudDirectiveDocSnapshot {
+  scopeKey: 'global' | 'catalog' | 'batch';
+  batchId?: string;
+  docExists: boolean;
+  entries: Record<string, any>;
+  deletedIds?: Record<string, string>;
+  purgedBeforeAt?: string;
+}
+
+function getDirectiveTimestampMs(item?: Partial<AssignedRemedialTest> | null): number {
+  if (!item) return 0;
+  const raw = item.updatedAt || item.unassignedAt || item.createdAt || '';
+  const ts = raw ? new Date(raw).getTime() : 0;
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+/**
+ * Pure multi-device reconciliation for Master Console dispatch ledger and cloud directive docs.
+ * Authoritatively applies cloud deletion tombstones & bulk-purge watermarks so deleted/unassigned
+ * directives never resurrect or duplicate across devices.
+ */
+export function reconcileMasterDispatchLedgerWithCloud(params: {
+  localLedger: AssignedRemedialTest[];
+  cloudDocs: CloudDirectiveDocSnapshot[];
+  localDeletedIds: Set<string>;
+  localDismissedIds: Set<string>;
+}): {
+  mergedLedger: AssignedRemedialTest[];
+  newlyDeletedIds: string[];
+  purgedBeforeMsByScope: Record<string, number>;
+} {
+  const { localLedger, cloudDocs, localDeletedIds, localDismissedIds } = params;
+  const allDeletedIds = new Set<string>(localDeletedIds);
+  const newlyDeletedIds = new Set<string>();
+  const purgedBeforeMsByScope: Record<string, number> = {};
+  let globalPurgedBeforeMs = 0;
+
+  const cloudByScopeKey = new Map<string, Set<string>>();
+
+  // 1. Harvest authoritative tombstones & purge watermarks from fetched cloud docs
+  for (const snap of cloudDocs) {
+    if (!snap.docExists) continue;
+    const scopeId = snap.scopeKey === 'batch' ? `batch:${snap.batchId || ''}` : snap.scopeKey;
+    const scopeIds = new Set<string>();
+    Object.values(snap.entries || {}).forEach((raw: any) => {
+      if (raw && raw.id) scopeIds.add(raw.id);
+    });
+    cloudByScopeKey.set(scopeId, scopeIds);
+
+    if (snap.deletedIds && typeof snap.deletedIds === 'object') {
+      Object.keys(snap.deletedIds).forEach((delId) => {
+        if (!delId) return;
+        allDeletedIds.add(delId);
+        if (!localDeletedIds.has(delId)) {
+          newlyDeletedIds.add(delId);
+        }
+      });
+    }
+
+    if (snap.purgedBeforeAt) {
+      const pMs = new Date(snap.purgedBeforeAt).getTime();
+      if (Number.isFinite(pMs) && pMs > 0) {
+        purgedBeforeMsByScope[scopeId] = Math.max(purgedBeforeMsByScope[scopeId] || 0, pMs);
+        if (snap.scopeKey === 'global' || snap.scopeKey === 'catalog') {
+          globalPurgedBeforeMs = Math.max(globalPurgedBeforeMs, pMs);
+        }
+      }
+    }
+  }
+
+  const isSupersededByCloudPurge = (item: AssignedRemedialTest): boolean => {
+    const createdMs = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+    const bId = (item.batchId || (item as any).sourceBatchId || '').trim();
+    const scopePurgeMs = bId
+      ? Math.max(purgedBeforeMsByScope[`batch:${bId}`] || 0, purgedBeforeMsByScope['catalog'] || 0)
+      : globalPurgedBeforeMs;
+
+    if (scopePurgeMs > 0 && createdMs > 0 && createdMs <= scopePurgeMs) {
+      return true;
+    }
+
+    // If this directive's authoritative cloud doc was fetched and exists, and this shared directive is absent from it,
+    // treat absence as deleted on another device unless it was created very recently offline (< 10s ago) and never synced.
+    if (item.isSharedDirective) {
+      const targetScope = bId ? `batch:${bId}` : 'global';
+      const cloudDocSnap = cloudDocs.find(
+        (d) => (bId ? d.scopeKey === 'batch' && d.batchId === bId : d.scopeKey === 'global')
+      );
+      const presentIds = cloudByScopeKey.get(targetScope);
+      if (cloudDocSnap?.docExists && presentIds && !presentIds.has(item.id)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const mergedMap = new Map<string, AssignedRemedialTest>();
+
+  // 2. Apply all live cloud items first (skipping deleted/dismissed/purged items)
+  for (const snap of cloudDocs) {
+    if (!snap.docExists) continue;
+    Object.values(snap.entries || {}).forEach((raw: any) => {
+      if (!raw || !raw.id) return;
+      if (allDeletedIds.has(raw.id) || localDismissedIds.has(raw.id) || raw.deletedFromMaster) {
+        return;
+      }
+      const item = raw as AssignedRemedialTest;
+      const bId = (item.batchId || (item as any).sourceBatchId || '').trim();
+      const createdMs = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+      const scopePurgeMs = bId
+        ? purgedBeforeMsByScope[`batch:${bId}`] || 0
+        : purgedBeforeMsByScope['global'] || 0;
+      if (scopePurgeMs > 0 && createdMs > 0 && createdMs <= scopePurgeMs) {
+        return;
+      }
+
+      const existing = mergedMap.get(item.id);
+      if (!existing || getDirectiveTimestampMs(item) >= getDirectiveTimestampMs(existing)) {
+        mergedMap.set(item.id, item);
+      }
+    });
+  }
+
+  // 3. Reconcile local items WITHOUT resurrecting cloud-deleted or cloud-purged directives,
+  //    and WITHOUT letting older local isUnassigned flags overwrite newer cloud state.
+  for (const localItem of localLedger) {
+    if (!localItem || !localItem.id) continue;
+    if (allDeletedIds.has(localItem.id) || localDismissedIds.has(localItem.id) || (localItem as any).deletedFromMaster) {
+      continue;
+    }
+    if (isSupersededByCloudPurge(localItem)) {
+      newlyDeletedIds.add(localItem.id);
+      allDeletedIds.add(localItem.id);
+      continue;
+    }
+
+    const cloudExisting = mergedMap.get(localItem.id);
+    if (!cloudExisting) {
+      mergedMap.set(localItem.id, localItem);
+    } else {
+      const localTs = getDirectiveTimestampMs(localItem);
+      const cloudTs = getDirectiveTimestampMs(cloudExisting);
+      if (localTs > cloudTs) {
+        mergedMap.set(localItem.id, { ...cloudExisting, ...localItem });
+      }
+    }
+  }
+
+  const mergedLedger = Array.from(mergedMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+
+  return {
+    mergedLedger,
+    newlyDeletedIds: Array.from(newlyDeletedIds),
+    purgedBeforeMsByScope,
+  };
+}
+
+export const ALL_BATCHES_CONTEXT_ID = 'all';
+
+/**
+ * Locally filter non-deprecated workspace tests against the selected Active Batch Context.
+ * Returns all workspace tests when `selectedBatchId === 'all'`.
+ */
+export function filterTestsByActiveBatch(params: {
+  tests: MathTest[];
+  batchTests?: Array<{ id?: string; testId?: string; originalTestId?: string; batchId?: string; title?: string }>;
+  selectedBatchId: string;
+  workspaceId?: string;
+}): MathTest[] {
+  const { tests, batchTests = [], selectedBatchId, workspaceId } = params;
+  const activeWsId = workspaceId || PRIMARY_WORKSPACE_ID;
+  const validWorkspaceTests = (tests || []).filter(
+    (t) =>
+      t &&
+      t.id &&
+      !isDeprecatedTest(t) &&
+      (((t as any).workspaceId || PRIMARY_WORKSPACE_ID) === activeWsId)
+  );
+
+  if (!selectedBatchId || selectedBatchId === ALL_BATCHES_CONTEXT_ID) {
+    return validWorkspaceTests;
+  }
+
+  const linkedIds = new Set<string>();
+  const linkedTitles = new Set<string>();
+  batchTests
+    .filter((bt) => bt && bt.batchId === selectedBatchId && !isDeprecatedTest(bt))
+    .forEach((bt) => {
+      if (bt.id) linkedIds.add(bt.id);
+      if (bt.testId) linkedIds.add(bt.testId);
+      if (bt.originalTestId) linkedIds.add(bt.originalTestId);
+      if (bt.title) linkedTitles.add(bt.title.trim().toLowerCase());
+    });
+
+  return validWorkspaceTests.filter((t) => {
+    const tBatch = ((t as any).batchId || '').trim();
+    if (tBatch === selectedBatchId) return true;
+    if (linkedIds.has(t.id)) return true;
+    if (t.title && linkedTitles.has(t.title.trim().toLowerCase())) return true;
+    return false;
+  });
+}
+
+/**
+ * Strictly filter cohort attempts by the Active Batch Context.
+ * When `selectedBatchId === 'all'`, all attempts are preserved (Global View).
+ */
+export function filterAttemptsByActiveBatch(params: {
+  attempts: TestAttempt[];
+  selectedBatchId: string;
+  enrolledUserIds: Set<string>;
+  enrolledEmails: Set<string>;
+  batchTestIds: Set<string>;
+}): TestAttempt[] {
+  const { attempts, selectedBatchId, enrolledUserIds, enrolledEmails, batchTestIds } = params;
+  if (!selectedBatchId || selectedBatchId === ALL_BATCHES_CONTEXT_ID) {
+    return attempts;
+  }
+
+  return attempts.filter((a) => {
+    if (!a) return false;
+    const attBatchId = ((a as any).batchId || '').trim();
+    if (attBatchId === selectedBatchId) return true;
+    if (a.testId && batchTestIds.has(a.testId)) return true;
+    const isGuest = Boolean((a as any).isGuest);
+    if (!isGuest) {
+      if (a.userId && enrolledUserIds.has(a.userId)) return true;
+      if (a.userEmail && enrolledEmails.has(a.userEmail.toLowerCase())) return true;
+    }
+    return false;
+  });
+}
+
+/**
+ * Filter Master Dispatch Ledger entries locally by workspace and Active Batch Context.
+ */
+export function filterDispatchLedgerByActiveBatch(
+  ledger: AssignedRemedialTest[],
+  selectedBatchId: string,
+  workspaceId?: string
+): AssignedRemedialTest[] {
+  const activeWsId = workspaceId || PRIMARY_WORKSPACE_ID;
+  const scoped = (ledger || []).filter(
+    (d) => d && (((d as any).workspaceId || PRIMARY_WORKSPACE_ID) === activeWsId)
+  );
+  if (!selectedBatchId || selectedBatchId === ALL_BATCHES_CONTEXT_ID) {
+    return scoped;
+  }
+  return scoped.filter(
+    (d) => ((d.batchId || (d as any).sourceBatchId || '').trim()) === selectedBatchId
+  );
 }
 
 /**
@@ -1186,10 +1485,14 @@ export function getMasterDispatchLedger(): AssignedRemedialTest[] {
 }
 
 /**
- * Asynchronously fetch the entire Master Dispatch Ledger from Cloud Firestore (MASTER_REMEDIAL_CATALOG).
- * Merges with local ledger so tests dispatched across devices or sessions are never lost.
+ * Asynchronously fetch the authoritative Master Dispatch Ledger from Cloud Firestore:
+ * - Reads MASTER_REMEDIAL_CATALOG, MASTER_REMEDIAL_DIRECTIVES, AND all REMEDIAL_BATCH_<id> docs.
+ * - Applies cloud deletion tombstones (deletedIds + purgedBeforeAt) & newest-timestamp precedence so
+ *   unassigns/deletions on another Master device immediately take effect with zero duplication/resurrection.
  */
-export async function fetchMasterDispatchLedgerFromCloud(): Promise<AssignedRemedialTest[]> {
+export async function fetchMasterDispatchLedgerFromCloud(
+  workspaceBatchIds?: string[]
+): Promise<AssignedRemedialTest[]> {
   const local = getMasterDispatchLedger();
   const deletedIds = getDeletedRemedialIds();
   const dismissedIds = getMasterDismissedLedgerIds();
@@ -1204,135 +1507,175 @@ export async function fetchMasterDispatchLedgerFromCloud(): Promise<AssignedReme
   if (isOfflineLocalOnlyMode()) return filteredLocal;
 
   try {
-    const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-    const snap = await getDoc(catalogDocRef).catch(() => null);
-    if (snap && snap.exists()) {
-      const data = snap.data();
-      const allAsgs: Record<string, any> = { ...(data.assignments || {}) };
+    if (!auth.currentUser && typeof (auth as any).authStateReady === 'function') {
+      await (auth as any).authStateReady().catch(() => {});
+    }
 
+    // Phase 2: Cloudflare D1 strongly consistent master dispatch ledger
+    let cfD1Empty = false;
+    if (auth.currentUser && isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      const cfData = await cfListMasterDirectives({
+        workspaceId: getActiveAppInstituteIdOrPrimary(),
+        batchIds: workspaceBatchIds,
+      });
+      if (cfData) {
+        const hasD1State =
+          cfData.directives.length > 0 ||
+          cfData.deletedIds.length > 0 ||
+          Object.keys(cfData.purgedBeforeByScope || {}).length > 0;
+        if (hasD1State) {
+          const entriesMap: Record<string, any> = {};
+          cfData.directives.forEach((d: any) => {
+            if (d?.id) entriesMap[d.id] = d;
+          });
+          const deletedMap: Record<string, string> = {};
+          const nowStr = new Date().toISOString();
+          cfData.deletedIds.forEach((id) => {
+            deletedMap[id] = nowStr;
+          });
+          const d1Docs: CloudDirectiveDocSnapshot[] = [
+            {
+              scopeKey: 'global',
+              docExists: true,
+              entries: entriesMap,
+              deletedIds: deletedMap,
+              purgedBeforeAt: cfData.purgedBeforeByScope?.global,
+            },
+          ];
+          Object.entries(cfData.purgedBeforeByScope || {}).forEach(([scopeKey, purgedAt]) => {
+            if (scopeKey.startsWith('batch:')) {
+              d1Docs.push({
+                scopeKey: 'batch',
+                batchId: scopeKey.slice(6),
+                docExists: true,
+                entries: {},
+                purgedBeforeAt: purgedAt,
+              });
+            }
+          });
+          const reconciledD1 = reconcileMasterDispatchLedgerWithCloud({
+            localLedger: filteredLocal,
+            cloudDocs: d1Docs,
+            localDeletedIds: deletedIds,
+            localDismissedIds: dismissedIds,
+          });
+          if (reconciledD1.newlyDeletedIds.length > 0) {
+            recordDeletedRemedialIds(reconciledD1.newlyDeletedIds);
+            reconciledD1.newlyDeletedIds.forEach((delId) => removeAssignedRemedialTestForStudent(delId));
+          }
+          localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(reconciledD1.mergedLedger));
+          saveSharedRemedialDirectivesLocal(
+            reconciledD1.mergedLedger.filter((d) => d.isSharedDirective && !d.isUnassigned)
+          );
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { synced: true } }));
+          }
+          return reconciledD1.mergedLedger;
+        }
+        cfD1Empty = true;
+      }
+    }
+
+    const batchIdSet = new Set<string>();
+    (workspaceBatchIds || []).forEach((bId) => {
+      if (bId && bId !== 'all') batchIdSet.add(bId.trim());
+    });
+    filteredLocal.forEach((item) => {
+      const bId = (item.batchId || (item as any).sourceBatchId || '').trim();
+      if (bId) batchIdSet.add(bId);
+    });
+    getSharedRemedialDirectivesLocal().forEach((item) => {
+      const bId = (item.batchId || (item as any).sourceBatchId || '').trim();
+      if (bId) batchIdSet.add(bId);
+    });
+
+    const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
+    const globalDirRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active');
+    const batchIdsArr = Array.from(batchIdSet);
+    const batchDirRefs = batchIdsArr.map((bId) =>
+      doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${bId.replace(/[/.[\]*~#$]/g, '_')}`, 'summary', 'directives')
+    );
+
+    const [catalogSnap, globalDirSnap, ...batchSnaps] = await Promise.all([
+      getDoc(catalogDocRef).catch(() => null),
+      getDoc(globalDirRef).catch(() => null),
+      ...batchDirRefs.map((ref) => getDoc(ref).catch(() => null)),
+    ]);
+
+    const cloudDocs: CloudDirectiveDocSnapshot[] = [];
+
+    if (catalogSnap) {
+      const data = catalogSnap.exists() ? catalogSnap.data() || {} : {};
+      const allAsgs: Record<string, any> = { ...(data.assignments || {}) };
       Object.keys(data).forEach((k) => {
         if (k.startsWith('assignments.') && typeof data[k] === 'object' && data[k]?.id) {
           const subKey = k.replace('assignments.', '');
           if (!allAsgs[subKey]) allAsgs[subKey] = data[k];
         }
       });
-
-      // Filter out deleted assignments
-      let hadDeletedInCloud = false;
-      Object.keys(allAsgs).forEach((k) => {
-        if (deletedIds.has(k) || (allAsgs[k]?.id && deletedIds.has(allAsgs[k].id))) {
-          hadDeletedInCloud = true;
-          delete allAsgs[k];
-        }
+      cloudDocs.push({
+        scopeKey: 'catalog',
+        docExists: catalogSnap.exists(),
+        entries: allAsgs,
+        deletedIds: data.deletedIds,
+        purgedBeforeAt: data.purgedBeforeAt,
       });
-
-      // If cloud contained deleted tests, clean it up in Firestore
-      if (hadDeletedInCloud && auth.currentUser) {
-        setDoc(catalogDocRef, { assignments: allAsgs, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-      }
-
-      const cloudLedger = (Object.values(allAsgs) as AssignedRemedialTest[]).filter(
-        (a) => a && a.id && !deletedIds.has(a.id) && !dismissedIds.has(a.id) && !(a as any).deletedFromMaster
-      );
-      const map = new Map<string, AssignedRemedialTest>();
-
-      // 1. Put cloud assignments (excluding deleted and dismissed ones)
-      cloudLedger.forEach((a) => {
-        if (a && a.id && !deletedIds.has(a.id) && !dismissedIds.has(a.id) && !(a as any).deletedFromMaster) {
-          map.set(a.id, a);
-        }
-      });
-
-      // 2. Merge local ledger items (preserve local unassigned status if newer)
-      filteredLocal.forEach((a) => {
-        if (!a || !a.id || deletedIds.has(a.id) || dismissedIds.has(a.id) || (a as any).deletedFromMaster) return;
-        if (!map.has(a.id)) {
-          map.set(a.id, a);
-        } else if (a.isUnassigned !== undefined) {
-          const cloudItem = map.get(a.id)!;
-          map.set(a.id, {
-            ...cloudItem,
-            isUnassigned: a.isUnassigned,
-            unassignedAt: a.unassignedAt || cloudItem.unassignedAt,
-          });
-        }
-      });
-
-      const merged = Array.from(map.values());
-      // Sort newest first
-      merged.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-      localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(merged));
-
-      // AUTO-SYNC TO CLOUD: Only push legacy non-shared items if needed; shared directives live in lightweight directive docs.
-      const nonSharedOnly = merged.filter((item) => !item.isSharedDirective);
-      if (!isOfflineLocalOnlyMode() && nonSharedOnly.length > cloudLedger.filter((c) => !c.isSharedDirective).length) {
-        if (!auth.currentUser && typeof (auth as any).authStateReady === 'function') {
-          await (auth as any).authStateReady().catch(() => {});
-        }
-        if (auth.currentUser) {
-          const payload: Record<string, any> = {};
-          nonSharedOnly.forEach((item) => {
-            payload[item.id] = sanitizeForFirestore({
-              ...item,
-              pointers: (item.pointers || []).map((p) => ({
-                sourceTestId: p.sourceTestId,
-                questionIndex: p.questionIndex,
-                originalQuestionId: p.originalQuestionId,
-                topic: p.topic,
-                difficulty: p.difficulty,
-                sourceTestTitle: p.sourceTestTitle,
-                ...(p.originalQuestionId || p.sourceTestId ? {} : { questionData: p.questionData }),
-              })),
-            });
-          });
-          setDoc(catalogDocRef, { assignments: payload, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-        }
-      }
-
-      // Merge any Shared Directives from cloud (MASTER_REMEDIAL_DIRECTIVES)
-      try {
-        const globalDirSnap = await getDoc(doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active')).catch(() => null);
-        if (globalDirSnap && globalDirSnap.exists()) {
-          const dData = globalDirSnap.data() || {};
-          const dirMap = dData.directives || {};
-          Object.values(dirMap).forEach((raw: any) => {
-            if (raw && raw.id && !deletedIds.has(raw.id) && !dismissedIds.has(raw.id) && !raw.deletedFromMaster) {
-              map.set(raw.id, raw as AssignedRemedialTest);
-            }
-          });
-        }
-      } catch {}
-
-      const finalMerged = Array.from(map.values()).sort(
-        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-      );
-      localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(finalMerged));
-      saveSharedRemedialDirectivesLocal(finalMerged.filter((d) => d.isSharedDirective && !d.isUnassigned));
-      return finalMerged;
-    } else if (!isOfflineLocalOnlyMode() && filteredLocal.length > 0) {
-      // If cloud catalog did not exist yet, but local ledger has assignments, push local ledger to cloud!
-      if (!auth.currentUser && typeof (auth as any).authStateReady === 'function') {
-        await (auth as any).authStateReady().catch(() => {});
-      }
-      if (auth.currentUser) {
-        const payload: Record<string, any> = {};
-        filteredLocal.forEach((item) => {
-          payload[item.id] = sanitizeForFirestore({
-            ...item,
-            pointers: (item.pointers || []).map((p) => ({
-              sourceTestId: p.sourceTestId,
-              questionIndex: p.questionIndex,
-              originalQuestionId: p.originalQuestionId,
-              topic: p.topic,
-              difficulty: p.difficulty,
-              sourceTestTitle: p.sourceTestTitle,
-              ...(p.originalQuestionId || p.sourceTestId ? {} : { questionData: p.questionData }),
-            })),
-          });
-        });
-        setDoc(catalogDocRef, { assignments: payload, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-      }
     }
+
+    if (globalDirSnap) {
+      const dData = globalDirSnap.exists() ? globalDirSnap.data() || {} : {};
+      cloudDocs.push({
+        scopeKey: 'global',
+        docExists: globalDirSnap.exists(),
+        entries: dData.directives || {},
+        deletedIds: dData.deletedIds,
+        purgedBeforeAt: dData.purgedBeforeAt,
+      });
+    }
+
+    batchSnaps.forEach((bSnap, idx) => {
+      if (!bSnap) return;
+      const bData = bSnap.exists() ? bSnap.data() || {} : {};
+      cloudDocs.push({
+        scopeKey: 'batch',
+        batchId: batchIdsArr[idx],
+        docExists: bSnap.exists(),
+        entries: bData.directives || {},
+        deletedIds: bData.deletedIds,
+        purgedBeforeAt: bData.purgedBeforeAt,
+      });
+    });
+
+    const reconciled = reconcileMasterDispatchLedgerWithCloud({
+      localLedger: filteredLocal,
+      cloudDocs,
+      localDeletedIds: deletedIds,
+      localDismissedIds: dismissedIds,
+    });
+
+    if (reconciled.newlyDeletedIds.length > 0) {
+      recordDeletedRemedialIds(reconciled.newlyDeletedIds);
+      reconciled.newlyDeletedIds.forEach((delId) => removeAssignedRemedialTestForStudent(delId));
+    }
+
+    localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(reconciled.mergedLedger));
+    saveSharedRemedialDirectivesLocal(
+      reconciled.mergedLedger.filter((d) => d.isSharedDirective && !d.isUnassigned)
+    );
+
+    if (cfD1Empty && reconciled.mergedLedger.length > 0 && auth.currentUser) {
+      Promise.all(
+        reconciled.mergedLedger.slice(0, 100).map((d) =>
+          cfUpsertRemedialDirective(d as unknown as Record<string, unknown>).catch(() => false)
+        )
+      ).catch(() => {});
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { synced: true } }));
+    }
+
+    return reconciled.mergedLedger;
   } catch (err) {
     console.warn('Could not fetch master dispatch ledger from cloud:', err);
   }
@@ -1354,9 +1697,11 @@ export async function toggleRemedialAssignmentStatus(
 
     const wasUnassigned = Boolean(item.isUnassigned);
     const newIsUnassigned = !wasUnassigned;
+    const nowIso = new Date().toISOString();
 
     item.isUnassigned = newIsUnassigned;
-    item.unassignedAt = newIsUnassigned ? new Date().toISOString() : undefined;
+    item.unassignedAt = newIsUnassigned ? nowIso : undefined;
+    item.updatedAt = nowIso;
 
     // 1. Save updated ledger locally
     localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
@@ -1407,9 +1752,19 @@ export async function toggleRemedialAssignmentStatus(
       saveAssignedRemedialTestForStudent({ ...item, isUnassigned: false });
     }
 
-    // 3. Synchronize status with Firestore
+    // 3. Synchronize status with Cloudflare D1 (primary) or Firestore fallback
     if (!isOfflineLocalOnlyMode() && auth.currentUser) {
-      if (item.isSharedDirective) {
+      let syncedToD1 = false;
+      if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+        syncedToD1 = await cfPatchRemedialDirective(assignmentId, {
+          workspaceId: item.workspaceId || getActiveAppInstituteIdOrPrimary(),
+          isUnassigned: newIsUnassigned,
+          unassignedAt: item.unassignedAt,
+          directive: item as unknown as Record<string, unknown>,
+        }).catch(() => false);
+      }
+
+      if (!syncedToD1 && item.isSharedDirective) {
         try {
           const targetRef = getDirectiveCloudTargetRef(item);
           const nowIso = new Date().toISOString();
@@ -1431,7 +1786,7 @@ export async function toggleRemedialAssignmentStatus(
         } catch (err) {
           console.warn('Cloud sync for shared directive toggle notice:', err);
         }
-      } else {
+      } else if (!syncedToD1) {
         try {
           const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
         
@@ -1525,21 +1880,116 @@ export async function toggleRemedialAssignmentStatus(
 }
 
 /**
- * Bulk action: Unassign all dispatched remedial tests in the ledger.
+ * Bulk action: Unassign all dispatched remedial tests matching targetIds (or entire ledger).
+ * Performs atomic per-document cloud updates instead of N sequential writes.
  */
-export async function unassignAllRemedialTests(): Promise<void> {
+export async function unassignAllRemedialTests(targetIds?: string[]): Promise<void> {
   const ledger = getMasterDispatchLedger();
+  const targetSet = targetIds && targetIds.length > 0 ? new Set(targetIds) : null;
+  const nowIso = new Date().toISOString();
+  const modifiedShared: AssignedRemedialTest[] = [];
+  const modifiedLegacy: AssignedRemedialTest[] = [];
+
   for (const asg of ledger) {
+    if (targetSet && !targetSet.has(asg.id)) continue;
     if (!asg.isUnassigned) {
-      await toggleRemedialAssignmentStatus(asg.id);
+      asg.isUnassigned = true;
+      asg.unassignedAt = nowIso;
+      asg.updatedAt = nowIso;
+      if (asg.isSharedDirective) {
+        modifiedShared.push({ ...asg });
+      } else {
+        modifiedLegacy.push({ ...asg });
+      }
     }
+  }
+
+  localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
+
+  // Sync shared directives local cache
+  if (modifiedShared.length > 0) {
+    const modIds = new Set(modifiedShared.map((d) => d.id));
+    saveSharedRemedialDirectivesLocal(getSharedRemedialDirectivesLocal().filter((d) => !modIds.has(d.id)));
+  }
+
+  // Revoke from any local student keys matching modified IDs
+  const allModifiedIds = new Set([...modifiedShared, ...modifiedLegacy].map((d) => d.id));
+  if (allModifiedIds.size > 0) {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('elevate_assigned_tests_')) {
+          try {
+            const raw = localStorage.getItem(k);
+            if (raw) {
+              const list: AssignedRemedialTest[] = JSON.parse(raw);
+              if (Array.isArray(list)) {
+                localStorage.setItem(k, JSON.stringify(list.filter((a) => a && !allModifiedIds.has(a.id))));
+              }
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+  }
+
+  // Group cloud writes: 1 write per affected directive doc + 1 write for legacy catalog if needed
+  if (!isOfflineLocalOnlyMode() && auth.currentUser && allModifiedIds.size > 0) {
+    try {
+      const groupedShared = new Map<string, { ref: any; directivesPatch: Record<string, any> }>();
+      for (const item of modifiedShared) {
+        const bId = (item.batchId || (item as any).sourceBatchId || '').trim();
+        const groupKey = bId || '__global__';
+        if (!groupedShared.has(groupKey)) {
+          groupedShared.set(groupKey, { ref: getDirectiveCloudTargetRef(item), directivesPatch: {} });
+        }
+        groupedShared.get(groupKey)!.directivesPatch[item.id] = sanitizeForFirestore({
+          ...item,
+          isUnassigned: true,
+          unassignedAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+
+      const cloudOps: Promise<any>[] = [];
+      groupedShared.forEach(({ ref, directivesPatch }) => {
+        cloudOps.push(
+          setDoc(ref, { directives: directivesPatch, updatedAt: nowIso }, { merge: true }).catch(() => {})
+        );
+      });
+
+      if (modifiedLegacy.length > 0) {
+        const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
+        const legacyPatch: Record<string, any> = {};
+        modifiedLegacy.forEach((item) => {
+          legacyPatch[item.id] = sanitizeForFirestore({
+            ...item,
+            isUnassigned: true,
+            unassignedAt: nowIso,
+            updatedAt: nowIso,
+          });
+        });
+        cloudOps.push(
+          setDoc(catalogDocRef, { assignments: legacyPatch, updatedAt: nowIso }, { merge: true }).catch(() => {})
+        );
+      }
+
+      await Promise.all(cloudOps);
+    } catch (err) {
+      console.warn('Bulk unassign cloud sync notice:', err);
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { bulkUnassigned: true } }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'remedial-tests-updated' }));
   }
 }
 
 /**
  * Permanently delete a specific dispatched remedial practice test.
  * Scope can be:
- * - 'both': Deletes from both user/student account and Master Console ledger everywhere.
+ * - 'both': Deletes from both user/student account and Master Console ledger everywhere (with cloud tombstone).
  * - 'master_only': Removes from Master Console tracking only; student keeps the test.
  */
 export async function deleteRemedialAssignment(
@@ -1560,27 +2010,56 @@ export async function deleteRemedialAssignment(
 
     const sId = studentId || targetItem?.studentId;
     const sEmail = studentEmail || targetItem?.studentEmail;
+    const nowIso = new Date().toISOString();
 
     if (scope === 'master_only') {
       // In master_only mode, student keeps the test!
-      // In cloud MASTER_REMEDIAL_CATALOG, mark deletedFromMaster: true so it never restores to master
       if (!isOfflineLocalOnlyMode() && auth.currentUser) {
+        let deletedInD1 = false;
+        if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+          deletedInD1 = await cfDeleteRemedialDirective(
+            assignmentId,
+            'master_only',
+            targetItem?.workspaceId || getActiveAppInstituteIdOrPrimary()
+          ).catch(() => false);
+        }
+        if (!deletedInD1) {
         try {
-          const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-          const catSnap = await getDoc(catalogDocRef).catch(() => null);
-          if (catSnap && catSnap.exists()) {
-            const catData = catSnap.data();
-            const currentAsgs: Record<string, any> = { ...(catData.assignments || {}) };
-            if (currentAsgs[assignmentId]) {
-              currentAsgs[assignmentId] = {
-                ...currentAsgs[assignmentId],
-                deletedFromMaster: true,
-              };
-              await setDoc(catalogDocRef, { assignments: currentAsgs, updatedAt: new Date().toISOString() }, { merge: true });
+          if (targetItem?.isSharedDirective) {
+            const targetRef = getDirectiveCloudTargetRef(targetItem);
+            await setDoc(
+              targetRef,
+              {
+                directives: {
+                  [assignmentId]: {
+                    ...sanitizeForFirestore(targetItem),
+                    deletedFromMaster: true,
+                    updatedAt: nowIso,
+                  },
+                },
+                updatedAt: nowIso,
+              },
+              { merge: true }
+            ).catch(() => {});
+          } else {
+            const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
+            const catSnap = await getDoc(catalogDocRef).catch(() => null);
+            if (catSnap && catSnap.exists()) {
+              const catData = catSnap.data();
+              const currentAsgs: Record<string, any> = { ...(catData.assignments || {}) };
+              if (currentAsgs[assignmentId]) {
+                currentAsgs[assignmentId] = {
+                  ...currentAsgs[assignmentId],
+                  deletedFromMaster: true,
+                  updatedAt: nowIso,
+                };
+                await setDoc(catalogDocRef, { assignments: currentAsgs, updatedAt: nowIso }, { merge: true });
+              }
             }
           }
         } catch (err) {
           console.warn('Master-only delete notice:', err);
+        }
         }
       }
 
@@ -1603,79 +2082,94 @@ export async function deleteRemedialAssignment(
       removeAssignedRemedialTestForStudent(assignmentId, emailSlug);
     }
 
-    // 3. Cloud Firestore deletion (1 write for Shared Directive; legacy fallback otherwise)
+    // 3. Cloudflare D1 soft-delete tombstone (primary) or Cloud Firestore deletion + Tombstone fallback
     if (!isOfflineLocalOnlyMode() && auth.currentUser) {
-      if (targetItem?.isSharedDirective) {
+      let deletedInD1 = false;
+      if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+        deletedInD1 = await cfDeleteRemedialDirective(
+          assignmentId,
+          'both',
+          targetItem?.workspaceId || getActiveAppInstituteIdOrPrimary()
+        ).catch(() => false);
+      }
+
+      if (!deletedInD1 && targetItem?.isSharedDirective) {
         try {
           const targetRef = getDirectiveCloudTargetRef(targetItem);
-          await updateDoc(targetRef, {
-            [`directives.${assignmentId}`]: deleteField(),
-            updatedAt: new Date().toISOString(),
-          }).catch(async () => {
-            const snap = await getDoc(targetRef).catch(() => null);
-            if (snap && snap.exists()) {
-              const cur = { ...(snap.data()?.directives || {}) };
-              delete cur[assignmentId];
-              await setDoc(targetRef, { directives: cur, updatedAt: new Date().toISOString() }).catch(() => {});
-            }
+          const snap = await getDoc(targetRef).catch(() => null);
+          const curData = snap && snap.exists() ? snap.data() || {} : {};
+          const curDirectives = { ...(curData.directives || {}) };
+          delete curDirectives[assignmentId];
+          const updatedDeletedIds = mergeTombstoneDeletedIds(curData.deletedIds, [assignmentId], nowIso);
+          await setDoc(
+            targetRef,
+            {
+              ...(targetItem.batchId ? { batchId: targetItem.batchId } : {}),
+              directives: curDirectives,
+              deletedIds: updatedDeletedIds,
+              updatedAt: nowIso,
+            },
+            { merge: false }
+          ).catch(async () => {
+            await updateDoc(targetRef, {
+              [`directives.${assignmentId}`]: deleteField(),
+              [`deletedIds.${assignmentId}`]: nowIso,
+              updatedAt: nowIso,
+            }).catch(() => {});
           });
         } catch {}
-      } else {
+      } else if (!deletedInD1) {
         try {
-          // A. Delete from MASTER_REMEDIAL_CATALOG
+          // A. Delete from MASTER_REMEDIAL_CATALOG with tombstone
           const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-        const catSnap = await getDoc(catalogDocRef).catch(() => null);
-        if (catSnap && catSnap.exists()) {
-          const catData = catSnap.data();
+          const catSnap = await getDoc(catalogDocRef).catch(() => null);
+          const catData = catSnap && catSnap.exists() ? catSnap.data() || {} : {};
           const currentAsgs: Record<string, any> = { ...(catData.assignments || {}) };
 
           delete currentAsgs[assignmentId];
           delete catData[`assignments.${assignmentId}`];
 
-          // Also clean any legacy keys
           Object.keys(catData).forEach((k) => {
             if (k === `assignments.${assignmentId}` || (k.startsWith('assignments.') && catData[k]?.id === assignmentId)) {
               delete catData[k];
             }
           });
 
+          const updatedCatDeleted = mergeTombstoneDeletedIds(catData.deletedIds, [assignmentId], nowIso);
           await setDoc(catalogDocRef, {
             ...catData,
             assignments: currentAsgs,
-            updatedAt: new Date().toISOString(),
-          });
-        }
+            deletedIds: updatedCatDeleted,
+            updatedAt: nowIso,
+          }).catch(() => {});
 
-        try {
           await updateDoc(catalogDocRef, {
             [`assignments.${assignmentId}`]: deleteField(),
-          });
-        } catch {}
+            [`deletedIds.${assignmentId}`]: nowIso,
+          }).catch(() => {});
 
-
-
-        // C. Clean from student's personal cloud doc
-        const safeStudentId = (sId || '').replace(/[/.[\]*~#$]/g, '_');
-        if (safeStudentId) {
-          const studentDocRef = doc(db, 'test_leaderboards', `REMEDIAL_${safeStudentId}`, 'summary', 'assignment');
-          const snap = await getDoc(studentDocRef).catch(() => null);
-          if (snap && snap.exists()) {
-            const data = snap.data();
-            const asgs = (data.assignments || []).filter((a: any) => a && a.id !== assignmentId);
-            await setDoc(studentDocRef, { assignments: sanitizeForFirestore(asgs), updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+          // C. Clean from student's personal cloud doc
+          const safeStudentId = (sId || '').replace(/[/.[\]*~#$]/g, '_');
+          if (safeStudentId) {
+            const studentDocRef = doc(db, 'test_leaderboards', `REMEDIAL_${safeStudentId}`, 'summary', 'assignment');
+            const snap = await getDoc(studentDocRef).catch(() => null);
+            if (snap && snap.exists()) {
+              const data = snap.data();
+              const asgs = (data.assignments || []).filter((a: any) => a && a.id !== assignmentId);
+              await setDoc(studentDocRef, { assignments: sanitizeForFirestore(asgs), updatedAt: nowIso }, { merge: true }).catch(() => {});
+            }
           }
-        }
 
-        if (sEmail) {
-          const emailSlug = sEmail.toLowerCase().replace(/[@.]/g, '_').replace(/[/.[\]*~#$]/g, '_');
-          const emailDocRef = doc(db, 'test_leaderboards', `REMEDIAL_${emailSlug}`, 'summary', 'assignment');
-          const snap = await getDoc(emailDocRef).catch(() => null);
-          if (snap && snap.exists()) {
-            const data = snap.data();
-            const asgs = (data.assignments || []).filter((a: any) => a && a.id !== assignmentId);
-            await setDoc(emailDocRef, { assignments: sanitizeForFirestore(asgs), updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+          if (sEmail) {
+            const emailSlug = sEmail.toLowerCase().replace(/[@.]/g, '_').replace(/[/.[\]*~#$]/g, '_');
+            const emailDocRef = doc(db, 'test_leaderboards', `REMEDIAL_${emailSlug}`, 'summary', 'assignment');
+            const snap = await getDoc(emailDocRef).catch(() => null);
+            if (snap && snap.exists()) {
+              const data = snap.data();
+              const asgs = (data.assignments || []).filter((a: any) => a && a.id !== assignmentId);
+              await setDoc(emailDocRef, { assignments: sanitizeForFirestore(asgs), updatedAt: nowIso }, { merge: true }).catch(() => {});
+            }
           }
-        }
         } catch (err) {
           console.warn('Cloud deletion of remedial assignment notice:', err);
         }
@@ -1696,42 +2190,66 @@ export async function deleteRemedialAssignment(
 }
 
 /**
- * Bulk action: Permanently delete ALL dispatched remedial tests in the ledger.
- * Scope can be 'both' (everywhere) or 'master_only' (clears master view only).
+ * Bulk action: Permanently delete dispatched remedial tests (all batches or filtered to active batch).
+ * Writes authoritative `purgedBeforeAt` / `deletedIds` tombstones so secondary devices clear cleanly.
  */
 export async function deleteAllRemedialAssignments(
-  scope: RemedialDeleteScope = 'both'
+  scope: RemedialDeleteScope = 'both',
+  options?: { batchIds?: string[]; filterBatchId?: string }
 ): Promise<{ count: number }> {
+  const filterBId = options?.filterBatchId && options.filterBatchId !== 'all' ? options.filterBatchId.trim() : undefined;
   const ledger = getMasterDispatchLedger();
+  const targetItems = filterBId
+    ? ledger.filter((a) => (a.batchId || (a as any).sourceBatchId || '').trim() === filterBId)
+    : ledger;
+  const remainingItems = filterBId
+    ? ledger.filter((a) => (a.batchId || (a as any).sourceBatchId || '').trim() !== filterBId)
+    : [];
+
+  const targetIds: string[] = [];
   let count = 0;
-  for (const asg of ledger) {
+  for (const asg of targetItems) {
     recordMasterDismissedLedgerId(asg.id);
     if (scope === 'both') {
-      recordDeletedRemedialId(asg.id);
+      targetIds.push(asg.id);
     }
     count++;
   }
+  if (scope === 'both' && targetIds.length > 0) {
+    recordDeletedRemedialIds(targetIds);
+  }
 
-  // Clear local ledger
-  localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify([]));
+  localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(remainingItems));
+  const nowIso = new Date().toISOString();
 
   if (scope === 'master_only') {
-    // Mark deletedFromMaster: true in cloud catalog without deleting from student accounts
     if (!isOfflineLocalOnlyMode() && auth.currentUser) {
+      let purgedD1 = false;
+      if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+        purgedD1 = await cfPurgeRemedialDirectives({
+          batchId: filterBId,
+          workspaceId: getActiveAppInstituteIdOrPrimary(),
+          scope: 'master_only',
+        }).catch(() => false);
+      }
+      if (!purgedD1) {
       try {
+        const targetIdSet = new Set(targetItems.map((t) => t.id));
         const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
         const catSnap = await getDoc(catalogDocRef).catch(() => null);
         if (catSnap && catSnap.exists()) {
           const catData = catSnap.data();
           const currentAsgs: Record<string, any> = { ...(catData.assignments || {}) };
           Object.keys(currentAsgs).forEach((k) => {
-            if (currentAsgs[k]) {
+            if (currentAsgs[k] && (!filterBId || targetIdSet.has(k))) {
               currentAsgs[k].deletedFromMaster = true;
+              currentAsgs[k].updatedAt = nowIso;
             }
           });
-          await setDoc(catalogDocRef, { assignments: currentAsgs, updatedAt: new Date().toISOString() }, { merge: true });
+          await setDoc(catalogDocRef, { assignments: currentAsgs, updatedAt: nowIso }, { merge: true });
         }
       } catch {}
+      }
     }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { masterCleared: true } }));
@@ -1739,41 +2257,104 @@ export async function deleteAllRemedialAssignments(
     return { count };
   }
 
-  // scope === 'both': Purge from all local shared directive + student keys
-  saveSharedRemedialDirectivesLocal([]);
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k && k.startsWith('elevate_assigned_tests_')) {
-      localStorage.setItem(k, JSON.stringify([]));
+  // scope === 'both': Purge from local shared directive + student keys
+  const deletedIdSet = new Set(targetIds);
+  if (filterBId) {
+    saveSharedRemedialDirectivesLocal(
+      getSharedRemedialDirectivesLocal().filter(
+        (d) => !deletedIdSet.has(d.id) && (d.batchId || (d as any).sourceBatchId || '').trim() !== filterBId
+      )
+    );
+    targetIds.forEach((id) => removeAssignedRemedialTestForStudent(id));
+  } else {
+    saveSharedRemedialDirectivesLocal([]);
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('elevate_assigned_tests_')) {
+        localStorage.setItem(k, JSON.stringify([]));
+      }
     }
   }
 
-  // Clean cloud directives + legacy catalog
+  // Clean D1 directives (primary) or cloud directives + tombstones fallback
   if (!isOfflineLocalOnlyMode() && auth.currentUser) {
+    let purgedD1 = false;
+    if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      purgedD1 = await cfPurgeRemedialDirectives({
+        batchId: filterBId,
+        workspaceId: getActiveAppInstituteIdOrPrimary(),
+        scope: 'both',
+      }).catch(() => false);
+    }
+    if (!purgedD1) {
     try {
-      const nowIso = new Date().toISOString();
-      const batchTargets = new Set<string>();
-      ledger.forEach((a) => {
-        const bId = (a.batchId || (a as any).sourceBatchId || '').trim();
-        if (bId) batchTargets.add(bId);
-      });
-      await setDoc(doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active'), {
-        directives: {},
-        updatedAt: nowIso,
-      }).catch(() => {});
-      for (const bId of batchTargets) {
-        await setDoc(doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${bId.replace(/[/.[\]*~#$]/g, '_')}`, 'summary', 'directives'), {
+      if (filterBId) {
+        const batchRef = doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${filterBId.replace(/[/.[\]*~#$]/g, '_')}`, 'summary', 'directives');
+        await setDoc(batchRef, {
+          batchId: filterBId,
           directives: {},
+          purgedBeforeAt: nowIso,
+          deletedIds: mergeTombstoneDeletedIds(undefined, targetIds, nowIso),
           updatedAt: nowIso,
         }).catch(() => {});
+
+        // Also purge any matching-batch items inside MASTER_REMEDIAL_DIRECTIVES or CATALOG if present
+        const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
+        const catSnap = await getDoc(catalogDocRef).catch(() => null);
+        if (catSnap && catSnap.exists()) {
+          const catData = catSnap.data() || {};
+          const curAsgs: Record<string, any> = { ...(catData.assignments || {}) };
+          Object.keys(curAsgs).forEach((k) => {
+            const b = (curAsgs[k]?.batchId || curAsgs[k]?.sourceBatchId || '').trim();
+            if (deletedIdSet.has(k) || b === filterBId) {
+              delete curAsgs[k];
+            }
+          });
+          await setDoc(catalogDocRef, {
+            assignments: curAsgs,
+            deletedIds: mergeTombstoneDeletedIds(catData.deletedIds, targetIds, nowIso),
+            updatedAt: nowIso,
+          }).catch(() => {});
+        }
+      } else {
+        const batchTargets = new Set<string>();
+        (options?.batchIds || []).forEach((bId) => {
+          if (bId && bId !== 'all') batchTargets.add(bId.trim());
+        });
+        ledger.forEach((a) => {
+          const bId = (a.batchId || (a as any).sourceBatchId || '').trim();
+          if (bId) batchTargets.add(bId);
+        });
+
+        await Promise.all([
+          setDoc(doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active'), {
+            directives: {},
+            purgedBeforeAt: nowIso,
+            deletedIds: mergeTombstoneDeletedIds(undefined, targetIds, nowIso),
+            updatedAt: nowIso,
+          }).catch(() => {}),
+          ...Array.from(batchTargets).map((bId) =>
+            setDoc(doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${bId.replace(/[/.[\]*~#$]/g, '_')}`, 'summary', 'directives'), {
+              batchId: bId,
+              directives: {},
+              purgedBeforeAt: nowIso,
+              updatedAt: nowIso,
+            }).catch(() => {})
+          ),
+          setDoc(doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments'), {
+            assignments: {},
+            purgedBeforeAt: nowIso,
+            deletedIds: mergeTombstoneDeletedIds(undefined, targetIds, nowIso),
+            updatedAt: nowIso,
+          }).catch(() => {}),
+        ]);
       }
-      const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-      await setDoc(catalogDocRef, { assignments: {}, updatedAt: nowIso }).catch(() => {});
     } catch {}
+    }
   }
 
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { count: 0 } }));
+    window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { count: remainingItems.length, filterBatchId: filterBId } }));
     window.dispatchEvent(new StorageEvent('storage', { key: 'remedial-tests-updated' }));
   }
 
@@ -2186,6 +2767,7 @@ export async function dispatchAdaptiveRemedialTests(params: {
   currentStudentId?: string;
   currentStudentName?: string;
   isDynamic?: boolean;
+  batchId?: string;
 }): Promise<{
   success: boolean;
   dispatchedCount: number;
@@ -2202,6 +2784,7 @@ export async function dispatchAdaptiveRemedialTests(params: {
     currentStudentId,
     currentStudentName,
     isDynamic,
+    batchId,
   } = params;
 
   const cohort = previewRemedialCohort({
@@ -2235,8 +2818,9 @@ export async function dispatchAdaptiveRemedialTests(params: {
     totalPointers += studentPointers.length;
   }
 
+  const explicitBatchId = batchId && batchId !== 'all' ? batchId.trim() : undefined;
   const sourceBatchIds = Array.from(new Set(sourceTests.map((t) => (t as any).batchId).filter(Boolean))) as string[];
-  const primaryBatchId = sourceBatchIds[0] || (sourceTests[0] as any)?.batchId || undefined;
+  const primaryBatchId = explicitBatchId || (sourceBatchIds.length === 1 ? sourceBatchIds[0] : undefined);
   const targetStudentIds = Array.from(
     new Set(
       eligibleStudents
@@ -2288,21 +2872,27 @@ export async function dispatchAdaptiveRemedialTests(params: {
     }
 
     if (auth.currentUser) {
-      try {
-        const targetRef = getDirectiveCloudTargetRef(sharedDirective);
-        await setDoc(
-          targetRef,
-          {
-            ...(primaryBatchId ? { batchId: primaryBatchId } : {}),
-            directives: {
-              [sharedDirective.id]: sanitizeForFirestore(sharedDirective),
+      let savedToD1 = false;
+      if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+        savedToD1 = await cfUpsertRemedialDirective(sharedDirective as unknown as Record<string, unknown>).catch(() => false);
+      }
+      if (!savedToD1) {
+        try {
+          const targetRef = getDirectiveCloudTargetRef(sharedDirective);
+          await setDoc(
+            targetRef,
+            {
+              ...(primaryBatchId ? { batchId: primaryBatchId } : {}),
+              directives: {
+                [sharedDirective.id]: sanitizeForFirestore(sharedDirective),
+              },
+              updatedAt: nowIso,
             },
-            updatedAt: nowIso,
-          },
-          { merge: true }
-        );
-      } catch (err) {
-        console.warn('Could not sync shared remedial directive to cloud:', err);
+            { merge: true }
+          );
+        } catch (err) {
+          console.warn('Could not sync shared remedial directive to cloud:', err);
+        }
       }
     }
   }
@@ -2749,6 +3339,52 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
     const deletedIds = getDeletedRemedialIds();
     const collectedDirectives = new Map<string, AssignedRemedialTest>();
 
+    // Phase 2: Cloudflare D1 student directives pull (1 HTTP request, strongly consistent tombstones + purges)
+    if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      const cfStudent = await cfListStudentDirectives(Array.from(enrolledBatchIds), normUid || undefined);
+      if (cfStudent) {
+        const hasD1Data =
+          cfStudent.directives.length > 0 ||
+          cfStudent.deletedIds.length > 0 ||
+          Object.keys(cfStudent.purgedBeforeByScope || {}).length > 0;
+        if (hasD1Data) {
+          const newlyDeleted: string[] = [];
+          cfStudent.deletedIds.forEach((delId) => {
+            if (delId && !deletedIds.has(delId)) {
+              deletedIds.add(delId);
+              newlyDeleted.push(delId);
+            }
+          });
+          if (newlyDeleted.length > 0) {
+            recordDeletedRemedialIds(newlyDeleted);
+            newlyDeleted.forEach((delId) => removeAssignedRemedialTestForStudent(delId));
+          }
+          const purgedBeforeByScope: Record<string, number> = {};
+          let globalPurgeMs = 0;
+          Object.entries(cfStudent.purgedBeforeByScope || {}).forEach(([k, v]) => {
+            const pMs = new Date(v).getTime();
+            if (Number.isFinite(pMs) && pMs > 0) {
+              if (k === 'global') globalPurgeMs = Math.max(globalPurgeMs, pMs);
+              else if (k.startsWith('batch:')) purgedBeforeByScope[k.slice(6)] = pMs;
+            }
+          });
+          cfStudent.directives.forEach((raw: any) => {
+            if (!raw || !raw.id || deletedIds.has(raw.id) || raw.isUnassigned) return;
+            const createdMs = raw.createdAt ? new Date(raw.createdAt).getTime() : 0;
+            const bId = (raw.batchId || raw.sourceBatchId || '').trim();
+            const cutoff = bId ? purgedBeforeByScope[bId] || 0 : globalPurgeMs;
+            if (cutoff > 0 && createdMs > 0 && createdMs <= cutoff) return;
+            collectedDirectives.set(raw.id, raw as AssignedRemedialTest);
+          });
+          saveSharedRemedialDirectivesLocal(Array.from(collectedDirectives.values()));
+          try {
+            localStorage.setItem(syncMetaKey, String(Date.now()));
+          } catch {}
+          return localEligible();
+        }
+      }
+    }
+
     // Preserve any existing shared directives from unrelated batches untouched when updating fetched docs
     const existingShared = getSharedRemedialDirectivesLocal();
     const fetchedBatchTargets = new Set<string>();
@@ -2768,22 +3404,58 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
     ]);
 
     const readGlobalOk = Boolean(snaps[0]);
-    snaps.forEach((snap) => {
+    const batchTargetsArr = Array.from(fetchedBatchTargets);
+    const newlyDiscoveredDeletions: string[] = [];
+    const purgedBeforeByScope: Record<string, number> = {};
+    let globalPurgeMs = 0;
+
+    snaps.forEach((snap, idx) => {
       if (!snap || !snap.exists()) return;
       const dData = snap.data() || {};
+      const isGlobal = idx === 0;
+      const scopeBId = isGlobal ? '' : batchTargetsArr[idx - 1] || '';
+
+      if (dData.deletedIds && typeof dData.deletedIds === 'object') {
+        Object.keys(dData.deletedIds).forEach((delId) => {
+          if (delId && !deletedIds.has(delId)) {
+            deletedIds.add(delId);
+            newlyDiscoveredDeletions.push(delId);
+          }
+        });
+      }
+      if (dData.purgedBeforeAt) {
+        const pMs = new Date(dData.purgedBeforeAt).getTime();
+        if (Number.isFinite(pMs) && pMs > 0) {
+          if (isGlobal) globalPurgeMs = Math.max(globalPurgeMs, pMs);
+          else if (scopeBId) purgedBeforeByScope[scopeBId] = Math.max(purgedBeforeByScope[scopeBId] || 0, pMs);
+        }
+      }
+
       const dirMap = dData.directives || dData.assignments || {};
       Object.values(dirMap).forEach((raw: any) => {
         if (!raw || !raw.id || deletedIds.has(raw.id)) return;
+        const createdMs = raw.createdAt ? new Date(raw.createdAt).getTime() : 0;
+        const bId = (raw.batchId || raw.sourceBatchId || scopeBId || '').trim();
+        const purgeCutoff = bId ? purgedBeforeByScope[bId] || 0 : globalPurgeMs;
+        if (purgeCutoff > 0 && createdMs > 0 && createdMs <= purgeCutoff) return;
         if (!raw.isUnassigned) {
           collectedDirectives.set(raw.id, raw as AssignedRemedialTest);
         }
       });
     });
 
+    if (newlyDiscoveredDeletions.length > 0) {
+      recordDeletedRemedialIds(newlyDiscoveredDeletions);
+      newlyDiscoveredDeletions.forEach((delId) => removeAssignedRemedialTestForStudent(delId));
+    }
+
     // Keep cached directives from batches not queried in this call if any, while replacing fetched scopes authoritatively
     existingShared.forEach((prev) => {
       const prevBatch = (prev.batchId || (prev as any).sourceBatchId || '').trim();
       const wasFetched = prevBatch ? fetchedBatchTargets.has(prevBatch) : readGlobalOk;
+      const createdMs = prev.createdAt ? new Date(prev.createdAt).getTime() : 0;
+      const purgeCutoff = prevBatch ? purgedBeforeByScope[prevBatch] || 0 : globalPurgeMs;
+      if (purgeCutoff > 0 && createdMs > 0 && createdMs <= purgeCutoff) return;
       if (!wasFetched && !deletedIds.has(prev.id) && !prev.isUnassigned && !collectedDirectives.has(prev.id)) {
         collectedDirectives.set(prev.id, prev);
       }
@@ -3255,8 +3927,38 @@ export async function fetchCohortAttemptsForTest(
       }
     } catch {}
 
+    // 4b. Cloudflare TestLeaderboardDO cohort retrieval (zero Firestore reads when active)
+    let loadedCohortFromCloudflare = false;
+    let cfReachableButEmpty = false;
+    if (!isOfflineLocalOnlyMode() && isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
+      try {
+        const workspaceId = getActiveAppInstituteIdOrPrimary();
+        const cfCohort = await cfFetchAdminCohort(canonicalId, {
+          includeGuests,
+          workspaceId,
+        });
+        if (cfCohort && Array.isArray(cfCohort.entries)) {
+          if (cfCohort.entries.length > 0) {
+            loadedCohortFromCloudflare = true;
+            cfCohort.entries.forEach((e: LeaderboardEntry) => {
+              if (!e) return;
+              const emailKey = (e.userEmail || '').toLowerCase();
+              const isAlreadySeen = (e.userId && seenUserIds.has(e.userId)) || (emailKey && seenUserIds.has(emailKey));
+              if (!isAlreadySeen) {
+                if (e.userId) seenUserIds.add(e.userId);
+                if (emailKey) seenUserIds.add(emailKey);
+                results.push(convertLeaderboardEntryToAttempt(e, activeTest));
+              }
+            });
+          } else {
+            cfReachableButEmpty = true;
+          }
+        }
+      } catch {}
+    }
+
     // 5. Firestore cloud test_leaderboards (Master Enterprise 1-Read Compact Bucket Architecture)
-    if (!isOfflineLocalOnlyMode()) {
+    if (!isOfflineLocalOnlyMode() && !loadedCohortFromCloudflare) {
       try {
         let cohortFound = false;
 
@@ -3417,7 +4119,7 @@ export async function fetchCohortAttemptsForTest(
     }
 
     // 4. Optional Guest Entries merge (for Master Console Per-Test Analytics, never Remedial Engine)
-    if (includeGuests) {
+    if (includeGuests && !loadedCohortFromCloudflare) {
       try {
         const guestSnaps = await Promise.all(
           targetIds.map((tId) =>
@@ -3455,6 +4157,31 @@ export async function fetchCohortAttemptsForTest(
         });
       } catch (err) {
         console.warn('Could not fetch guest entries for cohort analytics:', err);
+      }
+    }
+
+    // Backfill cold TestLeaderboardDO asynchronously when admin reads legacy Firestore cohort
+    if (cfReachableButEmpty && results.length > 0 && isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
+      const seedPayload = results.map((att) => ({
+        userId: att.userId || '',
+        userName: att.userName || 'Learner',
+        userEmail: att.userEmail || '',
+        score: att.score,
+        totalPoints: att.totalPoints,
+        percentage: att.percentage,
+        timeSpentSeconds: att.timeSpentSeconds,
+        attemptMode: att.attemptMode || 'online',
+        completedAt: att.completedAt || new Date().toISOString(),
+        testTitle: att.testTitle || activeTest.title || '',
+        attemptNumber: 1,
+        isGuest: Boolean((att as any).isGuest || String(att.userId || '').startsWith('guest')),
+        wrongQuestionIndices: (att as any).wrongQuestionIndices,
+        unattemptedQuestionIndices: (att as any).unattemptedQuestionIndices,
+        flaggedQuestionIndices: (att as any).flaggedQuestionIndices,
+        batchId: String((att as any).batchId || ''),
+      })).filter((item) => item.userId);
+      if (seedPayload.length > 0) {
+        void cfSeedLeaderboardEntries(canonicalId, seedPayload, getActiveAppInstituteIdOrPrimary()).catch(() => {});
       }
     }
 

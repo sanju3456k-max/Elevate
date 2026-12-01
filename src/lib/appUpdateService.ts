@@ -4,6 +4,26 @@ import { APP_BRAND } from '../config/appBrand';
 import { GENERATED_ELEVATE_APK_META } from '../config/institutesRegistry.generated';
 
 const PRODUCTION_UPDATE_ORIGIN = 'https://labselevate.vercel.app';
+const DEFAULT_APK_RELEASE_ORIGIN = 'https://github.com/sanju3456k-max/Elevate/releases/latest/download';
+
+export const APK_RELEASE_ORIGIN = (
+  ((import.meta as any).env?.VITE_APK_RELEASE_ORIGIN as string | undefined) ||
+  DEFAULT_APK_RELEASE_ORIGIN
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+/**
+ * Resolves a relative APK path (e.g. `./elevate.apk`, `/elevate.apk`) to the
+ * GitHub Releases download endpoint while preserving explicit external URLs.
+ */
+export function resolveApkDownloadUrl(rawUrl?: string, fallbackFilename = 'elevate.apk'): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return `${APK_RELEASE_ORIGIN}/${fallbackFilename}`;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const cleanFile = trimmed.replace(/^\.?\//, '');
+  return `${APK_RELEASE_ORIGIN}/${cleanFile}`;
+}
 
 export interface InstalledAppInfo {
   isNativeAndroid: boolean;

@@ -17,6 +17,7 @@ import {
 } from '../lib/masterWorkspace';
 import { STATIC_INSTITUTES_REGISTRY } from '../config/institutesRegistry';
 import { APP_BRAND, saveWebInstituteSession, clearWebInstituteSession } from '../config/appBrand';
+import { resolveApkDownloadUrl } from '../lib/appUpdateService';
 
 interface InstitutePortalLookupProps {
   onOpenWorkspace: (workspace: MasterWorkspace) => void;
@@ -252,8 +253,9 @@ export const InstitutePortalLookup: React.FC<InstitutePortalLookupProps> = ({
       {/* Always-available Elevate Labs Official App download + Full-page Institute App Storefront */}
       <div className="space-y-2">
         <a
-          href="./elevate.apk"
-          download="elevate.apk"
+          href={resolveApkDownloadUrl('./elevate.apk')}
+          target="_blank"
+          rel="noopener noreferrer"
           className="w-full py-3 px-4 rounded-2xl bg-slate-100/90 dark:bg-zinc-800/90 hover:bg-slate-200/80 dark:hover:bg-zinc-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.99] border-0 no-underline"
         >
           <Download className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />

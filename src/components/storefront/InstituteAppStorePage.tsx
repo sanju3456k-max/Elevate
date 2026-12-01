@@ -37,6 +37,7 @@ import {
   mergeInstituteWithStorefrontOverride,
   type StorefrontOverrideData,
 } from '../../lib/storefrontService';
+import { resolveApkDownloadUrl } from '../../lib/appUpdateService';
 
 interface InstituteAppStoreEditorConfig {
   enabled: boolean;
@@ -429,7 +430,9 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
     const isPrimary = activeApp.id === 'ws_primary';
     const displayName =
       isPrimary && activeApp.name === 'Elevate' ? 'Elevate Labs Official App' : activeApp.name;
-    const downloadHref = isPrimary ? '/elevate.apk' : toRootAssetUrl(activeApp.apkDownloadUrl);
+    const downloadHref = isPrimary
+      ? resolveApkDownloadUrl('./elevate.apk')
+      : resolveApkDownloadUrl(activeApp.apkDownloadUrl, `${activeApp.slug || activeApp.id || 'institute'}.apk`);
     const sp = activeApp.storePage || {};
     const screenshots = sp.screenshots || [];
 

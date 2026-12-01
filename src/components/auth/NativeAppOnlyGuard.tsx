@@ -17,6 +17,7 @@ import { signInWithPopup } from 'firebase/auth';
 import { unlockWebAccess } from '../../lib/platformSecurityGuard';
 import { signInWithGoogle, googleProvider } from '../../lib/firebase';
 import { setCachedAuthUser } from '../../lib/storage';
+import { resolveApkDownloadUrl } from '../../lib/appUpdateService';
 import {
   type MasterWorkspace,
   getCachedMasterWorkspaces,
@@ -331,8 +332,9 @@ export const NativeAppOnlyGuard: React.FC<WelcomePortalGuardProps> = ({
               </button>
 
               <a
-                href="./elevate.apk"
-                download="elevate.apk"
+                href={resolveApkDownloadUrl('./elevate.apk')}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-full py-3 px-4 rounded-2xl bg-slate-100/90 hover:bg-slate-200/80 text-slate-800 text-xs sm:text-[13px] font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.99] border-0 no-underline"
               >
                 <Download className="w-4 h-4 text-[#0b57d0]" />

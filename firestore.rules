@@ -362,12 +362,12 @@ service cloud.firestore {
     // 1. Top Bucket Document: Single document containing top 100 students (1 Read for everyone)
     match /test_leaderboards/{testId} {
       allow read: if true;
-      allow write: if isSignedIn();
+      allow write: if isMasterAdmin();
     }
 
     match /test_leaderboards/{testId}/summary/{docId} {
       allow read: if true;
-      allow write: if isSignedIn();
+      allow write: if isMasterAdmin();
     }
 
     // 2. Individual user entries (1 doc per user)
@@ -430,7 +430,19 @@ service cloud.firestore {
     // =========================================================================
     // Top-level batch enrollment access
     match /batch_enrollments/{enrollmentId} {
-      allow read: if isSignedIn();
+      allow read: if isMasterAdmin() || (
+        isSignedIn() && (
+          (request.auth.token.email != null &&
+            resource.data.studentEmail is string &&
+            (resource.data.studentEmail == request.auth.token.email.lower() ||
+             resource.data.studentEmail.lower() == request.auth.token.email.lower())) ||
+          (request.auth.token.phone_number != null &&
+            resource.data.studentPhone is string &&
+            resource.data.studentPhone == request.auth.token.phone_number) ||
+          (resource.data.batchId is string &&
+            isBatchWorkspaceAdmin(resource.data.batchId))
+        )
+      );
       allow create, update: if isMasterAdmin() || (
         request.resource.data.batchId is string &&
         isBatchWorkspaceAdmin(request.resource.data.batchId) &&

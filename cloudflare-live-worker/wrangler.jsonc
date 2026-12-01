@@ -3,6 +3,14 @@
   "name": "elevate-live-chat",
   "main": "src/index.ts",
   "compatibility_date": "2025-04-01",
+  "d1_databases": [
+    {
+      "binding": "ELEVATE_DB",
+      "database_name": "elevate-db",
+      "database_id": "f0d4c211-c5c4-4ba4-9ba9-1d0fb4302b09",
+      "migrations_dir": "migrations"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
@@ -12,6 +20,10 @@
       {
         "name": "LIVE_ROOM",
         "class_name": "LiveRoomDO"
+      },
+      {
+        "name": "TEST_LEADERBOARD",
+        "class_name": "TestLeaderboardDO"
       }
     ]
   },
@@ -19,6 +31,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["LiveDirectoryDO", "LiveRoomDO"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["TestLeaderboardDO"]
     }
   ]
 }

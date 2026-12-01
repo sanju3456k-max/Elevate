@@ -12,6 +12,10 @@ export const FEATURE_SWITCHES = {
   STUDIO_MOBILE_OVERFLOW_MENU: true,
   /** Bottom-right unpin & borderless live pill on Master Hero Banners */
   MASTER_BANNER_BOTTOM_CONTROLS: true,
+  /** Offload leaderboards & cohort analytics from Firestore to Cloudflare TestLeaderboardDO */
+  CLOUDFLARE_LEADERBOARDS: true,
+  /** Offload remedial directives & batch enrollments from Firestore to Cloudflare D1 */
+  CLOUDFLARE_REMEDIAL_D1: true,
 } as const;
 
 export type FeatureSwitchKey = keyof typeof FEATURE_SWITCHES;

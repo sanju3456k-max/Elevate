@@ -78,6 +78,13 @@ import { toCompactChatSession, smartCoordinator } from './smartLocalCoordinator'
 import { optimizeTestForFirestore } from './imageOptimization';
 import { isNativeAndroid } from './nativeHardwareBridge';
 import { secureStorage } from './secureStorage';
+import { isFeatureEnabled } from '../config/featureSwitches';
+import {
+  isCloudflareApiConfigured,
+  cfFetchLeaderboardSummary,
+  cfSubmitLeaderboardEntry,
+  cfPurgeGuestLeaderboardEntries,
+} from './cloudflareApiClient';
 
 // Suppress transient offline logs in dev iframe
 try {
@@ -2498,6 +2505,22 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
         const guestName = (resolvedGuestName || attempt.userName || 'Guest Learner').trim() || 'Guest Learner';
         const guestEntryId = `${guestDeviceUid}_${canonicalId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 150);
 
+        if (isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
+          const cfGuestRes = await cfSubmitLeaderboardEntry(canonicalId, {
+            ...newEntry,
+            userId: guestDeviceUid.slice(0, 128),
+            userName: guestName.slice(0, 100),
+            userEmail: '',
+            batchId: (resolvedBatchId || '').slice(0, 128),
+            isGuest: true,
+          });
+          if (cfGuestRes) {
+            inMemoryLeaderboardCache.delete(canonicalId);
+            if (rawSafeId) inMemoryLeaderboardCache.delete(rawSafeId);
+            return;
+          }
+        }
+
         // Always verify directly against Firestore guest_entries (1 read) so admin purges or stale localStorage never block syncing
         const guestDocRef = doc(db, 'test_leaderboards', canonicalId, 'guest_entries', guestEntryId);
         const existingCloudGuest = await getDoc(guestDocRef).catch(() => null);
@@ -2532,7 +2555,36 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
     return;
   }
 
-  // 3. Firestore Cloud Check & Write (Zero extra writes if first attempt already exists in cloud)
+  // 3. Cloudflare Worker TestLeaderboardDO Sync (primary edge SQLite leaderboard, zero Firestore contention)
+  if (isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
+    try {
+      const cfRes = await cfSubmitLeaderboardEntry(canonicalId, {
+        ...newEntry,
+        batchId: String((attempt as any).batchId || '').slice(0, 128),
+        isGuest: false,
+      });
+      if (cfRes) {
+        // Keep owner-only personal attempt history backup synced on Firestore
+        if (currentUid && currentUid !== 'guest-user' && currentUid !== 'anonymous') {
+          const studentHistoryRef = doc(db, 'users', currentUid, 'profile', 'history');
+          setDoc(studentHistoryRef, {
+            attempts: arrayUnion({
+              testId: canonicalId,
+              testTitle: attempt.testTitle || '',
+              score: newEntry.score,
+              totalPoints: newEntry.totalPoints,
+              percentage: newEntry.percentage,
+              completedAt: newEntry.completedAt || new Date().toISOString(),
+            }),
+            updatedAt: new Date().toISOString(),
+          }, { merge: true }).catch(() => {});
+        }
+        return;
+      }
+    } catch {}
+  }
+
+  // 4. Firestore Cloud Check & Write fallback (Zero extra writes if first attempt already exists in cloud)
   try {
     const targetDocRef = doc(db, 'test_leaderboards', canonicalId, 'entries', currentUid);
 
@@ -2828,6 +2880,95 @@ export function subscribeToTestLeaderboard(
   const rawSafeId = (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
   const path = `test_leaderboards/${canonicalId}/summary/cohort_bucket_1`;
 
+  if (isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
+    let cancelled = false;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let fallbackUnsub: (() => void) | null = null;
+
+    const emitSummaryFromCf = (entriesList: any[], totalCount: number) => {
+      const localEntries = [
+        ...getLocalLeaderboardEntries(testId, testTitle, paperRevision),
+        ...(canonicalId ? getLocalLeaderboardEntries(canonicalId, undefined, paperRevision) : []),
+        ...(rawSafeId && rawSafeId !== canonicalId ? getLocalLeaderboardEntries(rawSafeId, undefined, paperRevision) : []),
+      ];
+      const mergedMap = new Map<string, LeaderboardEntry>();
+      entriesList.forEach((e: any) => {
+        if (!e || !e.userId) return;
+        const prev = mergedMap.get(e.userId);
+        if (!prev || e.score > prev.score || (e.score === prev.score && (e.timeSpentSeconds || 0) < (prev.timeSpentSeconds || 0))) {
+          mergedMap.set(e.userId, e);
+        }
+      });
+      localEntries.forEach((e) => {
+        if (!e || !e.userId) return;
+        const prev = mergedMap.get(e.userId);
+        if (!prev || e.score > prev.score) mergedMap.set(e.userId, e);
+      });
+      const sorted = Array.from(mergedMap.values()).sort((a, b) =>
+        b.score !== a.score ? b.score - a.score : (a.timeSpentSeconds || 0) - (b.timeSpentSeconds || 0)
+      );
+      const ranked = sorted.map((e, idx) => ({ ...e, rank: idx + 1 }));
+      const currentUid = auth.currentUser?.uid;
+      const currentEntry = currentUid ? ranked.find((e) => e.userId === currentUid) : undefined;
+      const summary: TestLeaderboardSummary = {
+        entries: ranked.slice(0, 100),
+        totalParticipants: Math.max(totalCount, ranked.length),
+        currentUserRank: currentEntry?.rank,
+        currentUserEntry: currentEntry,
+        fromBucket: true,
+      };
+      inMemoryLeaderboardCache.set(canonicalId, { data: summary, timestamp: Date.now() });
+      if (rawSafeId) inMemoryLeaderboardCache.set(rawSafeId, { data: summary, timestamp: Date.now() });
+      onUpdate(summary);
+    };
+
+    const pullCf = async (): Promise<boolean> => {
+      const [canonRes, rawRes] = await Promise.all([
+        cfFetchLeaderboardSummary(canonicalId, 100),
+        rawSafeId && rawSafeId !== canonicalId ? cfFetchLeaderboardSummary(rawSafeId, 100) : Promise.resolve(null),
+      ]);
+      if (cancelled) return true;
+      const combined = [...(canonRes?.entries || []), ...(rawRes?.entries || [])];
+      if (combined.length > 0) {
+        const totalCount = Math.max(canonRes?.totalParticipants || 0, rawRes?.totalParticipants || 0, combined.length);
+        emitSummaryFromCf(combined, totalCount);
+        return true;
+      }
+      return false;
+    };
+
+    void pullCf().then((hasCfEntries) => {
+      if (cancelled) return;
+      if (hasCfEntries) {
+        pollTimer = setInterval(() => {
+          void pullCf();
+        }, 15000);
+      } else {
+        // Fallback for historical tests not yet migrated into Cloudflare DO
+        fallbackUnsub = subscribeToTestLeaderboardFirestoreFallback(canonicalId, rawSafeId, path, testId, testTitle, paperRevision, onUpdate);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (fallbackUnsub) fallbackUnsub();
+    };
+  }
+
+  return subscribeToTestLeaderboardFirestoreFallback(canonicalId, rawSafeId, path, testId, testTitle, paperRevision, onUpdate);
+}
+
+function subscribeToTestLeaderboardFirestoreFallback(
+  canonicalId: string,
+  rawSafeId: string,
+  path: string,
+  testId: string,
+  testTitle: string | undefined,
+  paperRevision: number | undefined,
+  onUpdate: (summary: TestLeaderboardSummary) => void
+): () => void {
+
   try {
     const unsub = listenerManager.subscribeDocument(
       path,
@@ -3042,6 +3183,13 @@ export async function purgeGuestLeaderboardEntries(
   };
 
   for (const id of targetIds) {
+    if (isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
+      const cfPurged = await cfPurgeGuestLeaderboardEntries(id).catch(() => null);
+      if (cfPurged && typeof cfPurged.deletedCount === 'number') {
+        deletedCount += cfPurged.deletedCount;
+      }
+    }
+
     // 1. Delete all docs in guest_entries subcollection
     try {
       const guestSnap = await getDocs(collection(db, 'test_leaderboards', id, 'guest_entries'));
@@ -3215,11 +3363,32 @@ export async function fetchTestLeaderboard(
     }
   } catch {}
 
-  // 2. Fetch from Cloud Firestore with 1-Read Top-Bucket Optimization
+  // 2. Fetch from Cloudflare Worker TestLeaderboardDO first (Edge-Cached SQLite, zero Firestore reads)
   let cloudEntries: LeaderboardEntry[] = [];
   let totalParticipantsFromBucket = 0;
   let loadedFromBucket = false;
 
+  if (isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
+    try {
+      const [cfCanon, cfRaw] = await Promise.all([
+        cfFetchLeaderboardSummary(canonicalId, 100),
+        rawSafeId && rawSafeId !== canonicalId ? cfFetchLeaderboardSummary(rawSafeId, 100) : Promise.resolve(null),
+      ]);
+      const cfList = [...(cfCanon?.entries || []), ...(cfRaw?.entries || [])];
+      if (cfList.length > 0) {
+        cloudEntries.push(...cfList);
+        totalParticipantsFromBucket = Math.max(
+          cfCanon?.totalParticipants || 0,
+          cfRaw?.totalParticipants || 0,
+          cfList.length
+        );
+        loadedFromBucket = true;
+      }
+    } catch {}
+  }
+
+  // 2b. Fallback to Cloud Firestore only if Cloudflare DO returned no entries yet
+  if (!loadedFromBucket) {
   try {
     // A0. 1-Read Cohort Bucket Fetch (Master Enterprise Architecture)
     // Reads single document /test_leaderboards/{canonicalId}/summary/cohort_bucket_1
@@ -3417,6 +3586,7 @@ export async function fetchTestLeaderboard(
     } catch {}
   } catch (err) {
     console.warn('Cloud leaderboard retrieval warning:', err);
+  }
   }
 
   // 3. Merge server, cloud & local entries seamlessly by userId

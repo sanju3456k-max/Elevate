@@ -2,12 +2,16 @@ import { execSync, execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { syncInstitutes } from './sync-institutes.mjs';
+import { publishReleasesToGitHub } from './upload-apks-github.mjs';
 
-const rawTarget = process.argv[2];
-const buildType = (process.argv[3] || 'Debug').toLowerCase() === 'release' ? 'Release' : 'Debug';
+const args = process.argv.slice(2);
+const shouldPublish = args.includes('--publish');
+const positional = args.filter((a) => !a.startsWith('-'));
+const rawTarget = positional[0];
+const buildType = (positional[1] || 'Debug').toLowerCase() === 'release' ? 'Release' : 'Debug';
 
 if (!rawTarget) {
-  console.error('Usage: node scripts/build-tenant-apk.mjs <slugOrFlavorName> [Debug|Release]');
+  console.error('Usage: node scripts/build-tenant-apk.mjs <slugOrFlavorName> [Debug|Release] [--publish]');
   process.exit(1);
 }
 
@@ -205,6 +209,9 @@ if (buildType === 'Release') {
     fs.copyFileSync(builtApk, path.join(rootDir, 'public', publicName));
     console.log(`[${flavor}] Updated public/${publicName}`);
     syncInstitutes();
+    if (shouldPublish) {
+      await publishReleasesToGitHub({ filterFiles: [publicName] });
+    }
   }
 }
 

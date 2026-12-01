@@ -1,0 +1,4 @@
+# Serve heavy .apk binaries from GitHub Releases ($0 bandwidth) instead of Vercel static bandwidth;
+# keep public/app-version.json (~1 KB) deployed for CORS-clean update manifest checks.
+public/*.apk
+public/*.apk.idsig

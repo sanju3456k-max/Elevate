@@ -21,6 +21,15 @@ import type { Batch, BatchEnrollment, Chapter, Lecture } from '../lms/types';
 import { INITIAL_BATCHES } from '../lms/initialData';
 import { obfuscateVideoKey } from '../lms/security';
 import { isDeprecatedTest } from './masterAccount';
+import { isFeatureEnabled } from '../config/featureSwitches';
+import {
+  isCloudflareApiConfigured,
+  cfGetMyEnrollments,
+  cfListAdminEnrollments,
+  cfUpsertEnrollment,
+  cfRevokeEnrollment,
+  cfSeedEnrollments,
+} from './cloudflareApiClient';
 
 export const cleanKeyForFirestore = (str: string): string => {
   return str.toLowerCase().trim().replace(/[^a-z0-9]/g, '_');
@@ -384,6 +393,18 @@ export async function enrollStudentInFirestore(params: {
       updatedAt: now,
     });
 
+    // Phase 2: Cloudflare D1 enrollment ledger (primary unlimited SQL ledger)
+    let syncedToD1 = false;
+    if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      syncedToD1 = await cfUpsertEnrollment({
+        ...enrollmentRecord,
+        batchTitle,
+        workspaceId: getActiveAppInstituteIdOrPrimary(),
+        updatedAt: now,
+      }).catch(() => false);
+    }
+
+    if (!syncedToD1) {
     // 1. Fast Global Index: /batch_enrollments/{batchId}__{studentEmailSafe}
     await setDoc(doc(db, 'batch_enrollments', enrollmentKey), firestoreData, { merge: true });
 
@@ -446,6 +467,7 @@ export async function enrollStudentInFirestore(params: {
       await setDoc(rosterRef, updatedRoster, { merge: true });
     } catch (rosterErr) {
       console.warn('Batch access roster update notice:', rosterErr);
+    }
     }
 
     // 3. Atomically increment batch student count in Firestore (Zero-Read atomic mutation)
@@ -514,6 +536,18 @@ export async function revokeStudentInFirestore(batchId: string, contact: string)
   const now = new Date().toISOString();
 
   try {
+    // Phase 2: Revoke from Cloudflare D1 primary SQL ledger
+    let revokedInD1 = false;
+    if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      revokedInD1 = await cfRevokeEnrollment(
+        batchId,
+        cleanedContact,
+        getActiveAppInstituteIdOrPrimary()
+      ).catch(() => false);
+    }
+
+    let remainingCount = 0;
+    if (!revokedInD1) {
     // 1. Delete from fast global index (/batch_enrollments)
     await deleteDoc(doc(db, 'batch_enrollments', enrollmentKey)).catch(() => {});
 
@@ -535,7 +569,6 @@ export async function revokeStudentInFirestore(batchId: string, contact: string)
     await deleteDoc(doc(db, 'batches', batchId, 'enrollments', cleanContactKey)).catch(() => {});
 
     // 3. Update authoritative batch roster manifest (/batches/{batchId}/access/roster)
-    let remainingCount = 0;
     try {
       const rosterRef = doc(db, 'batches', batchId, 'access', 'roster');
       const rosterSnap = await getDoc(rosterRef).catch(() => null);
@@ -581,6 +614,7 @@ export async function revokeStudentInFirestore(batchId: string, contact: string)
       }
     } catch (rErr) {
       console.warn('Roster revoke update notice:', rErr);
+    }
     }
 
     // 4. Atomically decrement batch student count in Firestore (Zero-Read atomic mutation)
@@ -657,6 +691,24 @@ export async function fetchStudentEnrollmentsFromFirestore(
   }
 
   try {
+    // Phase 2: Cloudflare D1 enrollment check first
+    if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      const cfEnr = await cfGetMyEnrollments(cleanPhone || undefined);
+      if (cfEnr && Array.isArray(cfEnr.enrollments) && cfEnr.enrollments.length > 0) {
+        const result = {
+          batchIds: cfEnr.batchIds || Array.from(new Set(cfEnr.enrollments.map((e: any) => e.batchId))),
+          enrollments: cfEnr.enrollments as BatchEnrollment[],
+        };
+        if (typeof window !== 'undefined' && window.localStorage) {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(result));
+            localStorage.setItem(cacheTimeKey, String(now));
+          } catch {}
+        }
+        return result;
+      }
+    }
+
     const batchEnrollmentsCol = collection(db, 'batch_enrollments');
     const matchedEnrollments: BatchEnrollment[] = [];
     const matchedBatchIds = new Set<string>();
@@ -751,6 +803,25 @@ export async function fetchAllEnrollmentsFromFirestore(options?: { forceRefresh?
   }
 
   try {
+    // Phase 2: Cloudflare D1 admin global enrollment fetch
+    let cfAllEmpty = false;
+    if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      const cfList = await cfListAdminEnrollments({ workspaceId: getActiveAppInstituteIdOrPrimary() });
+      if (cfList) {
+        if (cfList.length > 0) {
+          const mapped = cfList as BatchEnrollment[];
+          if (typeof window !== 'undefined') {
+            try {
+              secureStorage.setItem(ALL_ENROLLMENTS_CACHE_KEY, JSON.stringify(mapped));
+              secureStorage.setItem(ALL_ENROLLMENTS_CACHE_TIME_KEY, String(now));
+            } catch {}
+          }
+          return mapped;
+        }
+        cfAllEmpty = true;
+      }
+    }
+
     const snap = await getDocs(query(collection(db, 'batch_enrollments'), where('status', '==', 'active'), limit(2000)));
     const result: BatchEnrollment[] = [];
     snap.forEach((d) => {
@@ -777,6 +848,10 @@ export async function fetchAllEnrollmentsFromFirestore(options?: { forceRefresh?
       } catch {}
     }
 
+    if (cfAllEmpty && result.length > 0) {
+      void cfSeedEnrollments(result, getActiveAppInstituteIdOrPrimary()).catch(() => {});
+    }
+
     return result;
   } catch (err) {
     console.warn('Failed to fetch all enrollments from Firestore:', err);
@@ -798,6 +873,23 @@ export async function fetchBatchEnrollmentsFromFirestore(batchId: string): Promi
   let rosterFallbackList: BatchEnrollment[] = [];
   let totalReported = 0;
   try {
+    // Phase 2: Cloudflare D1 batch enrollment fetch
+    let cfBatchEmpty = false;
+    if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
+      const cfBatchList = await cfListAdminEnrollments({
+        batchId,
+        workspaceId: getActiveAppInstituteIdOrPrimary(),
+      });
+      if (cfBatchList) {
+        if (cfBatchList.length > 0) {
+          const mapped = cfBatchList as BatchEnrollment[];
+          (mapped as any).totalReported = mapped.length;
+          return mapped;
+        }
+        cfBatchEmpty = true;
+      }
+    }
+
     // 1. Try reading the authoritative roster document first (1 Document Read)
     try {
       const rosterRef = doc(db, 'batches', batchId, 'access', 'roster');
@@ -826,6 +918,9 @@ export async function fetchBatchEnrollmentsFromFirestore(batchId: string): Promi
           (rosterFallbackList as any).totalReported = totalReported;
           // If roster holds all students (medium batch), return immediately (1 read)
           if (list.length > 0 && (totalReported === 0 || list.length >= totalReported)) {
+            if (cfBatchEmpty) {
+              void cfSeedEnrollments(list, getActiveAppInstituteIdOrPrimary()).catch(() => {});
+            }
             return list;
           }
         }
@@ -873,6 +968,9 @@ export async function fetchBatchEnrollmentsFromFirestore(batchId: string): Promi
           });
         }
         (result as any).totalReported = Math.max(totalReported, result.length);
+        if (cfBatchEmpty && result.length > 0) {
+          void cfSeedEnrollments(result, getActiveAppInstituteIdOrPrimary()).catch(() => {});
+        }
         return result;
       }
     } catch (globalErr) {

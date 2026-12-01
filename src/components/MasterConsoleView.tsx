@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { APP_BRAND } from '../config/appBrand';
 import { motion, AnimatePresence } from 'motion/react';
 import { setAppThemeColor } from '../lib/appThemeColor';
@@ -105,6 +105,10 @@ import {
   getAllLocalAttemptsAcrossAccounts,
   publishTestToBatchCatalog,
   isDeprecatedTest,
+  ALL_BATCHES_CONTEXT_ID,
+  filterTestsByActiveBatch,
+  filterAttemptsByActiveBatch,
+  filterDispatchLedgerByActiveBatch,
   type PerTestCohortAnalytics,
   type RemedialDeleteScope
 } from '../lib/masterAccount';
@@ -278,20 +282,24 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     );
   }, [tests, activeWorkspace.id]);
 
-  const [selectedBatchId, setSelectedBatchId] = useState<string>(() => batches[0]?.id || 'batch_testing_01');
+  const [selectedBatchId, setSelectedBatchId] = useState<string>(() => batches[0]?.id || ALL_BATCHES_CONTEXT_ID);
+  const isAllBatchesSelected = selectedBatchId === ALL_BATCHES_CONTEXT_ID;
+  const concreteBatchId = isAllBatchesSelected ? (batches[0]?.id || 'batch_testing_01') : selectedBatchId;
 
   useEffect(() => {
-    if (batches.length > 0 && !batches.some((b) => b.id === selectedBatchId)) {
+    if (!isAllBatchesSelected && batches.length > 0 && !batches.some((b) => b.id === selectedBatchId)) {
       setSelectedBatchId(batches[0].id);
     }
-  }, [batches, selectedBatchId]);
+  }, [batches, selectedBatchId, isAllBatchesSelected]);
 
   useEffect(() => {
-    if (selectedBatchId) {
-      loadRosterForBatch(selectedBatchId);
-      loadCurriculumForBatch(selectedBatchId);
+    if (concreteBatchId && !isAllBatchesSelected) {
+      loadRosterForBatch(concreteBatchId);
+      loadCurriculumForBatch(concreteBatchId);
+    } else if (isAllBatchesSelected && batches.length > 0) {
+      batches.forEach((b) => loadCurriculumForBatch(b.id));
     }
-  }, [selectedBatchId, loadRosterForBatch, loadCurriculumForBatch]);
+  }, [concreteBatchId, isAllBatchesSelected, batches, loadRosterForBatch, loadCurriculumForBatch]);
 
   // Dynamic Browser / PWA Status Bar Synchronization (Pure White in Light Mode, #16181f in Dark Mode)
   useEffect(() => {
@@ -306,8 +314,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     };
   }, [isDarkMode]);
 
-  const currentBatch = useMemo(() => {
-    return batches.find((b) => b.id === selectedBatchId) || batches[0] || ({
+  const concreteBatch = useMemo(() => {
+    return batches.find((b) => b.id === concreteBatchId) || batches[0] || ({
       id: 'batch_testing_01',
       title: 'Testing Batch',
       price: 999,
@@ -317,11 +325,24 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       category: 'Mathematics',
       allowGuestAccess: true,
     } as any);
-  }, [batches, selectedBatchId]);
+  }, [batches, concreteBatchId]);
+
+  const currentBatch = useMemo(() => {
+    if (isAllBatchesSelected) {
+      return {
+        ...concreteBatch,
+        id: ALL_BATCHES_CONTEXT_ID,
+        title: 'All Batches (Global)',
+        isPublished: true,
+        isPrivateRosterOnly: false,
+      } as any;
+    }
+    return concreteBatch;
+  }, [isAllBatchesSelected, concreteBatch]);
 
   const currentBatchChapters = useMemo(() => {
-    return chapters.filter((c) => c.batchId === selectedBatchId);
-  }, [chapters, selectedBatchId]);
+    return chapters.filter((c) => c.batchId === concreteBatchId);
+  }, [chapters, concreteBatchId]);
 
   const [selectedPublishChapterId, setSelectedPublishChapterId] = useState<string>('');
 
@@ -333,33 +354,72 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     } else {
       setSelectedPublishChapterId('');
     }
-  }, [selectedBatchId, currentBatchChapters, selectedPublishChapterId]);
+  }, [concreteBatchId, currentBatchChapters, selectedPublishChapterId]);
 
   const currentBatchEnrollments = useMemo(() => {
+    if (isAllBatchesSelected) {
+      const seen = new Set<string>();
+      const allEnr: any[] = [];
+      batches.forEach((b) => {
+        getEnrollmentsForBatch(b.id).forEach((e) => {
+          const k = `${e.batchId}:${e.userId}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            allEnr.push(e);
+          }
+        });
+      });
+      return allEnr;
+    }
     return getEnrollmentsForBatch(selectedBatchId);
-  }, [selectedBatchId, getEnrollmentsForBatch]);
+  }, [isAllBatchesSelected, batches, selectedBatchId, getEnrollmentsForBatch]);
 
   const resolvedEnrolledStudentsCount = useMemo(() => {
-    const rawCount = currentBatch.enrolledStudentsCount || 0;
+    if (isAllBatchesSelected) {
+      const sumReported = batches.reduce((acc, b) => acc + (b.enrolledStudentsCount || 0), 0);
+      return Math.max(sumReported, currentBatchEnrollments.length, students.length);
+    }
+    const rawCount = concreteBatch.enrolledStudentsCount || 0;
     const rosterLen = currentBatchEnrollments.length;
     const reported = (currentBatchEnrollments as any).totalReported || 0;
-    const isTestingBatch = currentBatch.id === 'batch_testing_01' || selectedBatchId === 'batch_testing_01';
-    const isExplorerBatch = currentBatch.id === 'batch_explorer_01' || selectedBatchId === 'batch_explorer_01' || currentBatch.title?.toLowerCase().includes('explorer');
+    const isTestingBatch = concreteBatch.id === 'batch_testing_01' || selectedBatchId === 'batch_testing_01';
+    const isExplorerBatch = concreteBatch.id === 'batch_explorer_01' || selectedBatchId === 'batch_explorer_01' || concreteBatch.title?.toLowerCase().includes('explorer');
     return Math.max(rawCount, rosterLen, reported, (isTestingBatch || isExplorerBatch) ? 4000 : 0);
-  }, [currentBatch, currentBatchEnrollments, selectedBatchId]);
+  }, [isAllBatchesSelected, batches, students.length, concreteBatch, currentBatchEnrollments, selectedBatchId]);
 
   const currentBatchTests = useMemo(() => {
+    if (isAllBatchesSelected) {
+      const wsBatchIds = new Set(batches.map((b) => b.id));
+      return (batchTests || []).filter((t) => wsBatchIds.has(t.batchId));
+    }
     return (batchTests || []).filter((t) => t.batchId === selectedBatchId);
-  }, [selectedBatchId, batchTests]);
+  }, [isAllBatchesSelected, batches, selectedBatchId, batchTests]);
+
+  const concreteBatchTests = useMemo(() => {
+    return (batchTests || []).filter((t) => t.batchId === concreteBatchId);
+  }, [concreteBatchId, batchTests]);
+
+  const activeBatchScopedTests = useMemo(() => {
+    return filterTestsByActiveBatch({
+      tests,
+      batchTests,
+      selectedBatchId,
+      workspaceId: activeWorkspace.id,
+    });
+  }, [tests, batchTests, selectedBatchId, activeWorkspace.id]);
 
   const currentBatchTestIds = useMemo(() => {
     const s = new Set<string>();
     currentBatchTests.forEach((t) => {
       if (t.id) s.add(t.id);
       if (t.testId) s.add(t.testId);
+      if ((t as any).originalTestId) s.add((t as any).originalTestId);
+    });
+    activeBatchScopedTests.forEach((t) => {
+      if (t.id) s.add(t.id);
     });
     return s;
-  }, [currentBatchTests]);
+  }, [currentBatchTests, activeBatchScopedTests]);
 
   const batchEnrolledUids = useMemo(() => {
     return new Set(currentBatchEnrollments.map((e) => e.userId));
@@ -549,8 +609,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   }, [globalStudentsList, selectedBatchId, batchEnrolledUids, batchEnrolledEmails]);
 
   const displayedDirectoryStudents = useMemo(() => {
-    const baseList = directoryViewScope === 'batch' 
-      ? (currentBatchStudents.length > 0 ? currentBatchStudents : globalStudentsList) 
+    const baseList = directoryViewScope === 'batch' && !isAllBatchesSelected
+      ? currentBatchStudents
       : globalStudentsList;
     if (!rosterSearch.trim()) return baseList;
     const q = rosterSearch.toLowerCase().trim();
@@ -559,7 +619,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       (s.email && s.email.toLowerCase().includes(q)) ||
       (s.phone && s.phone.toLowerCase().includes(q))
     );
-  }, [directoryViewScope, currentBatchStudents, globalStudentsList, rosterSearch]);
+  }, [directoryViewScope, isAllBatchesSelected, currentBatchStudents, globalStudentsList, rosterSearch]);
 
   const filteredGlobalStudents = displayedDirectoryStudents;
 
@@ -575,7 +635,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
 
   const handleEnrollStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetBatchId = studentEnrollBatchId || selectedBatchId;
+    const targetBatchId = studentEnrollBatchId || concreteBatchId;
     if (!studentContactInput.trim() || !targetBatchId) return;
     setIsEnrollingStudent(true);
     try {
@@ -620,7 +680,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
 
   const handleRevokeEnrollment = (userId: string, studentName: string) => {
     if (window.confirm(`Revoke enrollment for ${studentName}?`)) {
-      revokeStudentEnrollment(userId, selectedBatchId);
+      revokeStudentEnrollment(userId, concreteBatchId);
       showNotification(`Enrollment revoked for ${studentName}`);
     }
   };
@@ -783,8 +843,18 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     });
   }, [selectedSourceTestIds, tests, currentUserId, hydratedTestsMap]);
 
+  // Prune selected source tests whenever switching Active Batch Context to keep selections strictly scoped
+  React.useEffect(() => {
+    if (isAllBatchesSelected) return;
+    const validIds = new Set(activeBatchScopedTests.map((t) => t.id));
+    setSelectedSourceTestIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [selectedBatchId, isAllBatchesSelected, activeBatchScopedTests]);
+
   const selectedSourceTests = useMemo(() => {
-    return tests
+    return activeBatchScopedTests
       .filter((t) => selectedSourceTestIds.includes(t.id))
       .map((t) => {
         const hydrated = hydratedTestsMap[t.id];
@@ -793,7 +863,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
         }
         return t;
       });
-  }, [tests, selectedSourceTestIds, hydratedTestsMap]);
+  }, [activeBatchScopedTests, selectedSourceTestIds, hydratedTestsMap]);
 
   // Cache of cloud student attempts fetched from Firestore test_leaderboards
   const [cloudCohortAttemptsMap, setCloudCohortAttemptsMap] = useState<Record<string, TestAttempt[]>>({});
@@ -865,22 +935,15 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     // STRICT: Sort all attempts chronologically ascending so earliest (1st-ever) attempts are prioritized
     combined.sort((a, b) => new Date(a.completedAt || a.createdAt || 0).getTime() - new Date(b.completedAt || b.createdAt || 0).getTime());
 
-    // Filter attempts strictly by the enrolled students in the active batch
-    if (batchEnrolledUids.size > 0 || batchEnrolledEmails.size > 0) {
-      return combined.filter((a) => {
-        return (
-          Boolean((a as any).isGuest) ||
-          (a.userId && batchEnrolledUids.has(a.userId)) ||
-          (a.userEmail && batchEnrolledEmails.has(a.userEmail.toLowerCase())) ||
-          (a as any).batchId === selectedBatchId ||
-          (a.testId && currentBatchTestIds.has(a.testId)) ||
-          a.userId === currentUserId
-        );
-      });
-    }
-
-    return combined;
-  }, [selectedSourceTests, attempts, cloudCohortAttemptsMap, batchEnrolledUids, batchEnrolledEmails, selectedBatchId, currentBatchTestIds, currentUserId]);
+    // Strictly filter attempts by the selected Active Batch Context (or keep all when 'all' is selected)
+    return filterAttemptsByActiveBatch({
+      attempts: combined,
+      selectedBatchId,
+      enrolledUserIds: batchEnrolledUids,
+      enrolledEmails: batchEnrolledEmails,
+      batchTestIds: currentBatchTestIds,
+    });
+  }, [selectedSourceTests, attempts, cloudCohortAttemptsMap, batchEnrolledUids, batchEnrolledEmails, selectedBatchId, currentBatchTestIds]);
 
   const cohortPreview = useMemo(() => {
     return previewRemedialCohort({
@@ -900,21 +963,31 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   const [dispatchLedger, setDispatchLedger] = useState<AssignedRemedialTest[]>(() => {
     return getMasterDispatchLedger();
   });
+  const [isSyncingLedger, setIsSyncingLedger] = useState<boolean>(false);
 
-  // Keep dispatch ledger reactively in sync across cloud and local events
-  React.useEffect(() => {
-    // Only pull from cloud if local ledger is completely empty (0 reads if already cached)
-    const local = getMasterDispatchLedger();
-    if (!local || local.length === 0) {
-      fetchMasterDispatchLedgerFromCloud()
-        .then((ledger) => {
-          if (Array.isArray(ledger) && ledger.length > 0) {
-            setDispatchLedger(ledger);
-          }
-        })
-        .catch(() => {});
+  const syncRemedialLedgerWithCloud = useCallback(async (showToast = false) => {
+    setIsSyncingLedger(true);
+    try {
+      const ledger = await fetchMasterDispatchLedgerFromCloud(batches.map((b) => b.id));
+      if (Array.isArray(ledger)) {
+        setDispatchLedger(ledger);
+      }
+      if (showToast) {
+        showNotification('Synced remedial dispatch ledger with cloud.', 'info');
+      }
+    } catch {
+    } finally {
+      setIsSyncingLedger(false);
     }
+  }, [batches]);
 
+  // Keep dispatch ledger authoritatively synced across multiple Master devices on open & Remedial tab switch
+  React.useEffect(() => {
+    setDispatchLedger(getMasterDispatchLedger());
+    syncRemedialLedgerWithCloud(false);
+  }, [activeTab === 'remedial', syncRemedialLedgerWithCloud]);
+
+  React.useEffect(() => {
     const handleLedgerUpdate = () => {
       setDispatchLedger(getMasterDispatchLedger());
     };
@@ -929,10 +1002,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
 
   const workspaceDispatchLedger = useMemo(() => {
-    return dispatchLedger.filter(
-      (d) => ((d as any).workspaceId || PRIMARY_WORKSPACE_ID) === activeWorkspace.id
-    );
-  }, [dispatchLedger, activeWorkspace.id]);
+    return filterDispatchLedgerByActiveBatch(dispatchLedger, selectedBatchId, activeWorkspace.id);
+  }, [dispatchLedger, selectedBatchId, activeWorkspace.id]);
 
   const filteredDispatchLedger = useMemo(() => {
     return workspaceDispatchLedger.filter((d) => {
@@ -962,12 +1033,21 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   };
 
   const handleUnassignAllRemedial = async () => {
-    if (!window.confirm('Are you sure you want to unassign all dispatched practice sets from students?')) {
+    const confirmMsg = isAllBatchesSelected
+      ? 'Are you sure you want to unassign all dispatched practice sets across all batches?'
+      : `Are you sure you want to unassign all dispatched practice sets in "${currentBatch.title}"?`;
+    if (!window.confirm(confirmMsg)) {
       return;
     }
-    await unassignAllRemedialTests();
+    const targetIds = workspaceDispatchLedger.filter((d) => !d.isUnassigned).map((d) => d.id);
+    await unassignAllRemedialTests(targetIds);
     setDispatchLedger(getMasterDispatchLedger());
-    showNotification('All practice sets have been unassigned from students.', 'info');
+    showNotification(
+      isAllBatchesSelected
+        ? 'All practice sets have been unassigned from students.'
+        : `Practice sets in "${currentBatch.title}" have been unassigned from students.`,
+      'info'
+    );
   };
 
   // Delete Confirmation Modal State
@@ -999,12 +1079,15 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     setDeleteModal(null);
 
     if (isBulk) {
-      const res = await deleteAllRemedialAssignments(scope);
+      const res = await deleteAllRemedialAssignments(scope, {
+        batchIds: batches.map((b) => b.id),
+        filterBatchId: selectedBatchId,
+      });
       setDispatchLedger(getMasterDispatchLedger());
       showNotification(
         scope === 'both'
-          ? `Deleted all ${res.count} practice tests from both student accounts and Master Console.`
-          : `Removed all ${res.count} practice tests from Master Console ledger (students keep access).`,
+          ? `Deleted ${res.count} practice test(s) from both student accounts and Master Console.`
+          : `Removed ${res.count} practice test(s) from Master Console ledger (students keep access).`,
         'info'
       );
     } else if (target) {
@@ -1034,11 +1117,11 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   };
 
   const handleSelectFirstThree = () => {
-    setSelectedSourceTestIds(tests.slice(0, 3).map((t) => t.id));
+    setSelectedSourceTestIds(activeBatchScopedTests.slice(0, 3).map((t) => t.id));
   };
 
   const handleSelectAll = () => {
-    setSelectedSourceTestIds(tests.map((t) => t.id));
+    setSelectedSourceTestIds(activeBatchScopedTests.map((t) => t.id));
   };
 
   const handleClearSelection = () => {
@@ -1046,6 +1129,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   };
 
   const handleDispatchRemedial = async () => {
+    if (isDispatching) return;
     if (selectedSourceTests.length === 0) {
       alert('Please select at least 1 source test.');
       return;
@@ -1053,6 +1137,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
 
     setIsDispatching(true);
     try {
+      // Pull any remote deletions/changes first so multi-device state stays consistent before creating a directive
+      await fetchMasterDispatchLedgerFromCloud(batches.map((b) => b.id)).catch(() => {});
       const categoryLabel = selectedCategories.map((c) => c.toUpperCase()).join(' + ');
       const result = await dispatchAdaptiveRemedialTests({
         sourceTests: selectedSourceTests,
@@ -1063,6 +1149,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
         currentStudentId: currentUserId || 'master-academic-admin',
         currentStudentName: currentUserName || 'Master Admin (Sanju)',
         isDynamic: isDynamicMode,
+        batchId: !isAllBatchesSelected ? selectedBatchId : undefined,
       });
 
       if (result.success) {
@@ -1095,51 +1182,47 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   const [selectedQuadrantFilter, setSelectedQuadrantFilter] = useState<string | null>(null);
 
   const filteredAnalyticsTests = useMemo(() => {
-    const valid = tests.filter((t) => !isDeprecatedTest(t));
-    if (!analyticsTestSearchFilter.trim()) return valid;
+    if (!analyticsTestSearchFilter.trim()) return activeBatchScopedTests;
     const q = analyticsTestSearchFilter.toLowerCase().trim();
-    return valid.filter((t) => 
+    return activeBatchScopedTests.filter((t) =>
       (t.title && t.title.toLowerCase().includes(q)) ||
       (t.id && t.id.toLowerCase().includes(q))
     );
-  }, [tests, analyticsTestSearchFilter]);
+  }, [activeBatchScopedTests, analyticsTestSearchFilter]);
 
   const currentAnalyticsTestIndex = useMemo(() => {
-    return tests.findIndex((t) => t.id === selectedAnalyticsTestId);
-  }, [tests, selectedAnalyticsTestId]);
+    return activeBatchScopedTests.findIndex((t) => t.id === selectedAnalyticsTestId);
+  }, [activeBatchScopedTests, selectedAnalyticsTestId]);
 
   const handleSelectPrevAnalyticsTest = () => {
     if (currentAnalyticsTestIndex > 0) {
-      setSelectedAnalyticsTestId(tests[currentAnalyticsTestIndex - 1].id);
+      setSelectedAnalyticsTestId(activeBatchScopedTests[currentAnalyticsTestIndex - 1].id);
     }
   };
 
   const handleSelectNextAnalyticsTest = () => {
-    if (currentAnalyticsTestIndex < tests.length - 1 && currentAnalyticsTestIndex >= 0) {
-      setSelectedAnalyticsTestId(tests[currentAnalyticsTestIndex + 1].id);
+    if (currentAnalyticsTestIndex < activeBatchScopedTests.length - 1 && currentAnalyticsTestIndex >= 0) {
+      setSelectedAnalyticsTestId(activeBatchScopedTests[currentAnalyticsTestIndex + 1].id);
     }
   };
 
   const selectedAnalyticsTest = useMemo(() => {
     if (selectedAnalyticsTestId) {
-      const match = tests.find((t) => t.id === selectedAnalyticsTestId);
+      const match = activeBatchScopedTests.find((t) => t.id === selectedAnalyticsTestId);
       if (match) return match;
     }
-    const batchTest = currentBatchTests[0];
-    if (batchTest) {
-      const match = tests.find((t) => t.id === batchTest.id || t.title === batchTest.title);
-      if (match) return match;
-    }
-    return tests[0] || null;
-  }, [tests, selectedAnalyticsTestId, currentBatchTests]);
+    return activeBatchScopedTests[0] || null;
+  }, [activeBatchScopedTests, selectedAnalyticsTestId]);
 
   React.useEffect(() => {
-    if (currentBatchTests.length > 0) {
-      if (!currentBatchTests.some((t) => t.id === selectedAnalyticsTestId)) {
-        setSelectedAnalyticsTestId(currentBatchTests[0].id);
+    if (activeBatchScopedTests.length > 0) {
+      if (!activeBatchScopedTests.some((t) => t.id === selectedAnalyticsTestId)) {
+        setSelectedAnalyticsTestId(activeBatchScopedTests[0].id);
       }
+    } else if (selectedAnalyticsTestId) {
+      setSelectedAnalyticsTestId('');
     }
-  }, [selectedBatchId, currentBatchTests]);
+  }, [selectedBatchId, activeBatchScopedTests]);
 
   // Fetch cloud cohort student attempts for the selected analytics test (Only when viewing Analytics tab)
   React.useEffect(() => {
@@ -1204,22 +1287,15 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       }
     });
 
-    // Filter attempts strictly by the enrolled students in the active batch
-    if (batchEnrolledUids.size > 0 || batchEnrolledEmails.size > 0) {
-      return combined.filter((a) => {
-        return (
-          Boolean((a as any).isGuest) ||
-          (a.userId && batchEnrolledUids.has(a.userId)) ||
-          (a.userEmail && batchEnrolledEmails.has(a.userEmail.toLowerCase())) ||
-          (a as any).batchId === selectedBatchId ||
-          (a.testId && currentBatchTestIds.has(a.testId)) ||
-          a.userId === currentUserId
-        );
-      });
-    }
-
-    return combined;
-  }, [selectedAnalyticsTest, attempts, cloudCohortAttemptsMap, batchEnrolledUids, batchEnrolledEmails, selectedBatchId, currentBatchTestIds, currentUserId]);
+    // Strictly filter attempts by the selected Active Batch Context (or keep all when 'all' is selected)
+    return filterAttemptsByActiveBatch({
+      attempts: combined,
+      selectedBatchId,
+      enrolledUserIds: batchEnrolledUids,
+      enrolledEmails: batchEnrolledEmails,
+      batchTestIds: currentBatchTestIds,
+    });
+  }, [selectedAnalyticsTest, attempts, cloudCohortAttemptsMap, batchEnrolledUids, batchEnrolledEmails, selectedBatchId, currentBatchTestIds]);
 
   const testCohortAnalytics: PerTestCohortAnalytics | null = useMemo(() => {
     if (!selectedAnalyticsTest) return null;
@@ -1318,7 +1394,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   }, [selectedBatchId, loadCurriculumForBatch]);
 
   const handleTogglePublish = async (test: MathTest) => {
-    const isPublishedInBatch = currentBatchTests.some(
+    const isPublishedInBatch = concreteBatchTests.some(
       (t) =>
         t.testId === test.id ||
         (t as any).id === test.id ||
@@ -1327,12 +1403,12 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     );
 
     if (isPublishedInBatch) {
-      // 1. Cleanly delete and unpublish from selected batch (matches by ID, originalTestId, and title)
-      deleteBatchTest(selectedBatchId, test.id, test.title);
+      // 1. Cleanly delete and unpublish from selected concrete batch
+      deleteBatchTest(concreteBatchId, test.id, test.title);
 
-      showNotification(`"${test.title}" is now unpublished from "${currentBatch.title}".`, 'info');
+      showNotification(`"${test.title}" is now unpublished from "${concreteBatch.title}".`, 'info');
     } else {
-      // 1. Resolve destination chapter in the selected batch
+      // 1. Resolve destination chapter in the concrete batch
       const targetChapterId = selectedPublishChapterId || currentBatchChapters[0]?.id || null;
       const targetChapterObj = currentBatchChapters.find((c) => c.id === targetChapterId);
 
@@ -1340,7 +1416,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       const dur = getTestDurationMinutes(test);
       addTestToBatchCatalog({
         testId: test.id,
-        batchId: selectedBatchId,
+        batchId: concreteBatchId,
         chapterId: targetChapterId,
         title: test.title,
         topic: test.topic || targetChapterObj?.title || 'General Mathematics',
@@ -1351,10 +1427,10 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       });
 
       // 3. Sync strictly to batch cloud catalog (batches/{batchId}/tests/{testId})
-      await publishTestToBatchCatalog(selectedBatchId, test).catch(() => {});
+      await publishTestToBatchCatalog(concreteBatchId, test).catch(() => {});
 
       const folderName = targetChapterObj?.title ? ` (Folder: ${targetChapterObj.title})` : '';
-      showNotification(`"${test.title}" published into "${currentBatch.title}"${folderName}!`, 'info');
+      showNotification(`"${test.title}" published into "${concreteBatch.title}"${folderName}!`, 'info');
     }
   };
 
@@ -1438,11 +1514,15 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   Active Batch Context
                 </span>
                 <span className={`text-[10px] font-bold tabular-nums ${
-                  currentBatch.isPrivateRosterOnly
+                  isAllBatchesSelected
+                    ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
+                    : currentBatch.isPrivateRosterOnly
                     ? 'text-amber-600 dark:text-amber-400'
                     : currentBatch.isPublished ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600'
                 }`}>
-                  {currentBatch.isPrivateRosterOnly
+                  {isAllBatchesSelected
+                    ? '● Global View'
+                    : currentBatch.isPrivateRosterOnly
                     ? '🔒 Secret Roster'
                     : currentBatch.isPublished ? '● Published' : '○ Draft'}
                 </span>
@@ -1453,6 +1533,9 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   onChange={(e) => setSelectedBatchId(e.target.value)}
                   className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl bg-white dark:bg-[#1e2026] text-xs font-bold text-slate-800 dark:text-zinc-100 border border-slate-200 dark:border-zinc-700 outline-none cursor-pointer shadow-xs hover:border-blue-500 transition"
                 >
+                  <option value={ALL_BATCHES_CONTEXT_ID}>
+                    🌐 All Batches (Global View)
+                  </option>
                   {batches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.title} (₹{b.price})
@@ -1469,7 +1552,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                 <span>•</span>
                 <span className="flex items-center gap-1 font-semibold">
                   <Award className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>{currentBatchTests.length} Tests</span>
+                  <span>{activeBatchScopedTests.length} Tests</span>
                 </span>
               </div>
             </>
@@ -1503,7 +1586,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                 type="button"
                 onClick={() => {
                   onBack();
-                  onOpenBatch(selectedBatchId);
+                  onOpenBatch(concreteBatchId);
                 }}
                 className="w-full py-1.5 px-2.5 rounded-xl bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer border-none"
               >
@@ -1774,7 +1857,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                 type="button"
                 onClick={() => {
                   onBack();
-                  onOpenBatch(selectedBatchId);
+                  onOpenBatch(concreteBatchId);
                 }}
                 className="h-8 px-3 rounded-full bg-blue-50/90 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-[#0b57d0] dark:text-[#a8c7fa] text-xs font-bold flex items-center gap-1.5 cursor-pointer border-0 transition active:scale-95"
                 title="Manage Folders and Lectures in Course View"
@@ -1899,18 +1982,19 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
                       <Users className="w-4 h-4 text-emerald-500" />
                       <span>
-                        {directoryViewScope === 'batch'
+                        {directoryViewScope === 'batch' && !isAllBatchesSelected
                           ? `${currentBatch.title} Student Directory & Hardware Devices (${resolvedEnrolledStudentsCount.toLocaleString()})`
                           : `Platform Global Student Directory & Hardware Devices (${globalStudentsList.length.toLocaleString()})`}
                       </span>
                     </h3>
                     <p className="text-xs text-slate-700 dark:text-zinc-300 mt-0.5">
-                      {directoryViewScope === 'batch'
+                      {directoryViewScope === 'batch' && !isAllBatchesSelected
                         ? `Overview of registered students in "${currentBatch.title}" (${resolvedEnrolledStudentsCount.toLocaleString()} total enrolled), single-device hardware locks, and academic 360° analytics.`
                         : `Platform-wide overview of registered students across all batches, test attempts, and single-device hardware locks.`}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
+                    {!isAllBatchesSelected && (
                     <div className="flex items-center gap-1 p-1 rounded-full bg-slate-100 dark:bg-zinc-800/80">
                       <button
                         type="button"
@@ -1935,6 +2019,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         All Batches ({globalStudentsList.length.toLocaleString()})
                       </button>
                     </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => setIsAddStudentModalOpen(true)}
@@ -2249,7 +2334,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       type="button"
                       onClick={() => {
                         onBack();
-                        onOpenBatch(selectedBatchId);
+                        onOpenBatch(concreteBatchId);
                       }}
                       className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-bold border-0 cursor-pointer shadow-none transition"
                     >
@@ -2713,8 +2798,11 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       <button
                         type="button"
                         onClick={handleSelectFirstThree}
-                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-all outline-none ${
-                          selectedSourceTestIds.length === 3 && tests.slice(0, 3).every((t) => selectedSourceTestIds.includes(t.id))
+                        disabled={activeBatchScopedTests.length === 0}
+                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-all outline-none disabled:opacity-40 ${
+                          activeBatchScopedTests.length > 0 &&
+                          selectedSourceTestIds.length === Math.min(3, activeBatchScopedTests.length) &&
+                          activeBatchScopedTests.slice(0, 3).every((t) => selectedSourceTestIds.includes(t.id))
                             ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                             : 'bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3]'
                         }`}
@@ -2724,13 +2812,14 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       <button
                         type="button"
                         onClick={handleSelectAll}
-                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-all outline-none ${
-                          selectedSourceTestIds.length === tests.length && tests.length > 0
+                        disabled={activeBatchScopedTests.length === 0}
+                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-all outline-none disabled:opacity-40 ${
+                          selectedSourceTestIds.length === activeBatchScopedTests.length && activeBatchScopedTests.length > 0
                             ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                             : 'bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3]'
                         }`}
                       >
-                        All ({tests.length})
+                        All ({activeBatchScopedTests.length})
                       </button>
                       {selectedSourceTestIds.length > 0 && (
                         <button
@@ -2745,8 +2834,18 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   </div>
 
                   {/* Source Tests Multi-Select Grid: 2 columns on tablet (md:grid-cols-2) */}
+                  {activeBatchScopedTests.length === 0 ? (
+                    <div className="p-6 text-center rounded-[20px] bg-[#f0f4f9] dark:bg-[#141619] space-y-2">
+                      <p className="text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
+                        No tests linked to &quot;{currentBatch.title}&quot; yet.
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                        Publish tests to this batch in &quot;Publish to Students&quot;, or switch Active Batch Context to &quot;All Batches (Global View)&quot;.
+                      </p>
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 gap-2.5 sm:gap-3 pt-1 max-h-[460px] overflow-y-auto pr-1 [scrollbar-width:thin]">
-                    {tests.filter((t) => !isDeprecatedTest(t)).map((test) => {
+                    {activeBatchScopedTests.map((test) => {
                       const isSelected = selectedSourceTestIds.includes(test.id);
                       const hydrated = hydratedTestsMap[test.id];
                       const qCount = hydrated?.questions?.length || test.questions?.length || (test as any).questionCount || 50;
@@ -2781,6 +2880,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       );
                     })}
                   </div>
+                  )}
                 </div>
 
                 {/* Step 2: Target Weakness Categories */}
@@ -3221,17 +3321,30 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <h3 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-2">
                       <span>Dispatched Practice Ledger</span>
                       <span className="text-xs font-semibold tabular-nums text-slate-700 dark:text-zinc-300">
-                        ({filteredDispatchLedger.length}/{dispatchLedger.length})
+                        ({filteredDispatchLedger.length}/{workspaceDispatchLedger.length})
                       </span>
                     </h3>
                     <p className="text-[11px] text-slate-700 dark:text-zinc-300 mt-0.5">
-                      Manage dispatched custom practice sets, toggle assignment, or revoke access.
+                      {isAllBatchesSelected
+                        ? 'Showing dispatches across all batches. Syncs deletions and revokes across Master devices.'
+                        : `Filtered to "${currentBatch.title}". Toggle assignment or revoke access.`}
                     </p>
                   </div>
                 </div>
 
                 {/* Assigned / Unassigned Filter Options & Actions */}
                 <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => syncRemedialLedgerWithCloud(true)}
+                    disabled={isSyncingLedger}
+                    className="h-8 px-3 rounded-full text-xs font-semibold bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none disabled:opacity-50"
+                    title="Sync dispatches & deletions across Master devices"
+                  >
+                    <RotateCw className={`w-3.5 h-3.5 ${isSyncingLedger ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{isSyncingLedger ? 'Syncing...' : 'Sync'}</span>
+                  </button>
+
                   <div className="flex items-center p-1 rounded-full bg-[#e2e7ef] dark:bg-[#141619] text-[11px] font-bold border-0">
                     <button
                       type="button"
@@ -3242,7 +3355,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                           : 'text-slate-700 dark:text-zinc-300 hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
                       }`}
                     >
-                      All ({dispatchLedger.length})
+                      All ({workspaceDispatchLedger.length})
                     </button>
                     <button
                       type="button"
@@ -3279,12 +3392,12 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     </button>
                   )}
 
-                  {dispatchLedger.length > 0 && (
+                  {workspaceDispatchLedger.length > 0 && (
                     <button
                       type="button"
                       onClick={openDeleteModalForBulk}
                       className="h-8 px-3.5 rounded-full text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 transition-colors cursor-pointer flex items-center gap-1.5 active:scale-95 border-0 outline-none"
-                      title="Delete all practice tests in ledger"
+                      title="Delete all practice tests in active scope"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete All</span>
@@ -3294,7 +3407,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                {dispatchLedger.length === 0 ? (
+                {workspaceDispatchLedger.length === 0 ? (
                   <div className="p-8 text-center rounded-[20px] bg-[#f0f4f9] dark:bg-[#141619] border-0 space-y-1.5">
                     <p className="text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
                       No custom practice sets dispatched yet.
@@ -3489,16 +3602,21 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   <select
                     value={selectedAnalyticsTestId}
                     onChange={(e) => setSelectedAnalyticsTestId(e.target.value)}
-                    className="w-full px-4 py-2 text-xs font-semibold rounded-full bg-[#f0f4f9] dark:bg-[#141619] border-0 text-[#1f1f1f] dark:text-[#e3e3e3] focus:outline-none focus:ring-2 focus:ring-[#0b57d0] cursor-pointer"
+                    disabled={filteredAnalyticsTests.length === 0}
+                    className="w-full px-4 py-2 text-xs font-semibold rounded-full bg-[#f0f4f9] dark:bg-[#141619] border-0 text-[#1f1f1f] dark:text-[#e3e3e3] focus:outline-none focus:ring-2 focus:ring-[#0b57d0] cursor-pointer disabled:opacity-60"
                   >
-                    {filteredAnalyticsTests.map((t) => {
-                      const qCount = t.questions?.length || (t as any).questionCount || 50;
-                      return (
-                        <option key={t.id} value={t.id}>
-                          {t.title} ({qCount} Questions)
-                        </option>
-                      );
-                    })}
+                    {filteredAnalyticsTests.length === 0 ? (
+                      <option value="">No tests in &quot;{currentBatch.title}&quot; yet</option>
+                    ) : (
+                      filteredAnalyticsTests.map((t) => {
+                        const qCount = t.questions?.length || (t as any).questionCount || 50;
+                        return (
+                          <option key={t.id} value={t.id}>
+                            {t.title} ({qCount} Questions)
+                          </option>
+                        );
+                      })
+                    )}
                   </select>
                 </div>
 
@@ -3514,12 +3632,12 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <span className="text-[11px] font-bold tabular-nums px-2 text-slate-700 dark:text-zinc-300 select-none">
-                    {currentAnalyticsTestIndex >= 0 ? currentAnalyticsTestIndex + 1 : 1}/{tests.length}
+                    {currentAnalyticsTestIndex >= 0 ? currentAnalyticsTestIndex + 1 : activeBatchScopedTests.length > 0 ? 1 : 0}/{activeBatchScopedTests.length}
                   </span>
                   <button
                     type="button"
                     onClick={handleSelectNextAnalyticsTest}
-                    disabled={currentAnalyticsTestIndex >= tests.length - 1}
+                    disabled={currentAnalyticsTestIndex < 0 || currentAnalyticsTestIndex >= activeBatchScopedTests.length - 1}
                     className="p-1.5 rounded-full hover:bg-white dark:hover:bg-[#25282f] disabled:opacity-30 disabled:pointer-events-none text-[#1f1f1f] dark:text-[#e3e3e3] transition-colors cursor-pointer border-0 outline-none"
                     title="Next test"
                   >
@@ -3539,7 +3657,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   title="Toggle card picker list"
                 >
                   <LayoutGrid className="w-3.5 h-3.5" />
-                  <span className="whitespace-nowrap">{showAllTestsList ? 'Hide Grid' : `All Tests (${tests.length})`}</span>
+                  <span className="whitespace-nowrap">{showAllTestsList ? 'Hide Grid' : `All Tests (${activeBatchScopedTests.length})`}</span>
                 </button>
               </div>
 
@@ -3916,11 +4034,16 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
             <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/15 to-blue-500/15 border border-emerald-500/20 text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-between flex-wrap gap-2 text-xs">
               <div className="flex items-center space-x-2">
                 <span className="font-bold text-emerald-600 dark:text-emerald-400">Target Batch Catalog:</span>
-                <span className="font-extrabold">{currentBatch.title}</span>
+                <span className="font-extrabold">{concreteBatch.title}</span>
+                {isAllBatchesSelected && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    Global View active — switch batch in sidebar to target another batch
+                  </span>
+                )}
                 <span className="text-[11px] opacity-75">• 750 KB Bin-Packed Chunk Engine</span>
               </div>
               <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-2.5 py-0.5 rounded-full">
-                {currentBatchTests.length} Tests in {currentBatch.title}
+                {concreteBatchTests.length} Tests in {concreteBatch.title}
               </span>
             </div>
 
@@ -3932,13 +4055,13 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   </div>
                   <div>
                     <h2 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-2">
-                      <span>Publish Mock Tests to Batch: <strong>{currentBatch.title}</strong></span>
+                      <span>Publish Mock Tests to Batch: <strong>{concreteBatch.title}</strong></span>
                       <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-0">
-                        {currentBatchTests.length} Batch Tests Live
+                        {concreteBatchTests.length} Batch Tests Live
                       </span>
                     </h2>
                     <p className="text-[11px] text-slate-700 dark:text-zinc-300 mt-0.5">
-                      Tests are bin-packed into 750 KB safe question catalog chunks for {currentBatch.title}. Enrolled students receive 1-read manifest hydration.
+                      Tests are bin-packed into 750 KB safe question catalog chunks for {concreteBatch.title}. Enrolled students receive 1-read manifest hydration.
                     </p>
                   </div>
                 </div>
@@ -3983,7 +4106,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
               {workspaceTests
                 .filter((t) => !isDeprecatedTest(t) && (t.title.toLowerCase().includes(publishingSearch.toLowerCase()) || (t.topic || '').toLowerCase().includes(publishingSearch.toLowerCase())))
                 .map((test) => {
-                  const linkedBatchTest = currentBatchTests.find(
+                  const linkedBatchTest = concreteBatchTests.find(
                     (t) =>
                       t.testId === test.id ||
                       (t as any).id === test.id ||

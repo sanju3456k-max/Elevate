@@ -7,10 +7,31 @@ import {
   verifyFirebaseToken,
   type VerifiedFirebaseUser,
 } from "./auth";
+import { TestLeaderboardDO, type LeaderboardEntryRecord } from "./leaderboardDo";
+import { isAuthorizedWorkspaceAdmin } from "./workspaceAuth";
+import {
+  listMasterDirectives,
+  listStudentDirectives,
+  upsertDirective,
+  patchDirective,
+  deleteDirective,
+  purgeDirectives,
+  upsertEnrollment,
+  seedEnrollments,
+  revokeEnrollment,
+  getEnrollmentsForUser,
+  listEnrollmentsForAdmin,
+  type StoredDirectivePayload,
+  type StoredEnrollmentRecord,
+} from "./d1Service";
+
+export { TestLeaderboardDO };
 
 export interface Env {
   LIVE_DIRECTORY: DurableObjectNamespace<LiveDirectoryDO>;
   LIVE_ROOM: DurableObjectNamespace<LiveRoomDO>;
+  TEST_LEADERBOARD: DurableObjectNamespace<TestLeaderboardDO>;
+  ELEVATE_DB: D1Database;
   FIREBASE_PROJECT_ID?: string;
   ALLOWED_ORIGINS?: string;
   ADMIN_EMAILS?: string;
@@ -110,7 +131,7 @@ function sanitizeSession(session: LiveSessionRecord): Omit<LiveSessionRecord, "r
 const MAX_ROOM_MESSAGES = 200;
 
 const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
 };
 
@@ -553,12 +574,13 @@ export default {
     const authenticateRequest = async (): Promise<{
       user: VerifiedFirebaseUser;
       role: "admin" | "student";
+      token: string;
     } | null> => {
       const token = extractBearerToken(request) || url.searchParams.get("token") || "";
       if (!token) return null;
       const user = await verifyFirebaseToken(token, projectId);
       if (!user) return null;
-      return { user, role: resolveUserRole(user, env.ADMIN_EMAILS) };
+      return { user, role: resolveUserRole(user, env.ADMIN_EMAILS), token };
     };
 
     // WebSocket Upgrade (/ws)
@@ -964,6 +986,444 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         }),
       });
       return jsonResponse(await doRes.json(), doRes.status, corsHeaders);
+    }
+
+    // Leaderboard & Cohort Analytics (TestLeaderboardDO SQLite + Workers Cache)
+    const leaderboardMatch = pathname.match(/^\/api\/leaderboards\/([^/]+)$/);
+    if (leaderboardMatch && request.method === "GET") {
+      const canonicalId = decodeURIComponent(leaderboardMatch[1]).trim().slice(0, 180);
+      if (!canonicalId) {
+        return jsonResponse({ error: "Invalid testId." }, 400, corsHeaders);
+      }
+      const limitParam = Number(url.searchParams.get("limit") || "100");
+      const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(250, Math.round(limitParam))) : 100;
+
+      const cache = (caches as unknown as { default: Cache }).default;
+      const cacheKey = new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=${limit}`, {
+        method: "GET",
+      });
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const hitHeaders = new Headers(cached.headers);
+        Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+        return new Response(cached.body, { status: cached.status, headers: hitHeaders });
+      }
+
+      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+      const summary = await lbStub.getPublicSummary(canonicalId, limit);
+      const res = new Response(JSON.stringify(summary), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "public, max-age=5",
+          ...corsHeaders,
+        },
+      });
+      await cache.put(cacheKey, res.clone());
+      return res;
+    }
+
+    const leaderboardSubmitMatch = pathname.match(/^\/api\/leaderboards\/([^/]+)\/submit$/);
+    if (leaderboardSubmitMatch && request.method === "POST") {
+      const canonicalId = decodeURIComponent(leaderboardSubmitMatch[1]).trim().slice(0, 180);
+      if (!canonicalId) {
+        return jsonResponse({ error: "Invalid testId." }, 400, corsHeaders);
+      }
+      if (!isOriginAllowed(request.headers.get("Origin"), env.ALLOWED_ORIGINS)) {
+        return jsonResponse({ error: "Origin not allowed." }, 403, corsHeaders);
+      }
+
+      const auth = await authenticateRequest();
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!body || typeof body !== "object") {
+        return jsonResponse({ error: "Invalid request payload." }, 400, corsHeaders);
+      }
+
+      const rawUserId = String(body.userId || "").trim();
+      const isGuestPayload = Boolean(body.isGuest || rawUserId.startsWith("guest_"));
+      let verifiedEntry: LeaderboardEntryRecord;
+
+      if (auth) {
+        verifiedEntry = {
+          ...(body as unknown as LeaderboardEntryRecord),
+          userId: auth.user.uid,
+          userEmail: auth.user.email || "",
+          userName: String(body.userName || auth.user.name || auth.user.email?.split("@")[0] || "Learner"),
+          isGuest: false,
+        };
+      } else if (isGuestPayload && /^guest_[a-zA-Z0-9_-]{3,80}$/.test(rawUserId)) {
+        verifiedEntry = {
+          ...(body as unknown as LeaderboardEntryRecord),
+          userId: rawUserId,
+          userEmail: "",
+          userName: String(body.userName || "Guest Learner"),
+          isGuest: true,
+        };
+      } else {
+        return jsonResponse({ error: "Authentication required to submit leaderboard score." }, 401, corsHeaders);
+      }
+
+      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+      const result = await lbStub.submitEntry(canonicalId, verifiedEntry);
+
+      // Invalidate edge cache variants for this canonicalId
+      const cache = (caches as unknown as { default: Cache }).default;
+      await Promise.all([
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=100`, { method: "GET" })),
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=250`, { method: "GET" })),
+      ]).catch(() => {});
+
+      return jsonResponse({ ok: true, canonicalId, ...result }, 200, corsHeaders);
+    }
+
+    const adminCohortMatch = pathname.match(/^\/api\/admin\/cohort\/([^/]+)$/);
+    if (adminCohortMatch && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const workspaceId = url.searchParams.get("workspaceId");
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin or workspace instructor authorization required." }, 403, corsHeaders);
+      }
+
+      const canonicalId = decodeURIComponent(adminCohortMatch[1]).trim().slice(0, 180);
+      const includeGuests = url.searchParams.get("includeGuests") !== "false";
+      const batchIdFilter = (url.searchParams.get("batchId") || "").trim() || undefined;
+      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+      const cohort = await lbStub.getAdminCohort(canonicalId, includeGuests, batchIdFilter);
+      return jsonResponse(cohort, 200, corsHeaders);
+    }
+
+    const adminSeedMatch = pathname.match(/^\/api\/admin\/leaderboard\/([^/]+)\/seed$/);
+    if (adminSeedMatch && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const body = (await request.json().catch(() => null)) as { workspaceId?: string; entries?: LeaderboardEntryRecord[] } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const canonicalId = decodeURIComponent(adminSeedMatch[1]).trim().slice(0, 180);
+      const entries = Array.isArray(body?.entries) ? body.entries : [];
+      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+      const result = await lbStub.seedEntries(canonicalId, entries);
+      const cache = (caches as unknown as { default: Cache }).default;
+      await Promise.all([
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=100`, { method: "GET" })),
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=250`, { method: "GET" })),
+      ]).catch(() => {});
+      return jsonResponse({ ok: true, canonicalId, ...result }, 200, corsHeaders);
+    }
+
+    const adminPurgeGuestsMatch = pathname.match(/^\/api\/admin\/leaderboard\/([^/]+)\/guests$/);
+    if (adminPurgeGuestsMatch && request.method === "DELETE") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const canonicalId = decodeURIComponent(adminPurgeGuestsMatch[1]).trim().slice(0, 180);
+      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+      const result = await lbStub.purgeGuestEntries();
+      const cache = (caches as unknown as { default: Cache }).default;
+      await Promise.all([
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=100`, { method: "GET" })),
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=250`, { method: "GET" })),
+      ]).catch(() => {});
+      return jsonResponse({ ok: true, canonicalId, ...result }, 200, corsHeaders);
+    }
+
+    // =========================================================================
+    // Phase 2: Remedial Directives (Cloudflare D1 - Strongly Consistent SQL)
+    // =========================================================================
+    if (pathname === "/api/remedial/master" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const workspaceId = url.searchParams.get("workspaceId") || undefined;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const batchIdsRaw = url.searchParams.get("batchIds") || "";
+      const batchIds = batchIdsRaw ? batchIdsRaw.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+      const data = await listMasterDirectives(env.ELEVATE_DB, { workspaceId, batchIds });
+      return jsonResponse(data, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/remedial/student" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      const batchIdsRaw = url.searchParams.get("batchIds") || "";
+      const batchIds = batchIdsRaw ? batchIdsRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+      const data = await listStudentDirectives(env.ELEVATE_DB, {
+        batchIds,
+        studentId: auth?.user.uid || (url.searchParams.get("guestId") || "").trim(),
+        studentEmail: auth?.user.email || "",
+      });
+      return jsonResponse(data, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/remedial" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const body = (await request.json().catch(() => null)) as StoredDirectivePayload | null;
+      if (!body || !body.id) {
+        return jsonResponse({ error: "Invalid directive payload." }, 400, corsHeaders);
+      }
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const saved = await upsertDirective(env.ELEVATE_DB, body);
+      return jsonResponse({ ok: true, directive: saved }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/remedial/purge" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        batchId?: string;
+        workspaceId?: string;
+        scope?: "both" | "master_only";
+      };
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const scope = body.scope === "master_only" ? "master_only" : "both";
+      const res = await purgeDirectives(env.ELEVATE_DB, {
+        batchId: body.batchId,
+        workspaceId: body.workspaceId,
+        scope,
+      });
+      return jsonResponse({ ok: true, ...res }, 200, corsHeaders);
+    }
+
+    const remedialItemMatch = pathname.match(/^\/api\/remedial\/([^/]+)$/);
+    if (remedialItemMatch && request.method === "PATCH") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const directiveId = decodeURIComponent(remedialItemMatch[1]).trim();
+      const body = (await request.json().catch(() => ({}))) as {
+        workspaceId?: string;
+        isUnassigned?: boolean;
+        deletedFromMaster?: boolean;
+        unassignedAt?: string;
+        directive?: StoredDirectivePayload;
+      };
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      let patched = await patchDirective(env.ELEVATE_DB, directiveId, body);
+      if (!patched.found && body.directive && body.directive.id === directiveId) {
+        const upserted = await upsertDirective(env.ELEVATE_DB, {
+          ...body.directive,
+          ...(typeof body.isUnassigned === "boolean" ? { isUnassigned: body.isUnassigned } : {}),
+          ...(typeof body.deletedFromMaster === "boolean" ? { deletedFromMaster: body.deletedFromMaster } : {}),
+        });
+        patched = { found: true, directive: upserted };
+      }
+      return jsonResponse({ ok: true, found: patched.found, directive: patched.directive }, 200, corsHeaders);
+    }
+
+    if (remedialItemMatch && request.method === "DELETE") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const directiveId = decodeURIComponent(remedialItemMatch[1]).trim();
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const scope = url.searchParams.get("scope") === "master_only" ? "master_only" : "both";
+      const res = await deleteDirective(env.ELEVATE_DB, directiveId, scope);
+      return jsonResponse(res, 200, corsHeaders);
+    }
+
+    // =========================================================================
+    // Phase 2: Batch Enrollments & Rosters (Cloudflare D1)
+    // =========================================================================
+    if (pathname === "/api/enrollments/me" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const phone = (url.searchParams.get("phone") || "").trim();
+      const result = await getEnrollmentsForUser(env.ELEVATE_DB, {
+        email: auth.user.email || "",
+        phone,
+      });
+      return jsonResponse(result, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/enrollments" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const workspaceId = url.searchParams.get("workspaceId") || undefined;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const batchId = url.searchParams.get("batchId") || undefined;
+      const enrollments = await listEnrollmentsForAdmin(env.ELEVATE_DB, { batchId, workspaceId });
+      return jsonResponse({ enrollments }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/enrollments" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const body = (await request.json().catch(() => null)) as StoredEnrollmentRecord | null;
+      if (!body || !body.id || !body.batchId) {
+        return jsonResponse({ error: "Invalid enrollment record." }, 400, corsHeaders);
+      }
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const enrollment = await upsertEnrollment(env.ELEVATE_DB, body);
+      return jsonResponse({ ok: true, enrollment }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/enrollments/seed" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        enrollments?: StoredEnrollmentRecord[];
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const list = Array.isArray(body?.enrollments) ? body.enrollments : [];
+      const res = await seedEnrollments(env.ELEVATE_DB, list);
+      return jsonResponse({ ok: true, ...res }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/enrollments" && request.method === "DELETE") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        batchId?: string;
+        contact?: string;
+        workspaceId?: string;
+      };
+      const batchId = String(body.batchId || url.searchParams.get("batchId") || "").trim();
+      const contact = String(body.contact || url.searchParams.get("contact") || "").trim();
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const res = await revokeEnrollment(env.ELEVATE_DB, batchId, contact);
+      return jsonResponse({ ok: true, ...res }, 200, corsHeaders);
     }
 
     return jsonResponse({ error: "Not found" }, 404, corsHeaders);
