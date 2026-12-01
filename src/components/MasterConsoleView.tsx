@@ -61,17 +61,14 @@ import {
   Trash2,
   RotateCw,
   Package,
-  Menu,
   Folder,
   Smartphone,
   Settings,
-  Smartphone,
   UserPlus,
   ShieldAlert,
   IndianRupee,
   Globe,
   Lock,
-  ExternalLink,
   Printer,
   Bot,
   SlidersHorizontal,
@@ -161,10 +158,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   onEditTest,
   onRefreshTests,
   onSignIn,
-  onOpenBatch,
 }) => {
   const [activeTab, setActiveTab] = useState<MasterConsoleNavTab>('roster');
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
   // Desktop Collapsible Elevator Sidebar Drawer (persisted in localStorage)
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState<boolean>(() => {
@@ -1434,107 +1429,191 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     }
   };
 
+  const consoleNavGroups: Array<{
+    groupLabel: string;
+    items: Array<{
+      id: MasterConsoleNavTab;
+      label: string;
+      mobileLabel: string;
+      title: string;
+      subtitle: string;
+      icon: React.ComponentType<{ className?: string }>;
+      iconColor?: string;
+      badge?: string;
+      mobileBadge?: number;
+      alertDot?: boolean;
+    }>;
+  }> = [
+    {
+      groupLabel: 'Students & Access',
+      items: [
+        {
+          id: 'roster',
+          label: 'Batch Students',
+          mobileLabel: 'Students',
+          title: 'Global Students & Device Locks',
+          subtitle: `${currentBatch.title} Student Directory (${resolvedEnrolledStudentsCount.toLocaleString()})`,
+          icon: Users,
+          badge: resolvedEnrolledStudentsCount.toLocaleString(),
+          mobileBadge: resolvedEnrolledStudentsCount,
+          alertDot: pendingResetRequests.length > 0,
+        },
+        {
+          id: 'team',
+          label: 'Team & Access',
+          mobileLabel: 'Team & Access',
+          title: 'Manage Team Admins & Institute Workspaces',
+          subtitle: 'Team Admins & Institute Workspaces',
+          icon: ShieldCheck,
+          iconColor: 'text-purple-500',
+          badge: String(activeWorkspace.teamAdminEmails.length),
+          mobileBadge: activeWorkspace.teamAdminEmails.length,
+        },
+        {
+          id: 'settings',
+          label: 'Security & Policies',
+          mobileLabel: 'Security',
+          title: 'Security & Policies',
+          subtitle: 'Platform Security, Visual DRM & Institutional Policies',
+          icon: ShieldCheck,
+          iconColor: 'text-emerald-500',
+        },
+      ],
+    },
+    {
+      groupLabel: 'Tests & Insights',
+      items: [
+        {
+          id: 'remedial',
+          label: 'Adaptive Remedial',
+          mobileLabel: 'Remedial',
+          title: 'Adaptive Remedial Engine',
+          subtitle: 'Adaptive Remedial Engine',
+          icon: Zap,
+          iconColor: 'text-amber-500',
+          badge: 'Auto',
+        },
+        {
+          id: 'analytics',
+          label: 'Per-Test Analytics',
+          mobileLabel: 'Analytics',
+          title: 'Per-Test Performance Analytics',
+          subtitle: 'Per-Test Performance Analytics',
+          icon: BarChart3,
+          iconColor: 'text-indigo-500',
+        },
+        {
+          id: 'publishing',
+          label: 'Publish to Students',
+          mobileLabel: 'Publish',
+          title: 'Publish Tests to Students',
+          subtitle: 'Global Test Publishing Catalog',
+          icon: BookOpen,
+          iconColor: 'text-emerald-500',
+          badge: `${currentBatchTests.length}/${tests.length}`,
+          mobileBadge: currentBatchTests.length,
+        },
+      ],
+    },
+    {
+      groupLabel: 'Platform',
+      items: [
+        {
+          id: 'storefront',
+          label: 'App Store Page',
+          mobileLabel: 'App Store',
+          title: 'Preview & Edit Public App Store Page',
+          subtitle: 'Public App Info, Screenshots & Download Page',
+          icon: Smartphone,
+          iconColor: 'text-emerald-600',
+        },
+        {
+          id: 'ux_audit',
+          label: 'MCB UX Audit',
+          mobileLabel: 'UX Audit',
+          title: 'MCB UI Performance & Visual Audit',
+          subtitle: 'MCB UI Performance & Human/Turbo Visual Audit',
+          icon: Activity,
+          iconColor: 'text-cyan-500',
+        },
+      ],
+    },
+  ];
+  const consoleNavItems = consoleNavGroups.flatMap((g) => g.items);
+  const activeTabMeta = consoleNavItems.find((item) => item.id === activeTab);
+
   return (
     <div className="fixed inset-0 h-[100dvh] w-screen bg-white dark:bg-[#0b0c10] overflow-hidden flex z-30 select-none">
       
-      {/* Mobile Menu Backdrop */}
-      {isMobileMenuOpen && (
-        <div
-          onClick={() => setIsMobileMenuOpen(false)}
-          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-40 lg:hidden"
-        />
-      )}
-
-      {/* Left Command Rail (Enterprise Academic Admin Sidebar) */}
+      {/* Left Command Rail (Desktop Collapsible Studio Sidebar) */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 bg-white dark:bg-[#16181f] border-0 shadow-[1px_0_8px_rgba(0,0,0,0.03)] flex flex-col z-50 lg:z-20 transition-all duration-300 ease-in-out shrink-0 ${
-          isMobileMenuOpen ? 'translate-x-0 w-72' : '-translate-x-full lg:translate-x-0'
-        } ${isDesktopSidebarCollapsed ? 'lg:w-20' : 'lg:w-72'}`}
+        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-[#16181f] border-r border-slate-100 dark:border-zinc-800/70 z-20 transition-all duration-300 ease-in-out ${
+          isDesktopSidebarCollapsed ? 'w-16' : 'w-60'
+        }`}
       >
-        {/* Sidebar Top: Superadmin Brand Header with Safe Area Status Bar Clearance */}
-        <div className={`p-4 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] lg:pt-3 border-0 flex items-center shrink-0 ${
-          isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2 justify-between' : 'justify-between'
+        {/* Sidebar Top: Brand & Collapse Toggle */}
+        <div className={`px-3 pt-3 pb-2.5 flex items-center shrink-0 ${
+          isDesktopSidebarCollapsed ? 'justify-center' : 'justify-between'
         }`}>
-          <div className={`flex items-center gap-3 min-w-0 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-            <div className="w-10 h-10 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center justify-center shrink-0 shadow-xs">
-              <Crown className="w-5 h-5" />
+          <div className={`flex items-center gap-2.5 min-w-0 ${isDesktopSidebarCollapsed ? 'hidden' : ''}`}>
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+              <Crown className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h1 className="text-base font-extrabold text-[#1f1f1f] dark:text-[#f0f3f8] tracking-tight truncate">
+                <h1 className="text-sm font-extrabold text-[#1f1f1f] dark:text-[#f0f3f8] tracking-tight truncate">
                   {APP_BRAND.name} Master
                 </h1>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]" title="System Live" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="System Live" />
               </div>
-              <p className="text-[10px] text-slate-700 dark:text-zinc-300 font-medium truncate">
-                Superadmin Academic Suite
+              <p className="text-[10px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+                Admin Studio
               </p>
             </div>
           </div>
 
-          {/* Collapsed Brand Icon on Desktop */}
-          {isDesktopSidebarCollapsed && (
-            <div className="hidden lg:flex flex-col items-center gap-2">
-              <div className="w-10 h-10 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center justify-center shrink-0 shadow-xs" title="{APP_BRAND.name} Master Superadmin">
-                <Crown className="w-5 h-5" />
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1">
-            {/* Desktop Collapse Toggle */}
-            <button
-              type="button"
-              onClick={toggleDesktopSidebar}
-              className="hidden lg:flex w-8 h-8 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#1e1f20] text-slate-700 dark:text-zinc-300 items-center justify-center border-none cursor-pointer transition active:scale-95"
-              title={isDesktopSidebarCollapsed ? "Expand Sidebar Drawer" : "Collapse Sidebar Drawer"}
-              aria-label={isDesktopSidebarCollapsed ? "Expand Sidebar Drawer" : "Collapse Sidebar Drawer"}
-            >
-              {isDesktopSidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-            </button>
-
-            {/* Mobile Close Button */}
-            <button
-              type="button"
-              onClick={() => setIsMobileMenuOpen(false)}
-              aria-label="Close Navigation"
-              className="w-8 h-8 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#1e1f20] text-slate-700 dark:text-zinc-300 lg:hidden flex items-center justify-center border-none cursor-pointer transition active:scale-95"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={toggleDesktopSidebar}
+            className="w-8 h-8 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#1e1f20] text-slate-600 dark:text-zinc-300 flex items-center justify-center border-none cursor-pointer transition active:scale-95 shrink-0"
+            title={isDesktopSidebarCollapsed ? `${APP_BRAND.name} Master — Expand Sidebar` : 'Collapse Sidebar'}
+            aria-label={isDesktopSidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+          >
+            {isDesktopSidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
         </div>
 
-        {/* Centralized Active Batch Context Card (Single Source of Truth) */}
-        <div className={`p-3 border-0 shrink-0 bg-slate-50/50 dark:bg-zinc-900/40 ${isDesktopSidebarCollapsed ? 'lg:px-2 lg:text-center' : ''}`}>
+        {/* Active Batch Context */}
+        <div className={`px-3 pb-3 shrink-0 ${isDesktopSidebarCollapsed ? 'px-2 text-center' : ''}`}>
           {!isDesktopSidebarCollapsed ? (
-            <>
-              <div className="flex items-center justify-between mb-1 px-1">
-                <span className="text-[10px] font-bold text-slate-700 dark:text-zinc-300 uppercase tracking-wider">
-                  Active Batch Context
+            <div className="p-2.5 rounded-2xl bg-slate-50/80 dark:bg-zinc-900/50 space-y-1.5">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
+                  Batch Context
                 </span>
                 <span className={`text-[10px] font-bold tabular-nums ${
                   isAllBatchesSelected
                     ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
                     : currentBatch.isPrivateRosterOnly
                     ? 'text-amber-600 dark:text-amber-400'
-                    : currentBatch.isPublished ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600'
+                    : currentBatch.isPublished ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'
                 }`}>
                   {isAllBatchesSelected
-                    ? '● Global View'
+                    ? 'Global'
                     : currentBatch.isPrivateRosterOnly
-                    ? '🔒 Secret Roster'
-                    : currentBatch.isPublished ? '● Published' : '○ Draft'}
+                    ? 'Secret'
+                    : currentBatch.isPublished ? 'Live' : 'Draft'}
                 </span>
               </div>
               <div className="relative">
                 <select
                   value={selectedBatchId}
                   onChange={(e) => setSelectedBatchId(e.target.value)}
-                  className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl bg-white dark:bg-[#1e2026] text-xs font-bold text-slate-800 dark:text-zinc-100 border border-slate-200 dark:border-zinc-700 outline-none cursor-pointer shadow-xs hover:border-blue-500 transition"
+                  aria-label="Select Active Batch Context"
+                  className="w-full appearance-none pl-2.5 pr-7 py-1.5 rounded-xl bg-white dark:bg-[#1e2026] text-xs font-bold text-slate-800 dark:text-zinc-100 border border-slate-200/80 dark:border-zinc-700/80 outline-none cursor-pointer hover:border-blue-500 transition"
                 >
                   <option value={ALL_BATCHES_CONTEXT_ID}>
-                    🌐 All Batches (Global View)
+                    🌐 All Batches (Global)
                   </option>
                   {batches.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -1542,331 +1621,132 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-slate-600 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 absolute right-2 top-2 text-slate-500 pointer-events-none" />
               </div>
-              <div className="flex items-center gap-2 mt-2 px-1 text-[11px] text-slate-600 dark:text-zinc-300">
-                <span className="flex items-center gap-1 font-semibold">
-                  <Users className="w-3.5 h-3.5 text-blue-500" />
-                  <span>{resolvedEnrolledStudentsCount.toLocaleString()} Students</span>
-                </span>
+              <div className="flex items-center gap-2 px-0.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium tabular-nums">
+                <span>{resolvedEnrolledStudentsCount.toLocaleString()} Students</span>
                 <span>•</span>
-                <span className="flex items-center gap-1 font-semibold">
-                  <Award className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>{activeBatchScopedTests.length} Tests</span>
-                </span>
+                <span>{activeBatchScopedTests.length} Tests</span>
               </div>
-            </>
+            </div>
           ) : (
-            <div className="hidden lg:flex flex-col items-center justify-center py-1" title={`${currentBatch.title} (${resolvedEnrolledStudentsCount.toLocaleString()} Students, ${currentBatchTests.length} Tests)`}>
-              <span className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center text-[10px] font-black uppercase">
+            <div className="flex justify-center py-1" title={`${currentBatch.title} (${resolvedEnrolledStudentsCount.toLocaleString()} Students, ${activeBatchScopedTests.length} Tests)`}>
+              <span className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center text-[10px] font-black uppercase">
                 {currentBatch.title.slice(0, 2)}
               </span>
             </div>
           )}
         </div>
 
-        {/* Unified Navigation Menu */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-4 [scrollbar-width:thin]">
-          {/* Direct Link to Batches Content View */}
-          <div className={`p-3 rounded-2xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-800/40 space-y-2 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-            <div className="flex items-center justify-between text-xs font-bold text-blue-900 dark:text-blue-200">
-              <span className="flex items-center gap-1.5">
-                <Folder className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
-                <span>Course Content</span>
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 tabular-nums">
-                Outside
-              </span>
-            </div>
-            <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80 leading-snug">
-              Add folders, videos, files and tests directly in the Course Viewer.
-            </p>
-            {onOpenBatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  onBack();
-                  onOpenBatch(concreteBatchId);
-                }}
-                className="w-full py-1.5 px-2.5 rounded-xl bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer border-none"
-              >
-                <span>Manage Course Content</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Group 1: Academic Operations & Access */}
-          <div className="space-y-1">
-            <span className={`text-[10px] font-bold text-slate-600 dark:text-zinc-300 uppercase tracking-wider px-2 block mb-1 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-              Roster & Security
-            </span>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('roster'); setIsMobileMenuOpen(false); }}
-              title="Global Students & Device Locks"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'roster'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Users className="w-4 h-4 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>Batch Students</span>
-              </div>
-              <div className={`flex items-center gap-1.5 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-                {pendingResetRequests.length > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" title={`${pendingResetRequests.length} pending device unlock requests`} />
-                )}
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200/60 dark:bg-zinc-800 tabular-nums">
-                  {resolvedEnrolledStudentsCount.toLocaleString()}
+        {/* Grouped Navigation Menu */}
+        <div className="flex-1 overflow-y-auto px-2.5 pb-3 space-y-4 [scrollbar-width:thin]">
+          {consoleNavGroups.map((group) => (
+            <div key={group.groupLabel} className="space-y-1">
+              {!isDesktopSidebarCollapsed && (
+                <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-wider px-2.5 block mb-1">
+                  {group.groupLabel}
                 </span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setActiveTab('settings'); setIsMobileMenuOpen(false); }}
-              title="Security & Policies"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'settings'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>Security & Policies</span>
-              </div>
-            </button>
-          </div>
-
-          {/* Group 2: Intelligence & Assessments */}
-          <div className="space-y-1">
-            <span className={`text-[10px] font-bold text-slate-600 dark:text-zinc-300 uppercase tracking-wider px-2 block mb-1 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-              Intelligence & Testing
-            </span>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('remedial'); setIsMobileMenuOpen(false); }}
-              title="Adaptive Remedial Engine"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'remedial'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Zap className="w-4 h-4 text-amber-500 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>Adaptive Remedial</span>
-              </div>
-              <span className={`text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-                Auto
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setActiveTab('analytics'); setIsMobileMenuOpen(false); }}
-              title="Per-Test Performance Analytics"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'analytics'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <BarChart3 className="w-4 h-4 text-indigo-500 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>Per-Test Analytics</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setActiveTab('publishing'); setIsMobileMenuOpen(false); }}
-              title="Publish Tests to Students"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'publishing'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <BookOpen className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>Publish to Students</span>
-              </div>
-              <span className={`text-[10px] font-medium text-slate-700 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-                {currentBatchTests.length}/{tests.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setActiveTab('ux_audit'); setIsMobileMenuOpen(false); }}
-              title="MCB UI Performance & Visual Audit"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'ux_audit'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Activity className="w-4 h-4 text-cyan-500 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>MCB UX Audit</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setActiveTab('team'); setIsMobileMenuOpen(false); }}
-              title="Manage Team Admins & Institute Workspaces"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'team'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-purple-500 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>Team & Access</span>
-              </div>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-purple-500/10 text-purple-600 dark:text-purple-300 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-                {activeWorkspace.teamAdminEmails.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => { setActiveTab('storefront'); setIsMobileMenuOpen(false); }}
-              title="Preview & Edit Public App Store Page"
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
-                isDesktopSidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'
-              } ${
-                activeTab === 'storefront'
-                  ? 'bg-[#0b57d0] text-white shadow-xs'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>App Store Page</span>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        {/* Sidebar Bottom: Admin Email, Theme & Close */}
-        <div className={`p-3 border-0 shrink-0 space-y-2 bg-slate-50/50 dark:bg-zinc-900/40 pb-[calc(max(0.75rem,env(safe-area-inset-bottom,0px)))] ${isDesktopSidebarCollapsed ? 'lg:px-2 lg:text-center' : ''}`}>
-          <div className={`flex items-center ${isDesktopSidebarCollapsed ? 'lg:flex-col lg:gap-2 justify-between' : 'justify-between'}`}>
-            <div className={`min-w-0 pr-2 ${isDesktopSidebarCollapsed ? 'lg:hidden' : ''}`}>
-              <p className="text-xs font-bold text-slate-800 dark:text-zinc-200 truncate">
-                {currentUserName || 'Superadmin'}
-              </p>
-              <p className="text-[10px] text-slate-700 dark:text-zinc-300 font-medium truncate">
-                {currentUserEmail || MASTER_ADMIN_EMAIL}
-              </p>
+              )}
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    title={item.title}
+                    className={`w-full px-2.5 py-2 rounded-xl text-xs font-bold flex items-center transition border-0 cursor-pointer ${
+                      isDesktopSidebarCollapsed ? 'justify-center px-0' : 'justify-between gap-2'
+                    } ${
+                      isActive
+                        ? 'bg-[#0b57d0] text-white shadow-xs'
+                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-zinc-800/60 bg-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : (item.iconColor || '')}`} />
+                      {!isDesktopSidebarCollapsed && <span className="truncate">{item.label}</span>}
+                    </div>
+                    {!isDesktopSidebarCollapsed && (item.badge || item.alertDot) && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {item.alertDot && (
+                          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" title={`${pendingResetRequests.length} pending device unlock requests`} />
+                        )}
+                        {item.badge && (
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold tabular-nums ${
+                            isActive
+                              ? 'bg-white/20 text-white'
+                              : 'bg-slate-200/70 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300'
+                          }`}>
+                            {item.badge}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-            {onToggleTheme && (
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                className="w-8 h-8 rounded-full bg-[#f0f4f9] hover:bg-[#e1e7f0] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] flex items-center justify-center cursor-pointer transition border-0 text-[#1f1f1f] dark:text-[#e3e3e3]"
-                title="Toggle Dark/Light Mode"
-              >
-                {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-[#0b57d0]" />}
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={onBack}
-            title="Exit Master Console"
-            className={`w-full py-2.5 rounded-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border-0 transition active:scale-98 ${isDesktopSidebarCollapsed ? 'lg:px-2' : ''}`}
-          >
-            <X className="w-4 h-4 shrink-0" />
-            <span className={isDesktopSidebarCollapsed ? 'lg:hidden' : ''}>Exit Master Console</span>
-          </button>
+          ))}
         </div>
+
+        {/* Minimal Admin Attribution Footer (no duplicate theme/exit buttons) */}
+        {!isDesktopSidebarCollapsed && (
+          <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-zinc-800/70 shrink-0">
+            <p className="text-[11px] font-bold text-slate-800 dark:text-zinc-200 truncate">
+              {currentUserName || 'Superadmin'}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+              {currentUserEmail || MASTER_ADMIN_EMAIL}
+            </p>
+          </div>
+        )}
       </aside>
 
       {/* Main Right Administrative Workstation */}
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0 bg-white dark:bg-[#0b0c10]">
-        {/* Sleek Master Command Bar - Seamless Status Bar Matching without Partition Line */}
-        <header className="pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.35rem)] lg:pt-2 pb-2.5 px-3 sm:px-6 bg-white dark:bg-[#16181f] border-0 flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-10">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            {/* Mobile Navigation Menu Toggle */}
-            <button
-              type="button"
-              onClick={() => setIsMobileMenuOpen(true)}
-              className="w-9 h-9 rounded-full bg-[#f0f4f9] hover:bg-[#e1e7f0] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] text-[#1f1f1f] dark:text-[#e3e3e3] lg:hidden border-0 flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
-              title="Open Navigation Menu"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-
-            {/* Mobile Header Title */}
+        {/* Minimal Master Command Header */}
+        <header className="pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.35rem)] lg:pt-2.5 pb-2 px-3 sm:px-6 bg-white dark:bg-[#16181f] border-b border-slate-100 dark:border-zinc-800/70 flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-10">
+          <div className="flex items-center gap-2 min-w-0">
+            {/* Mobile Compact Brand + Inline Batch Switcher */}
             <div className="lg:hidden flex items-center gap-1.5 min-w-0">
               <Crown className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="font-extrabold text-sm sm:text-base text-[#1f1f1f] dark:text-[#f0f3f8] truncate">
-                Master Console
+              <span className="font-extrabold text-sm text-[#1f1f1f] dark:text-[#f0f3f8] shrink-0">
+                Master
               </span>
-              <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#0b57d0]/10 text-[#0b57d0] dark:text-[#a8c7fa] font-bold truncate max-w-[110px]">
-                {currentBatch.title}
-              </span>
+              <div className="relative min-w-0">
+                <select
+                  value={selectedBatchId}
+                  onChange={(e) => setSelectedBatchId(e.target.value)}
+                  aria-label="Select Active Batch"
+                  className="appearance-none max-w-[145px] truncate pl-2.5 pr-6 py-1 rounded-full bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] border-0 outline-none cursor-pointer"
+                >
+                  <option value={ALL_BATCHES_CONTEXT_ID}>All Batches</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3 h-3 absolute right-2 top-1/2 -translate-y-1/2 text-[#0b57d0] dark:text-[#a8c7fa] pointer-events-none" />
+              </div>
             </div>
 
             {/* Desktop Dynamic Breadcrumbs */}
             <div className="hidden lg:flex items-center space-x-2 text-xs font-bold truncate">
               <span className="text-slate-700 dark:text-zinc-200 font-extrabold text-sm">Master Console</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <span className="text-[#0b57d0] dark:text-[#a8c7fa] truncate">{currentBatch.title}</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-              <span className="text-slate-800 dark:text-zinc-200 capitalize">
-                {activeTab === 'roster' && `${currentBatch.title} Student Directory (${resolvedEnrolledStudentsCount.toLocaleString()})`}
-                {activeTab === 'settings' && 'Platform Security, Visual DRM & Institutional Policies'}
-                {activeTab === 'remedial' && 'Adaptive Remedial Engine'}
-                {activeTab === 'analytics' && 'Per-Test Performance Analytics'}
-                {activeTab === 'publishing' && 'Global Test Publishing Catalog'}
-                {activeTab === 'live_classes' && 'YouTube Unlisted Live Classes & Synced Chat'}
-                {activeTab === 'storefront' && 'Public App Info, Screenshots & Download Page'}
-                {activeTab === 'ux_audit' && 'MCB UI Performance & Human/Turbo Visual Audit'}
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="text-slate-600 dark:text-zinc-300 truncate">
+                {activeTabMeta?.subtitle || ''}
               </span>
             </div>
           </div>
 
-          {/* Right Header: Content Link, Theme Toggle & Exit */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            {onOpenBatch && (
-              <button
-                type="button"
-                onClick={() => {
-                  onBack();
-                  onOpenBatch(concreteBatchId);
-                }}
-                className="h-8 px-3 rounded-full bg-blue-50/90 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-[#0b57d0] dark:text-[#a8c7fa] text-xs font-bold flex items-center gap-1.5 cursor-pointer border-0 transition active:scale-95"
-                title="Manage Folders and Lectures in Course View"
-              >
-                <Folder className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Course Content ↗</span>
-              </button>
-            )}
-
+          {/* Right Header: Sign In (if guest), Single Theme Toggle & Single Exit */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {(!auth.currentUser || !auth.currentUser.email) && (
               <button
                 type="button"
@@ -1899,6 +1779,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                 onClick={onToggleTheme}
                 className="w-8 h-8 rounded-full bg-[#f0f4f9] hover:bg-[#e1e7f0] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] flex items-center justify-center cursor-pointer border-0 transition text-[#1f1f1f] dark:text-[#e3e3e3]"
                 title="Toggle Theme"
+                aria-label="Toggle Theme"
               >
                 {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-[#0b57d0]" />}
               </button>
@@ -1916,38 +1797,29 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
           </div>
         </header>
 
-        {/* Mobile Material Design 3 Minimal Horizontal Tab Strip - Seamless and Borderless */}
-        <div className="lg:hidden flex items-center gap-2 px-3.5 py-2.5 bg-white dark:bg-[#16181f] border-0 overflow-x-auto scrollbar-none shrink-0 z-10">
-          {[
-            { id: 'roster', label: 'Students', icon: Users, badge: resolvedEnrolledStudentsCount },
-            { id: 'remedial', label: 'Remedial', icon: Zap },
-            { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-            { id: 'publishing', label: 'Publish', icon: BookOpen, badge: currentBatchTests.length },
-            { id: 'team', label: 'Team & Access', icon: ShieldCheck, badge: activeWorkspace.teamAdminEmails.length },
-            { id: 'storefront', label: 'App Store Page', icon: Smartphone },
-            { id: 'settings', label: 'Security', icon: ShieldCheck },
-            { id: 'ux_audit', label: 'UX Audit', icon: Activity },
-          ].map((tab) => {
+        {/* Mobile Material Design 3 1-Tap Horizontal Tab Strip */}
+        <div className="lg:hidden flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-[#16181f] border-b border-slate-100 dark:border-zinc-800/70 overflow-x-auto scrollbar-none shrink-0 z-10">
+          {consoleNavItems.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id as MasterConsoleNavTab)}
-                className={`h-8.5 px-3.5 rounded-full flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 transition cursor-pointer border-0 outline-none active:scale-95 ${
+                onClick={() => setActiveTab(tab.id)}
+                className={`h-8 px-3 rounded-full flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0 transition cursor-pointer border-0 outline-none active:scale-95 ${
                   isActive
                     ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#062e6f] font-bold shadow-xs'
                     : 'bg-[#f0f4f9] hover:bg-[#e1e7f0] text-[#444746] hover:text-[#1f1f1f] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] dark:text-[#c4c7c5] dark:hover:text-white font-semibold'
                 }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-white dark:text-[#062e6f]' : ''}`} />
-                <span>{tab.label}</span>
-                {typeof tab.badge === 'number' && (
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold tabular-nums ${
+                <span>{tab.mobileLabel}</span>
+                {typeof tab.mobileBadge === 'number' && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold tabular-nums ${
                     isActive ? 'bg-white/25 text-white dark:bg-[#062e6f]/25 dark:text-[#062e6f]' : 'bg-black/8 dark:bg-white/10 text-[#444746] dark:text-[#c4c7c5]'
                   }`}>
-                    {tab.badge}
+                    {tab.mobileBadge}
                   </span>
                 )}
               </button>
@@ -2309,39 +2181,6 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       </p>
                     </div>
                   </div>
-                </div>
-
-                {/* Decentralized Batch Operations Card */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30 space-y-2.5">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center space-x-2.5">
-                      <div className="w-8 h-8 rounded-full bg-blue-500/15 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0">
-                        <Folder className="w-4 h-4" />
-                      </div>
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100">
-                        Batch Metadata, Folders & Lectures Management
-                      </h4>
-                    </div>
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-500/15 text-[#0b57d0] dark:text-[#a8c7fa]">
-                      Decoupled Architecture
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
-                    Batch names, descriptions, pricing, access validity, curriculum folders, video lectures, and notes are managed directly from the outer <strong>Course Batches</strong> tab. Click any batch card&apos;s 3-dots menu or open a batch to manage content.
-                  </p>
-                  {onOpenBatch && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onBack();
-                        onOpenBatch(concreteBatchId);
-                      }}
-                      className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-bold border-0 cursor-pointer shadow-none transition"
-                    >
-                      <span>Open Course Batches Catalog</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </button>
-                  )}
                 </div>
 
                 {/* Global Guest Mode Institutional Policy */}

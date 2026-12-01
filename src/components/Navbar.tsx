@@ -72,8 +72,6 @@ import type { ActiveTab } from '../types';
 import { type CachedAuthUser, isOfflineLocalOnlyMode } from '../lib/storage';
 import { isMasterUser } from '../lib/masterAccount';
 import { deriveRealBatchNotifications, NOTIFICATIONS_EVENT } from '../lib/notifications';
-import { APP_INSTITUTE_CHANGED_EVENT } from '../lib/masterWorkspace';
-import { useApp } from '../lms/LmsContext';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -312,6 +310,20 @@ export const Navbar: React.FC<NavbarProps> = ({
     setActiveTab(tab);
     toggleDrawer(false);
   };
+
+  const getDrawerPillClass = (isActive: boolean, accent: 'blue' | 'amber' = 'blue') =>
+    `w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14px] font-semibold transition-all cursor-pointer border-0 relative overflow-hidden ${
+      isActive
+        ? accent === 'amber'
+          ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200'
+          : 'bg-[#c2e7ff]/70 dark:bg-[#004a77]/80 text-[#041e49] dark:text-[#c2e7ff]'
+        : 'bg-transparent text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
+    }`;
+
+  const getDrawerIconClass = (isActive: boolean) =>
+    `w-[18px] h-[18px] shrink-0 stroke-[2.2] ${
+      isActive ? 'text-[#0b57d0] dark:text-[#a8c7fa]' : 'text-[#444746] dark:text-[#c4c7c5]'
+    }`;
 
   return (
     <>
@@ -581,23 +593,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0b57d0] text-white font-bold">CONNECTED</span>
                         </div>
 
-                        {onSwitchInstitute && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsProfileMenuOpen(false);
-                              onSwitchInstitute();
-                            }}
-                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 rounded-full transition-colors cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2">
-                              <Building2 className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
-                              <span>Switch Institute</span>
-                            </div>
-                            <ChevronRight className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6]" />
-                          </button>
-                        )}
-
                         {onOpenSettings && (
                           <button
                             id="profile-settings-btn"
@@ -763,23 +758,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                               <span>Sign in with Google</span>
                             </button>
 
-                            {onSwitchInstitute && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsProfileMenuOpen(false);
-                                  onSwitchInstitute();
-                                }}
-                                className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 rounded-full transition-colors cursor-pointer bg-transparent border-0"
-                              >
-                                <div className="flex items-center gap-2">
-                                  <Building2 className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
-                                  <span>Switch Institute</span>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6]" />
-                              </button>
-                            )}
-
                             {onOpenSettings && (
                               <button
                                 id="guest-profile-settings-btn"
@@ -862,26 +840,22 @@ export const Navbar: React.FC<NavbarProps> = ({
                 animate="animate"
                 exit="exit"
                 style={gpuTransformStyle}
-                className="bg-white dark:bg-[#1e2024] w-[88vw] max-w-[320px] sm:max-w-sm h-full flex flex-col justify-between shadow-2xl rounded-r-[24px] overflow-hidden touch-pan-y cursor-default drawer-panel relative z-10 text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 landscape:pl-[calc(max(0.5rem,var(--android-cutout-left,env(safe-area-inset-left,0px))))]"
+                className="bg-white dark:bg-[#1e2024] w-[80vw] max-w-[290px] sm:max-w-[300px] h-full flex flex-col justify-between shadow-2xl rounded-r-[24px] overflow-hidden touch-pan-y cursor-default drawer-panel relative z-10 text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 landscape:pl-[calc(max(0.5rem,var(--android-cutout-left,env(safe-area-inset-left,0px))))]"
                 onClick={(e) => e.stopPropagation()}
               >
-                {/* Drawer Top Drag Indicator & Header */}
-                <div className="p-4 sm:p-5 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)] bg-white dark:bg-[#1e2024] flex items-center justify-between shrink-0 rounded-tr-[24px] border-b border-slate-100 dark:border-zinc-800/80">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-11 h-11 flex items-center justify-center shrink-0">
+                {/* Compact Drawer Header */}
+                <div className="px-4 py-3 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] bg-white dark:bg-[#1e2024] flex items-center justify-between shrink-0 rounded-tr-[24px] border-b border-slate-100 dark:border-zinc-800/80">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 flex items-center justify-center shrink-0">
                       <img 
                         src={APP_BRAND.logoUrl} 
                         alt={APP_BRAND.name} 
-                        className="w-full h-full object-contain dark:brightness-125 rounded-xl"
+                        className="w-full h-full object-contain dark:brightness-125 rounded-lg"
                       />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-black text-base text-[#0b57d0] dark:text-[#a8c7fa] tracking-tight">
-                          {APP_BRAND.name}
-                        </span>
-                      </div>
-                    </div>
+                    <span className="font-black text-base text-[#0b57d0] dark:text-[#a8c7fa] tracking-tight truncate">
+                      {APP_BRAND.name}
+                    </span>
                   </div>
                   <md-icon-button
                     id="close-nav-drawer-btn"
@@ -892,56 +866,39 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </md-icon-button>
                 </div>
 
-                {/* Drawer Body Items */}
-                <div className="p-4 pb-8 space-y-4 overflow-y-auto flex-1 overscroll-contain bg-white dark:bg-[#1e2024]">
-                  {/* Primary Views Section */}
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 mb-1">
-                      Main Navigation
+                {/* Compact Single-Line Material 3 Drawer Navigation */}
+                <div className="p-3 pb-6 space-y-3 overflow-y-auto flex-1 overscroll-contain bg-white dark:bg-[#1e2024] [scrollbar-width:thin]">
+                  {/* Explore Section */}
+                  <div className="space-y-0.5">
+                    <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1">
+                      Explore
                     </div>
 
                     <button
                       id="drawer-item-home"
                       onClick={() => handleNavClick('home')}
-                      className={`${activeTab === 'home' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
+                      className={getDrawerPillClass(activeTab === 'home')}
                     >
                       <md-ripple />
                       <div className="flex items-center gap-3">
-                        <div className={`w-7 h-7 flex items-center justify-center shrink-0 bg-transparent ${
-                          activeTab === 'home'
-                            ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                            : 'text-[#444746] dark:text-[#c4c7c5]'
-                        }`}>
-                          <HomeDashboardIcon className="w-5 h-5 stroke-[2.2]" />
-                        </div>
-                        <span className="text-[17px] font-semibold">Home Dashboard</span>
+                        <HomeDashboardIcon className={getDrawerIconClass(activeTab === 'home')} />
+                        <span>Home Dashboard</span>
                       </div>
-                      <ChevronRight className="w-4 h-4 opacity-70" />
+                      <ChevronRight className="w-4 h-4 opacity-50" />
                     </button>
 
                     {(isMaster || studentFeatureAccess?.enableNotesStudio) && (
                       <button
                         id="drawer-item-notes-studio"
                         onClick={() => handleNavClick('notes-repository')}
-                        className={`${(activeTab === 'notes-repository' || activeTab === 'html-notes') ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
+                        className={getDrawerPillClass(activeTab === 'notes-repository' || activeTab === 'html-notes')}
                       >
                         <md-ripple />
                         <div className="flex items-center gap-3">
-                          <div className={`w-7 h-7 flex items-center justify-center shrink-0 bg-transparent ${
-                            (activeTab === 'notes-repository' || activeTab === 'html-notes')
-                              ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                              : 'text-[#444746] dark:text-[#c4c7c5]'
-                          }`}>
-                            <FileText className="w-5 h-5 stroke-[2.2]" />
-                          </div>
-                          <div className="flex flex-col items-start text-left leading-tight">
-                            <span className="font-semibold text-[17px]">Notes Studio</span>
-                            <span className={`text-[11px] font-medium ${(activeTab === 'notes-repository' || activeTab === 'html-notes') ? 'text-[#041e49]/80 dark:text-[#c2e7ff]/80' : 'text-[#5e5e5e] dark:text-[#9aa0a6]'}`}>
-                              Study Notes & HTML Studio
-                            </span>
-                          </div>
+                          <FileText className={getDrawerIconClass(activeTab === 'notes-repository' || activeTab === 'html-notes')} />
+                          <span>Notes Studio</span>
                         </div>
-                        <ChevronRight className="w-4 h-4 opacity-70" />
+                        <ChevronRight className="w-4 h-4 opacity-50" />
                       </button>
                     )}
 
@@ -949,218 +906,148 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <button
                         id="drawer-item-chatbot"
                         onClick={() => handleNavClick('chatbot')}
-                        className={`${activeTab === 'chatbot' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
+                        className={getDrawerPillClass(activeTab === 'chatbot')}
                       >
                         <md-ripple />
                         <div className="flex items-center gap-3">
-                          <div className={`w-7 h-7 flex items-center justify-center shrink-0 bg-transparent ${
-                            activeTab === 'chatbot'
-                              ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                              : 'text-[#444746] dark:text-[#c4c7c5]'
-                          }`}>
-                            <Bot className="w-5 h-5 stroke-[2.2]" />
-                          </div>
-                          <div className="flex flex-col items-start text-left leading-tight">
-                            <span className="font-semibold text-[17px]">
-                              Theta
-                            </span>
-                            <span className={`text-[11px] font-medium ${activeTab === 'chatbot' ? 'text-[#041e49]/80 dark:text-[#c2e7ff]/80' : 'text-[#5e5e5e] dark:text-[#9aa0a6]'}`}>
-                              powered by Gemini
-                            </span>
-                          </div>
+                          <Bot className={getDrawerIconClass(activeTab === 'chatbot')} />
+                          <span>Theta AI</span>
                         </div>
-                        <ChevronRight className="w-4 h-4 opacity-70" />
+                        <ChevronRight className="w-4 h-4 opacity-50" />
                       </button>
                     )}
                   </div>
 
-                  {/* Create Test & Studio Suite */}
+                  {/* Studio Tools Section */}
                   {(isMaster || studentFeatureAccess?.enableTestCreatorStudio || studentFeatureAccess?.enableCustomTestBuilder || studentFeatureAccess?.enableOmrPrintStudio) && (
-                    <>
-                      <md-divider class="my-2 opacity-50" />
-                      <div className="space-y-1.5 pt-1">
-                        <div className="text-[11px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 mb-1">
-                          Test Creators & Studio
-                        </div>
-
-                        {(isMaster || studentFeatureAccess?.enableTestCreatorStudio) && (
-                          <button
-                            id="drawer-item-create"
-                            onClick={() => {
-                              if (onCreateNewTest) onCreateNewTest();
-                              handleNavClick('create');
-                            }}
-                            className={`${activeTab === 'create' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
-                          >
-                            <md-ripple />
-                            <div className="flex items-center gap-3">
-                              <div className={`w-7 h-7 flex items-center justify-center shrink-0 bg-transparent ${
-                                activeTab === 'create'
-                                  ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                                  : 'text-[#444746] dark:text-[#c4c7c5]'
-                              }`}>
-                                <PlusCircle className="w-5 h-5 stroke-[2.2]" />
-                              </div>
-                              <span className="text-[17px] font-semibold">Test Creator Studio</span>
-                            </div>
-                            <ChevronRight className="w-4 h-4 opacity-70" />
-                          </button>
-                        )}
-
-                        {(isMaster || studentFeatureAccess?.enableCustomTestBuilder) && (
-                          <button
-                            id="drawer-item-custom-builder"
-                            onClick={() => handleNavClick('custom-builder')}
-                            className={`${activeTab === 'custom-builder' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
-                          >
-                            <md-ripple />
-                            <div className="flex items-center gap-3">
-                              <div className={`w-7 h-7 flex items-center justify-center shrink-0 bg-transparent ${
-                                activeTab === 'custom-builder'
-                                  ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                                  : 'text-[#444746] dark:text-[#c4c7c5]'
-                              }`}>
-                                <SlidersHorizontal className="w-5 h-5 stroke-[2.2]" />
-                              </div>
-                              <span className="text-[17px] font-semibold">Custom Test Builder</span>
-                            </div>
-                            <ChevronRight className="w-4 h-4 opacity-70" />
-                          </button>
-                        )}
-
-                        {(isMaster || studentFeatureAccess?.enableOmrPrintStudio) && (
-                          <button
-                            id="drawer-item-bulk-print"
-                            onClick={() => handleNavClick('bulk-print')}
-                            className={`${activeTab === 'bulk-print' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
-                          >
-                            <md-ripple />
-                            <div className="flex items-center gap-3">
-                              <div className={`w-7 h-7 flex items-center justify-center shrink-0 bg-transparent ${
-                                activeTab === 'bulk-print'
-                                  ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                                  : 'text-[#444746] dark:text-[#c4c7c5]'
-                              }`}>
-                                <Printer className="w-5 h-5 stroke-[2.2]" />
-                              </div>
-                              <span className="text-[17px] font-semibold">OMR and Print Studio</span>
-                            </div>
-                            <ChevronRight className="w-4 h-4 opacity-70" />
-                          </button>
-                        )}
+                    <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-zinc-800/70">
+                      <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1">
+                        Studio
                       </div>
-                    </>
-                  )}
 
-                  {/* Master Enterprise Console Section (Only for sanju3456k@gmail.com) */}
-                  {isMaster && (
-                    <>
-                      <md-divider class="my-2 opacity-50" />
-                      <div className="space-y-1.5 pt-1">
-                        <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider px-3 mb-1 flex items-center gap-1.5">
-                          <Crown className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                          <span>Enterprise Head</span>
-                        </div>
-
+                      {(isMaster || studentFeatureAccess?.enableTestCreatorStudio) && (
                         <button
-                          id="drawer-item-master-console"
-                          onClick={() => handleNavClick('master-console')}
-                          className={`${activeTab === 'master-console' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
-                        >
-                          <md-ripple />
-                          <div className="flex items-center gap-3">
-                            <div className={`w-7 h-7 flex items-center justify-center shrink-0 bg-transparent ${
-                              activeTab === 'master-console'
-                                ? 'text-amber-500'
-                                : 'text-amber-600 dark:text-amber-400'
-                            }`}>
-                              <Crown className="w-5 h-5 fill-current stroke-[2.2]" />
-                            </div>
-                            <div className="flex flex-col items-start text-left leading-tight">
-                              <span className="text-[17px] font-semibold text-amber-900 dark:text-amber-200">
-                                Master Console
-                              </span>
-                              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                                Adaptive Remedial Engine
-                              </span>
-                            </div>
-                          </div>
-                          <ChevronRight className="w-4 h-4 opacity-70" />
-                        </button>
-
-                        <button
-                          id="drawer-item-live-classes"
-                          onClick={() => handleNavClick('live-classes')}
-                          className={`${activeTab === 'live-classes' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
-                        >
-                          <md-ripple />
-                          <div className="flex items-center gap-3">
-                            <div className="w-7 h-7 flex items-center justify-center shrink-0 bg-transparent text-red-500">
-                              <Radio className="w-5 h-5 animate-pulse stroke-[2.2]" />
-                            </div>
-                            <div className="flex flex-col items-start text-left leading-tight">
-                              <span className="text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3]">
-                                Live Classes
-                              </span>
-                              <span className="text-[11px] font-medium text-red-600 dark:text-red-400">
-                                {liveClasses.length > 0 ? `${liveClasses.length} Live Now • Manage Streams` : 'Go Live & Manage Streams'}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            {liveClasses.length > 0 && (
-                              <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wide">
-                                LIVE
-                              </span>
-                            )}
-                            <ChevronRight className="w-4 h-4 opacity-70" />
-                          </div>
-                        </button>
-
-                        <button
-                          id="drawer-item-create-post"
+                          id="drawer-item-create"
                           onClick={() => {
-                            try {
-                              if (typeof window !== 'undefined' && window.history.state?.mockmc_layer === 'navbar_drawer') {
-                                window.history.replaceState({ mockmc_view: 'broadcast-post' }, '');
-                              }
-                            } catch {}
-                            if (onOpenCreatePost) {
-                              onOpenCreatePost();
-                            } else {
-                              setActiveTab('broadcast-post');
-                            }
-                            toggleDrawer(false);
+                            if (onCreateNewTest) onCreateNewTest();
+                            handleNavClick('create');
                           }}
-                          className={`${activeTab === 'broadcast-post' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
+                          className={getDrawerPillClass(activeTab === 'create')}
                         >
                           <md-ripple />
                           <div className="flex items-center gap-3">
-                            <div className="w-7 h-7 flex items-center justify-center shrink-0 bg-transparent text-amber-600 dark:text-amber-400">
-                              <Megaphone className="w-5 h-5 stroke-[2.2]" />
-                            </div>
-                            <div className="flex flex-col items-start text-left leading-tight">
-                              <span className="text-[17px] font-semibold text-amber-900 dark:text-amber-200">
-                                Broadcast Post
-                              </span>
-                              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                                Publish updates & notices
-                              </span>
-                            </div>
+                            <PlusCircle className={getDrawerIconClass(activeTab === 'create')} />
+                            <span>Test Creator Studio</span>
                           </div>
-                          <ChevronRight className="w-4 h-4 opacity-70" />
+                          <ChevronRight className="w-4 h-4 opacity-50" />
                         </button>
-                      </div>
-                    </>
+                      )}
+
+                      {(isMaster || studentFeatureAccess?.enableCustomTestBuilder) && (
+                        <button
+                          id="drawer-item-custom-builder"
+                          onClick={() => handleNavClick('custom-builder')}
+                          className={getDrawerPillClass(activeTab === 'custom-builder')}
+                        >
+                          <md-ripple />
+                          <div className="flex items-center gap-3">
+                            <SlidersHorizontal className={getDrawerIconClass(activeTab === 'custom-builder')} />
+                            <span>Custom Test Builder</span>
+                          </div>
+                          <ChevronRight className="w-4 h-4 opacity-50" />
+                        </button>
+                      )}
+
+                      {(isMaster || studentFeatureAccess?.enableOmrPrintStudio) && (
+                        <button
+                          id="drawer-item-bulk-print"
+                          onClick={() => handleNavClick('bulk-print')}
+                          className={getDrawerPillClass(activeTab === 'bulk-print')}
+                        >
+                          <md-ripple />
+                          <div className="flex items-center gap-3">
+                            <Printer className={getDrawerIconClass(activeTab === 'bulk-print')} />
+                            <span>OMR & Print Studio</span>
+                          </div>
+                          <ChevronRight className="w-4 h-4 opacity-50" />
+                        </button>
+                      )}
+                    </div>
                   )}
 
-                  <md-divider class="my-2 opacity-50" />
+                  {/* Admin Controls (Master Only) */}
+                  {isMaster && (
+                    <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-zinc-800/70">
+                      <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider px-3 py-1 flex items-center gap-1.5">
+                        <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
+                        <span>Admin</span>
+                      </div>
 
-                  {/* Settings & Offline Mode Section */}
+                      <button
+                        id="drawer-item-master-console"
+                        onClick={() => handleNavClick('master-console')}
+                        className={getDrawerPillClass(activeTab === 'master-console', 'amber')}
+                      >
+                        <md-ripple />
+                        <div className="flex items-center gap-3">
+                          <Crown className="w-[18px] h-[18px] shrink-0 text-amber-500 fill-amber-500" />
+                          <span>Master Console</span>
+                        </div>
+                        <ChevronRight className="w-4 h-4 opacity-50" />
+                      </button>
+
+                      <button
+                        id="drawer-item-live-classes"
+                        onClick={() => handleNavClick('live-classes')}
+                        className={getDrawerPillClass(activeTab === 'live-classes')}
+                      >
+                        <md-ripple />
+                        <div className="flex items-center gap-3">
+                          <Radio className="w-[18px] h-[18px] shrink-0 text-red-500 stroke-[2.2]" />
+                          <span>Live Classes</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {liveClasses.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold uppercase">
+                              LIVE
+                            </span>
+                          )}
+                          <ChevronRight className="w-4 h-4 opacity-50" />
+                        </div>
+                      </button>
+
+                      <button
+                        id="drawer-item-create-post"
+                        onClick={() => {
+                          try {
+                            if (typeof window !== 'undefined' && window.history.state?.mockmc_layer === 'navbar_drawer') {
+                              window.history.replaceState({ mockmc_view: 'broadcast-post' }, '');
+                            }
+                          } catch {}
+                          if (onOpenCreatePost) {
+                            onOpenCreatePost();
+                          } else {
+                            setActiveTab('broadcast-post');
+                          }
+                          toggleDrawer(false);
+                        }}
+                        className={getDrawerPillClass(activeTab === 'broadcast-post', 'amber')}
+                      >
+                        <md-ripple />
+                        <div className="flex items-center gap-3">
+                          <Megaphone className="w-[18px] h-[18px] shrink-0 text-amber-600 dark:text-amber-400 stroke-[2.2]" />
+                          <span>Broadcast Post</span>
+                        </div>
+                        <ChevronRight className="w-4 h-4 opacity-50" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* System & Settings */}
                   {onOpenSettings && (
-                    <div className="space-y-1.5 pt-1">
-                      <div className="text-[11px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 mb-1">
-                        System & Storage
+                    <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-zinc-800/70">
+                      <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1">
+                        System
                       </div>
 
                       <button
@@ -1174,33 +1061,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                           onOpenSettings();
                           toggleDrawer(false);
                         }}
-                        className="w-full flex items-center justify-between p-3.5 rounded-full text-[17px] font-semibold transition-all cursor-pointer bg-transparent text-[#444746] dark:text-[#c4c7c5] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 group relative overflow-hidden"
+                        className={getDrawerPillClass(activeTab === 'settings')}
                       >
                         <md-ripple />
                         <div className="flex items-center gap-3">
-                          <div className="w-7 h-7 flex items-center justify-center shrink-0 bg-transparent text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">
-                            <Sliders className="w-5 h-5 stroke-[2.2]" />
-                          </div>
-                          <div className="flex flex-col items-start text-left">
-                            <span className="flex items-center gap-1.5 text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3]">
-                              Settings & Storage
-                              {hasAndroidAppUpdate && (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]">
-                                  UPDATE
-                                </span>
-                              )}
-                              {isOfflineLocalOnlyMode() && (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#c4eed0] text-[#072711] dark:bg-[#0f5223] dark:text-[#c4eed0]">
-                                  OFFLINE
-                                </span>
-                              )}
-                            </span>
-                            <span className="text-[11px] font-normal text-[#5e5e5e] dark:text-[#9aa0a6]">
-                              Offline mode, cloud backup, display scale
-                            </span>
-                          </div>
+                          <Sliders className="w-[18px] h-[18px] shrink-0 text-emerald-600 dark:text-emerald-400 stroke-[2.2]" />
+                          <span>Settings & Storage</span>
                         </div>
-                        <ChevronRight className="w-4 h-4 opacity-70" />
+                        <div className="flex items-center gap-1.5">
+                          {hasAndroidAppUpdate && (
+                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]">
+                              UPDATE
+                            </span>
+                          )}
+                          {isOfflineLocalOnlyMode() && (
+                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#c4eed0] text-[#072711] dark:bg-[#0f5223] dark:text-[#c4eed0]">
+                              OFFLINE
+                            </span>
+                          )}
+                          <ChevronRight className="w-4 h-4 opacity-50" />
+                        </div>
                       </button>
                     </div>
                   )}
@@ -1208,14 +1088,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* Guest Mode: Google Sign In in Drawer */}
                 {!currentUser && (
-                  <div className="p-4 bg-slate-50 dark:bg-[#141619] border-t border-slate-100 dark:border-zinc-800/80 shrink-0">
+                  <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-[#141619] border-t border-slate-100 dark:border-zinc-800/80 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
                         toggleDrawer(false);
                         onSignIn();
                       }}
-                      className="w-full py-2.5 px-4 rounded-full bg-white dark:bg-[#282a30] hover:bg-slate-100 dark:hover:bg-[#32353c] text-[#1f1f1f] dark:text-[#e3e3e3] border border-[#e1e3e1] dark:border-[#44474f]/50 shadow-xs flex items-center justify-center gap-2.5 text-xs font-bold cursor-pointer transition-all active:scale-95 outline-none"
+                      className="w-full py-2 px-4 rounded-full bg-white dark:bg-[#282a30] hover:bg-slate-100 dark:hover:bg-[#32353c] text-[#1f1f1f] dark:text-[#e3e3e3] border border-[#e1e3e1] dark:border-[#44474f]/50 shadow-xs flex items-center justify-center gap-2 text-xs font-bold cursor-pointer transition-all active:scale-95 outline-none"
                     >
                       <GoogleLogoIcon />
                       <span>Sign In with Google</span>
@@ -1224,24 +1104,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
 
                 {/* Drawer Bottom Bar: Theme Switcher */}
-                <div className="p-4 bg-white dark:bg-[#1e2024] flex items-center justify-between text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] shrink-0 border-t border-slate-100 dark:border-zinc-800/80 rounded-br-[24px]">
+                <div className="px-4 py-2.5 bg-white dark:bg-[#1e2024] flex items-center justify-between text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] shrink-0 border-t border-slate-100 dark:border-zinc-800/80 rounded-br-[24px]">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[#0b57d0] dark:text-[#a8c7fa] font-black">Elevate</span>
+                    <span className="text-[#0b57d0] dark:text-[#a8c7fa] font-black">{APP_BRAND.name}</span>
                     <span className="text-[10px] text-[#5e5e5e] dark:text-[#9aa0a6]">v{GENERATED_ELEVATE_APK_META.apkVersion || '1.1'}</span>
                   </div>
                   <button
                     id="drawer-theme-toggle-btn"
                     type="button"
                     onClick={onToggleTheme}
-                    className="px-3.5 py-1.5 rounded-full flex items-center gap-2 text-xs font-semibold bg-white dark:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] border border-[#e1e3e1] dark:border-[#44474f]/50 shadow-xs hover:bg-[#f0f4f9] dark:hover:bg-[#32353c] active:scale-95 transition-all cursor-pointer relative overflow-hidden"
+                    className="px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-semibold bg-white dark:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] border border-[#e1e3e1] dark:border-[#44474f]/50 shadow-xs hover:bg-[#f0f4f9] dark:hover:bg-[#32353c] active:scale-95 transition-all cursor-pointer relative overflow-hidden"
                   >
                     <md-ripple />
                     {isDarkMode ? (
-                      <Sun className="w-4 h-4 text-amber-400 fill-amber-400 shrink-0" />
+                      <Sun className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
                     ) : (
-                      <Moon className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] fill-[#0b57d0]/20 shrink-0" />
+                      <Moon className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] fill-[#0b57d0]/20 shrink-0" />
                     )}
-                    <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+                    <span>{isDarkMode ? 'Light' : 'Dark'}</span>
                   </button>
                 </div>
               </motion.div>
