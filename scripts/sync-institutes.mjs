@@ -20,6 +20,16 @@ export function syncInstitutes({ filterTarget } = {}) {
   fs.mkdirSync(androidTenantsDir, { recursive: true });
   fs.mkdirSync(publicTenantsDir, { recursive: true });
 
+  // Read existing manifest so cloud CI builds without local *.apk binaries (e.g. Vercel with .vercelignore)
+  // preserve the exact last measured APK sizes instead of regressing to stale placeholders.
+  let existingManifest = null;
+  try {
+    const manifestPath = path.join(rootDir, 'public', 'app-version.json');
+    if (fs.existsSync(manifestPath)) {
+      existingManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    }
+  } catch {}
+
   const entries = fs
     .readdirSync(institutesDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith('_'));
@@ -171,6 +181,9 @@ with Image.open(src) as img:
         measuredSizeLabel = `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
       }
     }
+    if (!measuredSizeLabel) {
+      measuredSizeLabel = String(existingManifest?.tenants?.[cfg.applicationId]?.sizeLabel || '').trim();
+    }
 
     const storePage = {
       ...(cfg.storePage && typeof cfg.storePage === 'object' ? cfg.storePage : {}),
@@ -231,7 +244,7 @@ with Image.open(src) as img:
       if (cMatch?.[1]) elevateVersionCode = parseInt(cMatch[1], 10);
     }
   } catch {}
-  let elevateSizeLabel = '9.2 MB';
+  let elevateSizeLabel = String(existingManifest?.primary?.sizeLabel || '').trim() || '13.0 MB';
   const elevateApkPath = path.join(rootDir, 'public', 'elevate.apk');
   if (fs.existsSync(elevateApkPath)) {
     const bytes = fs.statSync(elevateApkPath).size;

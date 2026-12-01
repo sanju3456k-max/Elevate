@@ -109,13 +109,22 @@ export function mergeInstituteWithStorefrontOverride(
   override: StorefrontOverrideData | null
 ): StaticInstituteEntry {
   if (!override) return inst;
+  const overrideStore = { ...(override.storePage || {}) };
+  // Never let a blank or legacy placeholder (9.2 MB) override overwrite the real measured APK size
+  if (
+    !overrideStore.apkSizeLabel ||
+    !overrideStore.apkSizeLabel.trim() ||
+    overrideStore.apkSizeLabel.trim() === '9.2 MB'
+  ) {
+    delete overrideStore.apkSizeLabel;
+  }
   return {
     ...inst,
     name: override.appName?.trim() ? override.appName.trim() : inst.name,
     apkVersion: override.apkVersion?.trim() ? override.apkVersion.trim() : inst.apkVersion,
     storePage: {
       ...(inst.storePage || {}),
-      ...(override.storePage || {}),
+      ...overrideStore,
     },
   };
 }

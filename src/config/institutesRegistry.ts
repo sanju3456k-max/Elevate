@@ -87,7 +87,7 @@ export const STATIC_INSTITUTES_REGISTRY: StaticInstituteEntry[] = [
         './assets/store-elevate/08-realtime-leaderboard.png',
         './assets/store-elevate/09-realtime-analytics.png',
       ],
-      apkSizeLabel: GENERATED_ELEVATE_APK_META.apkSizeLabel || '9.2 MB',
+      apkSizeLabel: GENERATED_ELEVATE_APK_META.apkSizeLabel || '13.0 MB',
       contactEmail: 'sanju3456k@gmail.com',
       websiteUrl: 'https://labselevate.vercel.app',
       accentColor: '#0b57d0',
