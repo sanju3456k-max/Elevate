@@ -27,6 +27,12 @@ import {
 } from '../lib/masterWorkspace';
 import { hydrateQuestionsForTest } from '../lib/questionCatalogService';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
+import { isFeatureEnabled } from '../config/featureSwitches';
+import {
+  isCloudflareApiConfigured,
+  cfFetchAnnouncements,
+  cfSaveAnnouncements,
+} from '../lib/cloudflareApiClient';
 import { listenerManager } from '../lib/listenerManager';
 import { triggerAdminPushBroadcast } from '../lib/pushNotificationBridge';
 import { DEFAULT_HIGH_RES_BANNER } from '../components/lms/batches/BatchThumbnailPicker';
@@ -589,6 +595,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('LMS student feature access live listener notice:', err);
       }
     );
+
+    // Edge-cached D1 announcements hydration on mount
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      cfFetchAnnouncements()
+        .then((res) => {
+          if (!res || !Array.isArray(res.list) || res.list.length === 0) return;
+          const deletedSet = new Set([...(res.deletedIds || []).map(String), ...getLocalDeletedAnnouncementIds()]);
+          (res.deletedIds || []).forEach((d) => {
+            if (d) addLocalDeletedAnnouncementId(String(d));
+          });
+          setAnnouncements((prev) => {
+            const map = new Map<string, Announcement>();
+            res.list.forEach((item: Announcement) => {
+              if (item?.id && !deletedSet.has(String(item.id))) map.set(item.id, item);
+            });
+            prev.forEach((item) => {
+              if (item?.id && !deletedSet.has(String(item.id)) && !map.has(item.id)) map.set(item.id, item);
+            });
+            return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          });
+        })
+        .catch(() => {});
+    }
 
     // Live listener for global announcements and master broadcast posts (Real-time student & admin sync)
     const unsubAnnouncements = listenerManager.subscribeDocument(
@@ -1679,6 +1708,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
       } catch {}
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSaveAnnouncements({ list: next, deletedIds: Array.from(getLocalDeletedAnnouncementIds()) }).catch(() => {});
+      }
       setDoc(
         doc(db, 'master_catalog', 'lms_announcements'),
         sanitizeForFirestore({ list: next, updatedAt: new Date().toISOString() }),
@@ -1706,6 +1738,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
       } catch {}
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSaveAnnouncements({ list: next, deletedIds: Array.from(getLocalDeletedAnnouncementIds()) }).catch(() => {});
+      }
       setDoc(
         doc(db, 'master_catalog', 'lms_announcements'),
         sanitizeForFirestore({ list: next, updatedAt: new Date().toISOString() }),
@@ -1746,6 +1781,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deletedIdsList: allDeletedList, // plain array fallback for direct queries
         updatedAt: new Date().toISOString(),
       };
+
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSaveAnnouncements({ list: next, deletedIds: allDeletedList }).catch(() => {});
+      }
 
       setDoc(doc(db, 'master_catalog', 'lms_announcements'), payload, { merge: true })
         .then(() => {

@@ -2,6 +2,12 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db as activeDb, sanitizeForFirestore } from './firebase';
 import { getInstituteFirebaseServices } from './tenantFirebase';
 import type { StaticInstituteEntry, StorePageConfig } from '../config/institutesRegistry';
+import { isFeatureEnabled } from '../config/featureSwitches';
+import {
+  isCloudflareApiConfigured,
+  cfFetchStorefrontOverride,
+  cfSaveStorefrontOverride,
+} from './cloudflareApiClient';
 
 export interface StorefrontOverrideData {
   id: string;
@@ -42,6 +48,13 @@ export async function fetchStorefrontOverride(
   inst: StaticInstituteEntry
 ): Promise<StorefrontOverrideData | null> {
   const cached = readLocalStorefrontCache(inst.id);
+  if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+    const cfOverride = await cfFetchStorefrontOverride<StorefrontOverrideData>(inst.id).catch(() => null);
+    if (cfOverride && cfOverride.id) {
+      writeLocalStorefrontCache(inst.id, cfOverride);
+      return cfOverride;
+    }
+  }
   try {
     const services = inst.firebaseWebConfig?.projectId
       ? getInstituteFirebaseServices(inst)
@@ -77,6 +90,9 @@ export async function saveStorefrontOverride(
   };
 
   writeLocalStorefrontCache(instituteId, fullData);
+  if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+    await cfSaveStorefrontOverride(instituteId, fullData as unknown as Record<string, unknown>).catch(() => false);
+  }
   await setDoc(
     doc(activeDb, 'app_storefront', instituteId),
     sanitizeForFirestore(fullData),

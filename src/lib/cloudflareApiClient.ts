@@ -330,3 +330,144 @@ export async function cfSeedEnrollments(enrollments: any[], workspaceId?: string
   return res.ok;
 }
 
+export async function cfFetchBatchManifest(batchId: string): Promise<{
+  batchId: string;
+  workspaceId: string;
+  catalogRevision: number;
+  tests: any[];
+  updatedAt: string;
+} | null> {
+  if (!batchId) return null;
+  const res = await cfRequest<{
+    batchId: string;
+    workspaceId: string;
+    catalogRevision: number;
+    tests: any[];
+    updatedAt: string;
+  }>(
+    `/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`,
+    { method: 'GET' },
+    { includeAuthIfAvailable: false }
+  );
+  return res.ok && res.data ? res.data : null;
+}
+
+export async function cfPutBatchManifest(
+  batchId: string,
+  tests: any[],
+  workspaceId?: string,
+  catalogRevision?: number
+): Promise<boolean> {
+  if (!batchId) return false;
+  const res = await cfRequest(
+    `/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ tests, workspaceId, catalogRevision }),
+    },
+    { requireAuth: true }
+  );
+  return res.ok;
+}
+
+export async function cfFetchCatalogTest<T = any>(testId: string): Promise<T | null> {
+  if (!testId) return null;
+  const res = await cfRequest<T>(
+    `/api/catalog/tests/${encodeURIComponent(testId)}`,
+    { method: 'GET' },
+    { includeAuthIfAvailable: false, timeoutMs: 8000 }
+  );
+  return res.ok && res.data ? res.data : null;
+}
+
+export async function cfPublishCatalogTest(params: {
+  batchId?: string;
+  workspaceId?: string;
+  test: any;
+  card?: any;
+}): Promise<boolean> {
+  if (!params?.test?.id) return false;
+  const res = await cfRequest(
+    '/api/admin/catalog/tests',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    },
+    { requireAuth: true, timeoutMs: 12000 }
+  );
+  return res.ok;
+}
+
+export async function cfDeleteCatalogTest(
+  testId: string,
+  batchId?: string,
+  workspaceId?: string
+): Promise<boolean> {
+  if (!testId) return false;
+  const qs = new URLSearchParams();
+  if (batchId) qs.set('batchId', batchId);
+  if (workspaceId) qs.set('workspaceId', workspaceId);
+  const q = qs.toString();
+  const res = await cfRequest(
+    `/api/admin/catalog/tests/${encodeURIComponent(testId)}${q ? `?${q}` : ''}`,
+    { method: 'DELETE' },
+    { requireAuth: true }
+  );
+  return res.ok;
+}
+
+export async function cfFetchStorefrontOverride<T = any>(instituteId: string): Promise<T | null> {
+  if (!instituteId) return null;
+  const res = await cfRequest<T>(
+    `/api/storefront/${encodeURIComponent(instituteId)}`,
+    { method: 'GET' },
+    { includeAuthIfAvailable: false }
+  );
+  return res.ok && res.data ? res.data : null;
+}
+
+export async function cfSaveStorefrontOverride(
+  instituteId: string,
+  payload: Record<string, unknown>
+): Promise<boolean> {
+  if (!instituteId) return false;
+  const res = await cfRequest(
+    `/api/admin/storefront/${encodeURIComponent(instituteId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    { requireAuth: true }
+  );
+  return res.ok;
+}
+
+export async function cfFetchAnnouncements(): Promise<{
+  list: any[];
+  deletedIds: string[];
+  updatedAt: string;
+} | null> {
+  const res = await cfRequest<{
+    list: any[];
+    deletedIds: string[];
+    updatedAt: string;
+  }>('/api/announcements', { method: 'GET' }, { includeAuthIfAvailable: false });
+  return res.ok && res.data ? res.data : null;
+}
+
+export async function cfSaveAnnouncements(params: {
+  list: any[];
+  deletedIds?: string[];
+  workspaceId?: string;
+}): Promise<boolean> {
+  const res = await cfRequest(
+    '/api/admin/announcements',
+    {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    },
+    { requireAuth: true }
+  );
+  return res.ok;
+}
+

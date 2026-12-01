@@ -29,6 +29,8 @@ import {
   cfUpsertEnrollment,
   cfRevokeEnrollment,
   cfSeedEnrollments,
+  cfFetchBatchManifest,
+  cfDeleteCatalogTest,
 } from './cloudflareApiClient';
 
 export const cleanKeyForFirestore = (str: string): string => {
@@ -1320,6 +1322,14 @@ export async function deleteBatchTestFromFirestore(
       }
     }
 
+    // 4b. Purge deleted test cards & payloads from Cloudflare D1 + Edge Cache
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      const wsId = getActiveAppInstituteIdOrPrimary();
+      for (const id of allIdsToRemove) {
+        cfDeleteCatalogTest(id, cleanBatchId, wsId).catch(() => {});
+      }
+    }
+
     // 5. Invalidate cached local storage manifests to prevent stale cache resurrection
     try {
       if (typeof localStorage !== 'undefined') {
@@ -1371,6 +1381,30 @@ export function mapBatchTestsSnapshot(batchId: string, snap: any): any[] {
 export async function fetchBatchTestsFromFirestore(batchId: string): Promise<any[]> {
   if (!batchId) return [];
   try {
+    // Prefer Cloudflare D1 Edge Cache manifest (avoids Firestore collection scan)
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      const cfManifest = await cfFetchBatchManifest(batchId).catch(() => null);
+      if (cfManifest && Array.isArray(cfManifest.tests) && cfManifest.tests.length > 0) {
+        return cfManifest.tests
+          .map((t: any) => {
+            const tid = t.testId || t.id;
+            if (!tid) return null;
+            const dur = Number(t.timeLimitMinutes) || Number(t.durationMinutes) || Number(t.time) || 60;
+            return {
+              ...t,
+              id: tid,
+              testId: tid,
+              batchId,
+              chapterId: t.chapterId || t.folderId || null,
+              timeLimitMinutes: dur,
+              time: dur,
+              durationMinutes: dur,
+            };
+          })
+          .filter((t: any) => t && !isDeprecatedTest(t));
+      }
+    }
+
     const snap = await getDocs(collection(db, 'batches', batchId, 'tests'));
     const list = mapBatchTestsSnapshot(batchId, snap);
 

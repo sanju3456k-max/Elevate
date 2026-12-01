@@ -524,19 +524,29 @@ service cloud.firestore {
         allow write: if isBatchWorkspaceAdmin(batchId);
 
         match /attempts/{bucketId} {
-          allow read: if isSignedIn();
-          allow write: if isSignedIn();
+          allow read: if isBatchWorkspaceAdmin(batchId);
+          allow write: if isBatchWorkspaceAdmin(batchId);
         }
 
         match /leaderboard/{docId} {
           allow read: if true;
-          allow write: if isSignedIn();
+          allow write: if isBatchWorkspaceAdmin(batchId);
         }
       }
 
       // 4. Batch Enrollments
       match /enrollments/{enrollmentId} {
-        allow read: if isSignedIn();
+        allow read: if isBatchWorkspaceAdmin(batchId) || (
+          isSignedIn() && (
+            (request.auth.token.email != null &&
+              resource.data.studentEmail is string &&
+              (resource.data.studentEmail == request.auth.token.email.lower() ||
+               resource.data.studentEmail.lower() == request.auth.token.email.lower())) ||
+            (request.auth.token.phone_number != null &&
+              resource.data.studentPhone is string &&
+              resource.data.studentPhone == request.auth.token.phone_number)
+          )
+        );
         allow write: if isBatchWorkspaceAdmin(batchId);
       }
     }

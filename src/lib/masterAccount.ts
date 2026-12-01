@@ -66,6 +66,9 @@ import {
   cfPatchRemedialDirective,
   cfDeleteRemedialDirective,
   cfPurgeRemedialDirectives,
+  cfFetchBatchManifest,
+  cfFetchCatalogTest,
+  cfPublishCatalogTest,
 } from './cloudflareApiClient';
 
 /**
@@ -4351,6 +4354,16 @@ export async function publishTestToBatchCatalog(
     };
     syncBatchTestToFirestore(cleanBatchId, fullTestDoc).catch(() => {});
 
+    // Mirror to Phase 3 Cloudflare D1 + Edge Cache (bypassing Firestore 750 KB chunk cap)
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      cfPublishCatalogTest({
+        batchId: cleanBatchId,
+        workspaceId: (test as any).workspaceId || 'primary',
+        test: sanitizedTest,
+        card: newCard,
+      }).catch(() => {});
+    }
+
     // Update local cache
     try {
       localStorage.setItem(`batch_${cleanBatchId}_manifest`, JSON.stringify(updatedCards));
@@ -4386,6 +4399,17 @@ export async function fetchBatchTestCatalogManifest(
         }
       }
     } catch {}
+  }
+
+  // 1b. Check Cloudflare D1 + Edge Cache (0 Firestore reads)
+  if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+    const cfManifest = await cfFetchBatchManifest(cleanBatchId).catch(() => null);
+    if (cfManifest && Array.isArray(cfManifest.tests) && cfManifest.tests.length > 0) {
+      try {
+        localStorage.setItem(localKey, JSON.stringify(cfManifest.tests));
+      } catch {}
+      return cfManifest.tests as BatchTestCard[];
+    }
   }
 
   // 2. Fetch from Cloud Firestore (1 Read)
@@ -4434,6 +4458,17 @@ export async function fetchBatchTestFromCatalogChunk(
       }
     }
   } catch {}
+
+  // 1b. Fetch full test from Cloudflare D1 + Edge Cache (0 Firestore reads)
+  if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+    const cfTest = await cfFetchCatalogTest<MathTest>(testId).catch(() => null);
+    if (cfTest && Array.isArray(cfTest.questions) && cfTest.questions.length > 0) {
+      try {
+        localStorage.setItem(localTestKey, JSON.stringify(cfTest));
+      } catch {}
+      return cfTest;
+    }
+  }
 
   // 2. Fetch chunk from Firestore (1 Read)
   try {

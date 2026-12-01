@@ -24,6 +24,17 @@ import {
   type StoredDirectivePayload,
   type StoredEnrollmentRecord,
 } from "./d1Service";
+import {
+  getBatchManifestFromD1,
+  upsertBatchManifestToD1,
+  getCatalogTestFromD1,
+  upsertCatalogTestToD1,
+  deleteCatalogTestFromD1,
+  getStorefrontOverrideFromD1,
+  upsertStorefrontOverrideToD1,
+  getAnnouncementsFromD1,
+  upsertAnnouncementsToD1,
+} from "./catalogD1Service";
 
 export { TestLeaderboardDO };
 
@@ -1424,6 +1435,240 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       }
       const res = await revokeEnrollment(env.ELEVATE_DB, batchId, contact);
       return jsonResponse({ ok: true, ...res }, 200, corsHeaders);
+    }
+
+    // =========================================================================
+    // Phase 3: Catalogs, Batch Manifests, Storefront & Announcements (D1 + Edge Cache)
+    // =========================================================================
+    const edgeCache = (caches as unknown as { default: Cache }).default;
+
+    const serveCachedJson = async (
+      cacheKeyUrl: string,
+      maxAgeSeconds: number,
+      loader: () => Promise<unknown | null>
+    ): Promise<Response> => {
+      const cacheKey = new Request(cacheKeyUrl, { method: "GET" });
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        const hitHeaders = new Headers(cached.headers);
+        Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+        return new Response(cached.body, { status: cached.status, headers: hitHeaders });
+      }
+      const data = await loader();
+      if (data === null) {
+        return jsonResponse({ error: "Not found" }, 404, corsHeaders);
+      }
+      const res = new Response(JSON.stringify(data), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": `public, max-age=${maxAgeSeconds}`,
+          ...corsHeaders,
+        },
+      });
+      await edgeCache.put(cacheKey, res.clone());
+      return res;
+    };
+
+    const batchManifestMatch = pathname.match(/^\/api\/catalog\/batches\/([^/]+)\/manifest$/);
+    if (batchManifestMatch && request.method === "GET") {
+      const batchId = decodeURIComponent(batchManifestMatch[1]).trim().slice(0, 128);
+      if (!batchId) return jsonResponse({ error: "Invalid batchId." }, 400, corsHeaders);
+      return serveCachedJson(
+        `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`,
+        15,
+        () => getBatchManifestFromD1(env.ELEVATE_DB, batchId)
+      );
+    }
+
+    if (batchManifestMatch && request.method === "PUT") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const batchId = decodeURIComponent(batchManifestMatch[1]).trim().slice(0, 128);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        tests?: Record<string, unknown>[];
+        catalogRevision?: number;
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const manifest = await upsertBatchManifestToD1(env.ELEVATE_DB, {
+        batchId,
+        workspaceId: body?.workspaceId,
+        tests: Array.isArray(body?.tests) ? body.tests : [],
+        catalogRevision: body?.catalogRevision,
+      });
+      await edgeCache
+        .delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`, { method: "GET" }))
+        .catch(() => {});
+      return jsonResponse({ ok: true, manifest }, 200, corsHeaders);
+    }
+
+    const catalogTestMatch = pathname.match(/^\/api\/catalog\/tests\/([^/]+)$/);
+    if (catalogTestMatch && request.method === "GET") {
+      const testId = decodeURIComponent(catalogTestMatch[1]).trim().slice(0, 180);
+      if (!testId) return jsonResponse({ error: "Invalid testId." }, 400, corsHeaders);
+      return serveCachedJson(
+        `${url.origin}/api/catalog/tests/${encodeURIComponent(testId)}`,
+        60,
+        () => getCatalogTestFromD1(env.ELEVATE_DB, testId)
+      );
+    }
+
+    if (pathname === "/api/admin/catalog/tests" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        batchId?: string;
+        workspaceId?: string;
+        test?: Record<string, unknown>;
+        card?: Record<string, unknown>;
+      } | null;
+      if (!body?.test || !body.test.id) {
+        return jsonResponse({ error: "Invalid test payload." }, 400, corsHeaders);
+      }
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const result = await upsertCatalogTestToD1(env.ELEVATE_DB, {
+        batchId: body.batchId,
+        workspaceId: body.workspaceId,
+        test: body.test,
+        card: body.card,
+      });
+      const invalidations: Promise<boolean>[] = [
+        edgeCache.delete(new Request(`${url.origin}/api/catalog/tests/${encodeURIComponent(result.testId)}`, { method: "GET" })),
+      ];
+      const cleanBatchId = String(body.batchId || body.test.batchId || "").trim();
+      if (cleanBatchId) {
+        invalidations.push(
+          edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(cleanBatchId)}/manifest`, { method: "GET" }))
+        );
+      }
+      await Promise.all(invalidations).catch(() => {});
+      return jsonResponse({ ok: true, ...result }, 200, corsHeaders);
+    }
+
+    const adminCatalogDeleteMatch = pathname.match(/^\/api\/admin\/catalog\/tests\/([^/]+)$/);
+    if (adminCatalogDeleteMatch && request.method === "DELETE") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const workspaceId = url.searchParams.get("workspaceId");
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const testId = decodeURIComponent(adminCatalogDeleteMatch[1]).trim().slice(0, 180);
+      const batchId = (url.searchParams.get("batchId") || "").trim();
+      const res = await deleteCatalogTestFromD1(env.ELEVATE_DB, testId, batchId);
+      const invalidations: Promise<boolean>[] = [
+        edgeCache.delete(new Request(`${url.origin}/api/catalog/tests/${encodeURIComponent(testId)}`, { method: "GET" })),
+      ];
+      if (batchId) {
+        invalidations.push(
+          edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`, { method: "GET" }))
+        );
+      }
+      await Promise.all(invalidations).catch(() => {});
+      return jsonResponse(res, 200, corsHeaders);
+    }
+
+    const storefrontMatch = pathname.match(/^\/api\/storefront\/([^/]+)$/);
+    if (storefrontMatch && request.method === "GET") {
+      const instituteId = decodeURIComponent(storefrontMatch[1]).trim().slice(0, 128);
+      if (!instituteId) return jsonResponse({ error: "Invalid instituteId." }, 400, corsHeaders);
+      return serveCachedJson(
+        `${url.origin}/api/storefront/${encodeURIComponent(instituteId)}`,
+        60,
+        () => getStorefrontOverrideFromD1(env.ELEVATE_DB, instituteId)
+      );
+    }
+
+    const adminStorefrontMatch = pathname.match(/^\/api\/admin\/storefront\/([^/]+)$/);
+    if (adminStorefrontMatch && request.method === "PUT") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const instituteId = decodeURIComponent(adminStorefrontMatch[1]).trim().slice(0, 128);
+      const body = (await request.json().catch(() => null)) as {
+        appName?: string;
+        apkVersion?: string;
+        storePage?: Record<string, unknown>;
+        updatedBy?: string;
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: instituteId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const saved = await upsertStorefrontOverrideToD1(env.ELEVATE_DB, {
+        id: instituteId,
+        appName: body?.appName,
+        apkVersion: body?.apkVersion,
+        storePage: body?.storePage,
+        updatedBy: body?.updatedBy || auth.user.email || "",
+      });
+      await edgeCache
+        .delete(new Request(`${url.origin}/api/storefront/${encodeURIComponent(instituteId)}`, { method: "GET" }))
+        .catch(() => {});
+      return jsonResponse({ ok: true, override: saved }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/announcements" && request.method === "GET") {
+      return serveCachedJson(
+        `${url.origin}/api/announcements`,
+        10,
+        async () => (await getAnnouncementsFromD1(env.ELEVATE_DB, "global")) || { list: [], deletedIds: [], updatedAt: "" }
+      );
+    }
+
+    if (pathname === "/api/admin/announcements" && request.method === "PUT") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        list?: Record<string, unknown>[];
+        deletedIds?: string[];
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const saved = await upsertAnnouncementsToD1(env.ELEVATE_DB, {
+        scopeKey: "global",
+        list: Array.isArray(body?.list) ? body.list : [],
+        deletedIds: Array.isArray(body?.deletedIds) ? body.deletedIds : [],
+      });
+      await edgeCache
+        .delete(new Request(`${url.origin}/api/announcements`, { method: "GET" }))
+        .catch(() => {});
+      return jsonResponse({ ok: true, ...saved }, 200, corsHeaders);
     }
 
     return jsonResponse({ error: "Not found" }, 404, corsHeaders);

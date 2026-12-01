@@ -1,0 +1,372 @@
+const TEST_CHUNK_CHARS = 700_000;
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export interface StoredManifestRecord {
+  batchId: string;
+  workspaceId: string;
+  catalogRevision: number;
+  tests: Record<string, unknown>[];
+  updatedAt: string;
+}
+
+export async function getBatchManifestFromD1(
+  db: D1Database,
+  batchId: string
+): Promise<StoredManifestRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT batch_id, workspace_id, catalog_revision, tests_json, updated_at
+       FROM batch_manifests
+       WHERE batch_id = ?
+       LIMIT 1`
+    )
+    .bind(batchId)
+    .first<{
+      batch_id: string;
+      workspace_id: string;
+      catalog_revision: number;
+      tests_json: string;
+      updated_at: string;
+    }>();
+
+  if (!row) return null;
+  const tests = safeJsonParse<Record<string, unknown>[]>(row.tests_json, []);
+  return {
+    batchId: row.batch_id,
+    workspaceId: row.workspace_id,
+    catalogRevision: Number(row.catalog_revision || 1),
+    tests: Array.isArray(tests) ? tests : [],
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function upsertBatchManifestToD1(
+  db: D1Database,
+  params: {
+    batchId: string;
+    workspaceId?: string;
+    tests: Record<string, unknown>[];
+    catalogRevision?: number;
+  }
+): Promise<StoredManifestRecord> {
+  const nowIso = new Date().toISOString();
+  const cleanBatchId = params.batchId.trim().slice(0, 128);
+  const cleanWorkspaceId = (params.workspaceId || "primary").trim().slice(0, 128) || "primary";
+  const tests = Array.isArray(params.tests) ? params.tests : [];
+
+  const existing = await getBatchManifestFromD1(db, cleanBatchId);
+  const nextRevision =
+    typeof params.catalogRevision === "number" && params.catalogRevision > 0
+      ? params.catalogRevision
+      : (existing?.catalogRevision || 0) + 1;
+
+  await db
+    .prepare(
+      `INSERT INTO batch_manifests (batch_id, workspace_id, catalog_revision, tests_json, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(batch_id) DO UPDATE SET
+         workspace_id = excluded.workspace_id,
+         catalog_revision = excluded.catalog_revision,
+         tests_json = excluded.tests_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(cleanBatchId, cleanWorkspaceId, nextRevision, JSON.stringify(tests), nowIso)
+    .run();
+
+  return {
+    batchId: cleanBatchId,
+    workspaceId: cleanWorkspaceId,
+    catalogRevision: nextRevision,
+    tests,
+    updatedAt: nowIso,
+  };
+}
+
+export async function getCatalogTestFromD1(
+  db: D1Database,
+  testId: string
+): Promise<Record<string, unknown> | null> {
+  const row = await db
+    .prepare(
+      `SELECT chunk_count, payload_json
+       FROM batch_tests
+       WHERE test_id = ?
+       LIMIT 1`
+    )
+    .bind(testId)
+    .first<{ chunk_count: number; payload_json: string }>();
+
+  if (!row) return null;
+
+  if (row.chunk_count > 0) {
+    const chunkRows = await db
+      .prepare(
+        `SELECT chunk_data
+         FROM batch_test_chunks
+         WHERE test_id = ?
+         ORDER BY chunk_index ASC`
+      )
+      .bind(testId)
+      .all<{ chunk_data: string }>();
+    const combined = (chunkRows.results || []).map((c) => c.chunk_data).join("");
+    return safeJsonParse<Record<string, unknown> | null>(combined, null);
+  }
+
+  return safeJsonParse<Record<string, unknown> | null>(row.payload_json, null);
+}
+
+export async function upsertCatalogTestToD1(
+  db: D1Database,
+  params: {
+    batchId?: string;
+    workspaceId?: string;
+    test: Record<string, unknown>;
+    card?: Record<string, unknown>;
+  }
+): Promise<{ testId: string; chunkCount: number; updatedAt: string }> {
+  const nowIso = new Date().toISOString();
+  const cleanTestId = String(params.test.id || "").trim().slice(0, 180);
+  const cleanBatchId = String(params.batchId || params.test.batchId || "").trim().slice(0, 128);
+  const cleanWorkspaceId = String(params.workspaceId || "primary").trim().slice(0, 128) || "primary";
+
+  const serialized = JSON.stringify({ ...params.test, id: cleanTestId, updatedAt: params.test.updatedAt || nowIso });
+  const needsChunking = serialized.length > TEST_CHUNK_CHARS;
+  const chunkCount = needsChunking ? Math.ceil(serialized.length / TEST_CHUNK_CHARS) : 0;
+
+  await db.prepare("DELETE FROM batch_test_chunks WHERE test_id = ?").bind(cleanTestId).run();
+
+  if (needsChunking) {
+    const stmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < chunkCount; i++) {
+      const slice = serialized.slice(i * TEST_CHUNK_CHARS, (i + 1) * TEST_CHUNK_CHARS);
+      stmts.push(
+        db
+          .prepare("INSERT INTO batch_test_chunks (test_id, chunk_index, chunk_data) VALUES (?, ?, ?)")
+          .bind(cleanTestId, i, slice)
+      );
+    }
+    if (stmts.length > 0) {
+      await db.batch(stmts);
+    }
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO batch_tests (test_id, batch_id, workspace_id, chunk_count, updated_at, payload_json)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(test_id) DO UPDATE SET
+         batch_id = CASE WHEN excluded.batch_id != '' THEN excluded.batch_id ELSE batch_tests.batch_id END,
+         workspace_id = excluded.workspace_id,
+         chunk_count = excluded.chunk_count,
+         updated_at = excluded.updated_at,
+         payload_json = excluded.payload_json`
+    )
+    .bind(cleanTestId, cleanBatchId, cleanWorkspaceId, chunkCount, nowIso, needsChunking ? "" : serialized)
+    .run();
+
+  if (cleanBatchId && params.card) {
+    const existing = await getBatchManifestFromD1(db, cleanBatchId);
+    const currentTests = existing?.tests || [];
+    const filtered = currentTests.filter(
+      (c) => String(c.id || "") !== cleanTestId && String(c.testId || "") !== cleanTestId
+    );
+    filtered.push({ ...params.card, id: cleanTestId, testId: cleanTestId, batchId: cleanBatchId });
+    await upsertBatchManifestToD1(db, {
+      batchId: cleanBatchId,
+      workspaceId: cleanWorkspaceId,
+      tests: filtered,
+    });
+  }
+
+  return { testId: cleanTestId, chunkCount, updatedAt: nowIso };
+}
+
+export async function deleteCatalogTestFromD1(
+  db: D1Database,
+  testId: string,
+  batchId?: string
+): Promise<{ ok: boolean }> {
+  const cleanTestId = testId.trim().slice(0, 180);
+  const cleanBatchId = (batchId || "").trim().slice(0, 128);
+
+  await db.batch([
+    db.prepare("DELETE FROM batch_test_chunks WHERE test_id = ?").bind(cleanTestId),
+    db.prepare("DELETE FROM batch_tests WHERE test_id = ?").bind(cleanTestId),
+  ]);
+
+  if (cleanBatchId) {
+    const existing = await getBatchManifestFromD1(db, cleanBatchId);
+    if (existing) {
+      const filtered = existing.tests.filter(
+        (c) => String(c.id || "") !== cleanTestId && String(c.testId || "") !== cleanTestId
+      );
+      await upsertBatchManifestToD1(db, {
+        batchId: cleanBatchId,
+        workspaceId: existing.workspaceId,
+        tests: filtered,
+      });
+    }
+  }
+
+  return { ok: true };
+}
+
+export interface StoredStorefrontRecord {
+  id: string;
+  appName: string;
+  apkVersion: string;
+  storePage: Record<string, unknown>;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export async function getStorefrontOverrideFromD1(
+  db: D1Database,
+  instituteId: string
+): Promise<StoredStorefrontRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT institute_id, app_name, apk_version, store_page_json, updated_at, updated_by
+       FROM storefront_overrides
+       WHERE institute_id = ?
+       LIMIT 1`
+    )
+    .bind(instituteId)
+    .first<{
+      institute_id: string;
+      app_name: string;
+      apk_version: string;
+      store_page_json: string;
+      updated_at: string;
+      updated_by: string;
+    }>();
+
+  if (!row) return null;
+  return {
+    id: row.institute_id,
+    appName: row.app_name,
+    apkVersion: row.apk_version,
+    storePage: safeJsonParse<Record<string, unknown>>(row.store_page_json, {}),
+    updatedAt: row.updated_at,
+    updatedBy: row.updated_by,
+  };
+}
+
+export async function upsertStorefrontOverrideToD1(
+  db: D1Database,
+  payload: {
+    id: string;
+    appName?: string;
+    apkVersion?: string;
+    storePage?: Record<string, unknown>;
+    updatedBy?: string;
+  }
+): Promise<StoredStorefrontRecord> {
+  const nowIso = new Date().toISOString();
+  const cleanId = payload.id.trim().slice(0, 128);
+  const appName = String(payload.appName || "").trim().slice(0, 120);
+  const apkVersion = String(payload.apkVersion || "").trim().slice(0, 64);
+  const storePage = payload.storePage && typeof payload.storePage === "object" ? payload.storePage : {};
+  const updatedBy = String(payload.updatedBy || "").trim().slice(0, 254);
+
+  await db
+    .prepare(
+      `INSERT INTO storefront_overrides (institute_id, app_name, apk_version, store_page_json, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(institute_id) DO UPDATE SET
+         app_name = excluded.app_name,
+         apk_version = excluded.apk_version,
+         store_page_json = excluded.store_page_json,
+         updated_at = excluded.updated_at,
+         updated_by = excluded.updated_by`
+    )
+    .bind(cleanId, appName, apkVersion, JSON.stringify(storePage), nowIso, updatedBy)
+    .run();
+
+  return {
+    id: cleanId,
+    appName,
+    apkVersion,
+    storePage,
+    updatedAt: nowIso,
+    updatedBy,
+  };
+}
+
+export interface StoredAnnouncementsRecord {
+  list: Record<string, unknown>[];
+  deletedIds: string[];
+  updatedAt: string;
+}
+
+export async function getAnnouncementsFromD1(
+  db: D1Database,
+  scopeKey = "global"
+): Promise<StoredAnnouncementsRecord | null> {
+  const row = await db
+    .prepare(
+      `SELECT list_json, deleted_ids_json, updated_at
+       FROM lms_announcements
+       WHERE scope_key = ?
+       LIMIT 1`
+    )
+    .bind(scopeKey)
+    .first<{ list_json: string; deleted_ids_json: string; updated_at: string }>();
+
+  if (!row) return null;
+  const list = safeJsonParse<Record<string, unknown>[]>(row.list_json, []);
+  const deletedIds = safeJsonParse<string[]>(row.deleted_ids_json, []);
+  return {
+    list: Array.isArray(list) ? list : [],
+    deletedIds: Array.isArray(deletedIds) ? deletedIds : [],
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function upsertAnnouncementsToD1(
+  db: D1Database,
+  params: {
+    scopeKey?: string;
+    list: Record<string, unknown>[];
+    deletedIds?: string[];
+  }
+): Promise<StoredAnnouncementsRecord> {
+  const nowIso = new Date().toISOString();
+  const scopeKey = (params.scopeKey || "global").trim().slice(0, 128) || "global";
+  const existing = await getAnnouncementsFromD1(db, scopeKey);
+
+  const mergedDeleted = Array.from(
+    new Set([...(existing?.deletedIds || []), ...(Array.isArray(params.deletedIds) ? params.deletedIds : [])])
+  ).map((id) => String(id).trim()).filter(Boolean);
+
+  const deletedSet = new Set(mergedDeleted);
+  const cleanList = (Array.isArray(params.list) ? params.list : []).filter(
+    (item) => item && typeof item === "object" && !deletedSet.has(String(item.id || "").trim())
+  );
+
+  await db
+    .prepare(
+      `INSERT INTO lms_announcements (scope_key, list_json, deleted_ids_json, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(scope_key) DO UPDATE SET
+         list_json = excluded.list_json,
+         deleted_ids_json = excluded.deleted_ids_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(scopeKey, JSON.stringify(cleanList), JSON.stringify(mergedDeleted), nowIso)
+    .run();
+
+  return {
+    list: cleanList,
+    deletedIds: mergedDeleted,
+    updatedAt: nowIso,
+  };
+}

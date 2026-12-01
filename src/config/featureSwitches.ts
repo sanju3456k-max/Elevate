@@ -16,6 +16,8 @@ export const FEATURE_SWITCHES = {
   CLOUDFLARE_LEADERBOARDS: true,
   /** Offload remedial directives & batch enrollments from Firestore to Cloudflare D1 */
   CLOUDFLARE_REMEDIAL_D1: true,
+  /** Offload public question catalogs, batch manifests, storefront & announcements to Cloudflare D1 + Edge Cache */
+  CLOUDFLARE_CATALOGS_D1: true,
 } as const;
 
 export type FeatureSwitchKey = keyof typeof FEATURE_SWITCHES;

@@ -4,6 +4,12 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
 import { isDeprecatedTest } from './masterAccount';
 import { putTestToIndexedDB, getTestFromIndexedDB } from './indexedDbStorage';
+import { isFeatureEnabled } from '../config/featureSwitches';
+import {
+  isCloudflareApiConfigured,
+  cfFetchCatalogTest,
+  cfPublishCatalogTest,
+} from './cloudflareApiClient';
 
 // Canonical topic question blueprints to hydrate tests with realistic academic questions
 interface QuestionSeed {
@@ -364,8 +370,20 @@ export async function fetchTestFromAllCatalogs(
 
   let foundTest: MathTest | null = null;
 
+  // 3b. Phase 3 Cloudflare D1 + Edge Cache: single fast edge read for full test payload (0 Firestore reads)
+  if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+    try {
+      const cfTest = await cfFetchCatalogTest<MathTest>(cleanTestId);
+      if (cfTest && Array.isArray(cfTest.questions) && cfTest.questions.length > 0) {
+        foundTest = cfTest;
+      } else if (cfTest && !foundTest) {
+        foundTest = cfTest;
+      }
+    } catch {}
+  }
+
   // 4. Batch Question Catalog Chunk in Firestore: batches/{batchId}/question_catalogs/{chunkId}
-  if (resolvedBatchId) {
+  if ((!foundTest || !foundTest.questions || foundTest.questions.length === 0) && resolvedBatchId) {
     const targetChunkId = resolvedChunkId || 'chunk_1';
     try {
       const chunkRef = doc(db, 'batches', resolvedBatchId, 'question_catalogs', targetChunkId);
@@ -470,7 +488,10 @@ export async function fetchTestFromAllCatalogs(
       questionCount: hydratedQuestions.length,
     };
 
-    // Persist hydrated questions back to Firestore in background
+    // Persist hydrated questions back to Cloudflare D1 / Firestore in background
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      cfPublishCatalogTest({ batchId: resolvedBatchId || undefined, test: foundTest }).catch(() => {});
+    }
     if (resolvedBatchId) {
       try {
         const sanitized = sanitizeForFirestore(foundTest);
