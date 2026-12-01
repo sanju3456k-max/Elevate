@@ -22,18 +22,53 @@ import {
   validateConstraints,
   validateDomainInvariants,
 } from './domainValidators';
+import {
+  parseRangeSpec,
+  generateRangeCandidates,
+  isRangeOrSetSpec,
+  isFormulaOrRangeSpec,
+  getDeterministicDefaultFromSpec,
+  scanInlineVarDefinitions,
+} from './variableRangeParser';
+import { KNOWN_FORMULA_IDENTIFIERS } from './engineContract';
+
+function hasScopeKey(scope: Record<string, number | string>, ident: string): boolean {
+  if (scope[ident] !== undefined) return !isRangeOrSetSpec(scope[ident]);
+  const lower = ident.toLowerCase();
+  for (const [k, v] of Object.entries(scope)) {
+    if (k.toLowerCase() === lower) {
+      return !isRangeOrSetSpec(v);
+    }
+  }
+  return false;
+}
+
+function canEvaluateTemplateExpr(expr: string, scope: Record<string, number | string>): boolean {
+  const trimmed = expr.trim();
+  if (!trimmed || trimmed.startsWith('\\')) return false;
+  // Strip string literals before extracting identifiers
+  const withoutStrings = trimmed.replace(/(['"]).*?\1/g, ' ');
+  const idents = withoutStrings.match(/[a-zA-Z_][a-zA-Z0-9_]*/g) || [];
+  if (idents.length === 0 && !/[0-9]/.test(withoutStrings)) return false;
+  for (const id of idents) {
+    if (KNOWN_FORMULA_IDENTIFIERS.has(id.toLowerCase())) continue;
+    if (!hasScopeKey(scope, id)) return false;
+  }
+  return true;
+}
 
 /**
  * Cleanly format numbers removing IEEE-754 precision artifacts (e.g. 150.00000000000003 -> 150)
  */
 export function formatMathNumber(val: number): string {
+  if (!Number.isFinite(val)) return '';
   if (Number.isInteger(val)) return val.toString();
   const rounded = parseFloat(val.toFixed(4));
-  return rounded.toString();
+  return Number.isFinite(rounded) ? rounded.toString() : '';
 }
 
 /**
- * Replace all {variable} or {variable = defaultVal} occurrences in template strings
+ * Replace all {variable}, {variable = range/val}, and {expr} occurrences in template strings
  */
 export function interpolateVariables(
   template: string,
@@ -41,21 +76,34 @@ export function interpolateVariables(
 ): string {
   if (!template) return '';
 
-  // 1. Handle inline definitions: {name = defaultVal} or [name: defaultVal]
+  // 0. Strip silent inline declarations {#var = ...} or [#var: ...] cleanly without printing
   let result = template.replace(
+    /[ \t]*(?:\{|\[)#([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g,
+    ''
+  );
+
+  // 1. Handle visible inline definitions: {name = val}, {name: range}, [name: val]
+  result = result.replace(
     /(?:\{|\[)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g,
-    (_, key, defaultVal) => {
-      if (scope[key] !== undefined) {
+    (match, key, defaultVal) => {
+      if (scope[key] !== undefined && !isRangeOrSetSpec(scope[key])) {
         const val = scope[key];
         return typeof val === 'number' ? formatMathNumber(val) : String(val);
       }
-      return defaultVal.trim();
+      const trimmedDefault = defaultVal.trim();
+      const deterministicVal = getDeterministicDefaultFromSpec(trimmedDefault, scope);
+      if (deterministicVal !== null) {
+        return typeof deterministicVal === 'number'
+          ? formatMathNumber(deterministicVal)
+          : String(deterministicVal);
+      }
+      return isRangeOrSetSpec(trimmedDefault) ? match : trimmedDefault;
     }
   );
 
-  // 2. Handle plain placeholders: {name} or [name]
-  result = result.replace(/(?:\{|\[)([a-zA-Z0-9_]+)(?:\}|\])/g, (match, key) => {
-    if (scope[key] !== undefined) {
+  // 2. Handle plain placeholders: {name} or [name] (variable must start with [a-zA-Z_])
+  result = result.replace(/(?:\{|\[)([a-zA-Z_][a-zA-Z0-9_]*)(?:\}|\])/g, (match, key) => {
+    if (scope[key] !== undefined && !isRangeOrSetSpec(scope[key])) {
       const val = scope[key];
       return typeof val === 'number' ? formatMathNumber(val) : String(val);
     }
@@ -65,17 +113,18 @@ export function interpolateVariables(
   // 3. Handle inline expressions: {s * t}, {s * t + 20}, {fraction(6 - k, 6)}
   result = result.replace(/\{([^{}]+)\}/g, (match, expr) => {
     const trimmed = expr.trim();
-    if (scope[trimmed] !== undefined) {
+    if (scope[trimmed] !== undefined && !isRangeOrSetSpec(scope[trimmed])) {
       const val = scope[trimmed];
       return typeof val === 'number' ? formatMathNumber(val) : String(val);
     }
-    if (/[\+\-\*\/\%\^\(\)]/.test(trimmed)) {
+    if (/[\+\-\*\/\%\^\(\)]/.test(trimmed) && canEvaluateTemplateExpr(trimmed, scope)) {
       try {
         const evalVal = evaluateFormula(trimmed, scope);
         if (typeof evalVal === 'number') {
-          return formatMathNumber(evalVal);
+          return Number.isFinite(evalVal) ? formatMathNumber(evalVal) : match;
         }
-        return String(evalVal);
+        const strVal = String(evalVal);
+        return strVal === 'NaN' ? match : strVal;
       } catch {
         return match;
       }
@@ -87,34 +136,118 @@ export function interpolateVariables(
 }
 
 /**
- * Interpolate a MathQuestion's text, options, explanation, solution, hint, and string correctAnswer
- * using its own `fixedVars` (or inline `{var = val}` defaults).
+ * Resolves a concrete scope for previewing a MathQuestion:
+ * - Concrete fixedVars values (e.g. { s: 60 }) always take precedence.
+ * - Inline ranges ({s: 40 to 80 step 10}) or formulaVars without concrete fixedVars
+ *   resolve deterministically to clean step-aligned values.
+ * - Dependent formulas (e.g. fav = 6 - k) are evaluated cleanly in multi-pass order.
  */
-export function interpolateQuestionWithFixedVars(q: MathQuestion): MathQuestion {
-  if (!q) return q;
-  const scope: Record<string, number | string> = {
-    ...(q.fixedVars && typeof q.fixedVars === 'object' ? q.fixedVars : {}),
-  };
-  // Seed scope with any inline {name = defaultVal} or [name: defaultVal] definitions
-  // so plain {name} references in other fields (e.g. options/explanation) also resolve.
-  const fieldsToScan = [
+function resolveConcretePreviewScope(q: MathQuestion): Record<string, number | string> {
+  const inline = scanInlineVarDefinitions([
     q.text,
     ...(Array.isArray(q.options) ? q.options : []),
     q.explanation,
     q.solution,
     q.hint,
+  ]);
+
+  const resolved: Record<string, number | string> = {};
+  const pendingFormulas: Array<[string, string]> = [];
+  const rawEntries: Array<[string, unknown]> = [
+    ...Object.entries(inline.formulaVars),
+    ...Object.entries(q.formulaVars || {}),
+    ...Object.entries(inline.scalarVars),
+    ...(q.fixedVars && typeof q.fixedVars === 'object' ? Object.entries(q.fixedVars) : []),
   ];
-  const inlineDefRegex = /(?:\{|\[)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g;
-  for (const field of fieldsToScan) {
-    if (typeof field !== 'string' || !field) continue;
-    let m: RegExpExecArray | null;
-    inlineDefRegex.lastIndex = 0;
-    while ((m = inlineDefRegex.exec(field)) !== null) {
-      const key = m[1];
-      if (scope[key] === undefined) {
-        scope[key] = m[2].trim();
-      }
+
+  const mergedRaw: Record<string, unknown> = {};
+  for (const [k, v] of rawEntries) {
+    // Concrete fixed scalars must NOT be overwritten by range/formula specs
+    const existing = mergedRaw[k];
+    const incomingIsSpec = isFormulaOrRangeSpec(v);
+    const existingIsConcrete = existing !== undefined && !isFormulaOrRangeSpec(existing);
+    if (existingIsConcrete && incomingIsSpec) continue;
+    mergedRaw[k] = v;
+  }
+
+  const pendingSpecs: Array<[string, string]> = [];
+  for (const [k, v] of Object.entries(mergedRaw)) {
+    if (typeof v === 'number') {
+      if (Number.isFinite(v)) resolved[k] = v;
+      continue;
     }
+    if (typeof v !== 'string') continue;
+
+    const trimmed = v.trim();
+    const specDefault = getDeterministicDefaultFromSpec(trimmed, resolved);
+    if (specDefault !== null) {
+      resolved[k] = specDefault;
+    } else if (isRangeOrSetSpec(trimmed)) {
+      pendingSpecs.push([k, trimmed]);
+    } else if (isFormulaOrRangeSpec(trimmed)) {
+      pendingFormulas.push([k, trimmed]);
+    } else {
+      const asNum = parseFloat(trimmed);
+      resolved[k] = !isNaN(asNum) && String(asNum) === trimmed ? asNum : trimmed;
+    }
+  }
+
+  // Evaluate dependent ranges & formula variables in up to 4 topological passes
+  let remainingFormulas = pendingFormulas;
+  let remainingSpecs = pendingSpecs;
+  for (let pass = 0; pass < 4 && (remainingFormulas.length > 0 || remainingSpecs.length > 0); pass++) {
+    let progressed = false;
+
+    if (remainingSpecs.length > 0) {
+      const nextSpecs: Array<[string, string]> = [];
+      for (const [k, specStr] of remainingSpecs) {
+        const resolvedSpec = getDeterministicDefaultFromSpec(specStr, resolved);
+        if (resolvedSpec !== null) {
+          resolved[k] = resolvedSpec;
+          progressed = true;
+        } else {
+          nextSpecs.push([k, specStr]);
+        }
+      }
+      remainingSpecs = nextSpecs;
+    }
+
+    if (remainingFormulas.length > 0) {
+      const nextRemaining: Array<[string, string]> = [];
+      for (const [k, expr] of remainingFormulas) {
+        if (canEvaluateTemplateExpr(expr, resolved)) {
+          const evalVal = evaluateFormula(expr, resolved);
+          if (typeof evalVal === 'number' && Number.isFinite(evalVal)) {
+            resolved[k] = Number.isInteger(evalVal) ? evalVal : parseFloat(evalVal.toFixed(4));
+            progressed = true;
+            continue;
+          }
+          if (typeof evalVal === 'string' && evalVal !== 'NaN') {
+            resolved[k] = evalVal;
+            progressed = true;
+            continue;
+          }
+        }
+        nextRemaining.push([k, expr]);
+      }
+      remainingFormulas = nextRemaining;
+    }
+
+    if (!progressed) break;
+  }
+
+  return resolved;
+}
+
+/**
+ * Interpolate a MathQuestion's text, options, explanation, solution, hint, and string correctAnswer
+ * using its own `fixedVars` (or deterministic values from inline `{var: min to max}` ranges).
+ */
+export function interpolateQuestionWithFixedVars(q: MathQuestion): MathQuestion {
+  if (!q) return q;
+  const scope = resolveConcretePreviewScope(q);
+  if (Object.keys(scope).length === 0) {
+    return q;
   }
   return {
     ...q,
@@ -151,14 +284,23 @@ function pickRandom<T>(arr: T[], rng: () => number): T {
 }
 
 function randIntInRange(min: number, max: number, step: number, rng: () => number): number {
-  const stepsCount = Math.floor((max - min) / step);
+  const stepsCount = Math.max(0, Math.floor((max - min + 1e-9) / step));
   const pickedStep = Math.floor(rng() * (stepsCount + 1));
   const val = min + pickedStep * step;
-  return parseFloat(val.toFixed(2));
+  return parseFloat(val.toFixed(4));
+}
+
+function hasInlineTemplateSyntax(text?: string): boolean {
+  if (!text) return false;
+  if (/\{#?[a-zA-Z_][a-zA-Z0-9_]*(?:\s*[:=]\s*[^}]+)?\}/.test(text)) return true;
+  if (/\{[^{}]*[a-zA-Z_][a-zA-Z0-9_]*[^{}]*[\+\-\*\/\%\^\(\)][^{}]*\}/.test(text) && !/\\(?:frac|sqrt|text|sin|cos|tan|log|lim|sum|prod|int)\{/.test(text)) {
+    return true;
+  }
+  return false;
 }
 
 /**
- * Checks if a question has fixedVars, formulaVars, or template placeholders
+ * Checks if a question has fixedVars, formulaVars, or inline dynamic variable/range placeholders
  */
 export function isQuestionDynamicEligible(q: MathQuestion): boolean {
   if (!q) return false;
@@ -168,16 +310,18 @@ export function isQuestionDynamicEligible(q: MathQuestion): boolean {
   }
   if (q.formulaVars && Object.keys(q.formulaVars).length > 0) return true;
   if (q.fixedVars && Object.keys(q.fixedVars).length > 0) return true;
-  if (/\{[a-zA-Z0-9_]+\}/.test(q.text)) return true;
-  if (Array.isArray(q.options) && q.options.some((opt) => /\{[a-zA-Z0-9_]+\}/.test(opt))) return true;
+  if (hasInlineTemplateSyntax(q.text)) return true;
+  if (Array.isArray(q.options) && q.options.some((opt) => hasInlineTemplateSyntax(opt))) return true;
   return false;
 }
 
 /**
  * Parses variable specifications such as:
- * - "40..80 step 10"
+ * - "40..80 step 10" or "40..80"
+ * - "40 to 80 step 10" or "40 to 80"
+ * - "40 + 80 step 10"
  * - "in [2, 3, 4, 5]"
- * - "s * t"
+ * - "s * t" or "fraction(6 - k, 6)"
  */
 function sampleVariableValue(
   rawDef: string,
@@ -185,49 +329,20 @@ function sampleVariableValue(
   scope: Record<string, number | string>,
   rng: () => number
 ): number | string {
-  let def = rawDef.trim();
-
-  // Check for tier-specific prefix: [Easy] 20..40 or [Tough] in [10, 20]
-  const tierMatch = def.match(/^\[(easy|medium|average|tough|hard)\]\s*(.*)$/i);
-  if (tierMatch) {
-    const tier = tierMatch[1].toLowerCase();
-    const rest = tierMatch[2].trim();
-    const currentTier = difficulty.toLowerCase();
-    const isMatch =
-      tier === currentTier ||
-      (tier === 'average' && currentTier === 'medium') ||
-      (tier === 'hard' && currentTier === 'tough');
-    if (isMatch) {
-      def = rest;
+  const spec = parseRangeSpec(rawDef, difficulty, scope);
+  if (spec) {
+    const candidates = generateRangeCandidates(spec);
+    if (candidates.length > 0) {
+      return pickRandom(candidates, rng);
     }
-  }
-
-  // Set syntax: in [2, 3, 5, 7]
-  const setMatch = def.match(/^in\s*\[(.*)\]$/i);
-  if (setMatch) {
-    const items = setMatch[1].split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, ''));
-    if (items.length > 0) {
-      const picked = pickRandom(items, rng);
-      const asNum = parseFloat(picked);
-      return !isNaN(asNum) && String(asNum) === picked ? asNum : picked;
-    }
-  }
-
-  // Range syntax: 40..80 step 10 or 10..50
-  const rangeMatch = def.match(/^(-?\d+(?:\.\d+)?)\s*\.\.\s*(-?\d+(?:\.\d+)?)(?:\s*step\s*(\d+(?:\.\d+)?))?$/i);
-  if (rangeMatch) {
-    const min = parseFloat(rangeMatch[1]);
-    const max = parseFloat(rangeMatch[2]);
-    const step = rangeMatch[3] ? parseFloat(rangeMatch[3]) : (Number.isInteger(min) && Number.isInteger(max) ? 1 : 0.1);
-    return randIntInRange(min, max, step, rng);
   }
 
   // Formula expression: e.g. "s * t" or "fraction(fav, 6)"
-  const evalResult = evaluateFormula(def, scope);
+  const evalResult = evaluateFormula(rawDef.trim(), scope);
   if (typeof evalResult === 'number') {
     return Number.isInteger(evalResult) ? evalResult : parseFloat(evalResult.toFixed(4));
   }
-  return evalResult;
+  return typeof evalResult === 'boolean' ? String(evalResult) : evalResult;
 }
 
 /**
@@ -246,12 +361,20 @@ export function instantiateQuestion(
   const difficulty: DifficultyLevel = optObj.difficulty || q.difficulty || 'Easy';
   const baseSeed = optObj.seed !== undefined ? optObj.seed : Math.floor(Math.random() * 2147483647);
 
-  // 1. Explicit Formula Variables Mode (including inline definitions like {s = 40..80})
+  // 1. Explicit Formula Variables Mode (inline ranges/sets in text/options + formulaVars + dynamic fixedVars)
+  const inlineScan = scanInlineVarDefinitions([
+    q.text,
+    ...(Array.isArray(q.options) ? q.options : []),
+    q.explanation,
+    q.solution,
+    q.hint,
+  ]);
   const effectiveFormulaVars: Record<string, string> = {
+    ...inlineScan.formulaVars,
     ...(q.formulaVars || {}),
   };
   for (const [k, v] of Object.entries(q.fixedVars || {})) {
-    if (typeof v === 'string' && (v.includes('..') || v.startsWith('in ') || /[\+\-\*\/\%\^\(\)]/.test(v))) {
+    if (typeof v === 'string' && isFormulaOrRangeSpec(v)) {
       effectiveFormulaVars[k] = v;
     }
   }
@@ -269,7 +392,7 @@ export function instantiateQuestion(
 
       // Check Constraints & Domain
       if (!validateConstraints(q.constraints || [], newScope)) continue;
-      if (!validateDomainInvariants(newScope, q.text + ' ' + (q.topic || ''))) continue;
+      if (!validateDomainInvariants(newScope, q.text + ' ' + (q.topic || ''), effectiveFormulaVars)) continue;
 
       const renderedOptions = (q.options || []).map((opt) =>
         isMetaOption(opt) ? opt : interpolateVariables(opt, newScope)

@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import type { Request, Response } from "express";
 import { formatTestToText } from "../utils/testFormatConverter";
+import { buildCanonicalAiAuthoringPrompt } from "../lib/dynamicMathEngine/engineContract";
 
 export const CANDIDATE_MODELS = [
   "gemini-flash-lite-latest",
@@ -596,14 +597,23 @@ export function generateDynamicQuestionFromPrompt(prompt: string, index: number,
     };
   }
 
-  if (p.includes('probability') || p.includes('bayes') || p.includes('dice') || p.includes('coin')) {
+    if (p.includes('probability') || p.includes('bayes') || p.includes('dice') || p.includes('coin')) {
     return {
       id: `q_${Date.now()}_${index}`,
-      text: `A fair die is rolled. What is the probability of obtaining a prime number?`,
+      text: `What is the probability of getting a number strictly greater than {k: 1 to 5} in a single throw of an unbiased 6-sided die?`,
       type: "mcq",
-      options: [`$\\frac{1}{2}$`, `$\\frac{1}{3}$`, `$\\frac{2}{3}$`, `$\\frac{1}{6}$`],
-      correctAnswer: `$\\frac{1}{2}$`,
-      explanation: `Prime numbers on a 6-sided die are 2, 3, and 5 (3 favorable outcomes). $P = \\frac{3}{6} = \\frac{1}{2}$.`,
+      options: [
+        `{fraction(6 - k, 6)}`,
+        `{fraction(k, 6)}`,
+        `{fraction(6 - k + 1, 6)}`,
+        `1/6`
+      ],
+      correctAnswer: `A`,
+      correctOptionIndex: 0,
+      explanation: `Sample space S = {1, 2, 3, 4, 5, 6}. Favorable outcomes strictly greater than {k} are {6 - k}. Therefore, P = {fraction(6 - k, 6)}.`,
+      fixedVars: { k: 2 },
+      formulaVars: { k: "1 to 5" },
+      isDynamic: true,
       points: 1
     };
   }
@@ -886,7 +896,8 @@ INSTRUCTIONS:
 2. Always ensure mathematical rigor and proper LaTeX syntax (use single dollars $...$ for inline math, $$...$$ for block formulas).
 3. If questions are MCQ, ensure 4 unique options and that "correctAnswer" matches one of the options.
 4. DO NOT add tags like "(AI Updated)", "*(AI Updated)*", or "(Updated)" to question texts, titles, or explanations. Keep text clean of artificial tags.
-5. Output a clean, valid JSON object matching the MathTest schema:
+5. ${buildCanonicalAiAuthoringPrompt('json')}
+6. Output a clean, valid JSON object matching the MathTest schema:
 {
   "title": "...",
   "description": "...",

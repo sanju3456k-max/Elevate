@@ -2447,6 +2447,681 @@ import { Router as Router7 } from "express";
 // src/server/testStudioAiServices.ts
 import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
 
+// src/lib/dynamicMathEngine/formulaEvaluator.ts
+function gcd(a, b) {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+function lcm(a, b) {
+  if (a === 0 || b === 0) return 0;
+  return Math.abs(Math.round(a * b / gcd(a, b)));
+}
+function formatFraction(numerator, denominator) {
+  if (denominator === 0) return "Undefined";
+  const num = Math.round(numerator);
+  const den = Math.round(denominator);
+  if (num === 0) return "0";
+  if (den === 0) return "Undefined";
+  const sign = num < 0 !== den < 0 ? "-" : "";
+  const absNum = Math.abs(num);
+  const absDen = Math.abs(den);
+  const g = gcd(absNum, absDen);
+  const redNum = absNum / g;
+  const redDen = absDen / g;
+  if (redDen === 1) {
+    return `${sign}${redNum}`;
+  }
+  return `${sign}${redNum}/${redDen}`;
+}
+function tokenize(expr) {
+  const tokens = [];
+  let i = 0;
+  const len = expr.length;
+  while (i < len) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "(") {
+      tokens.push({ type: "LPAREN", value: "(" });
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      tokens.push({ type: "RPAREN", value: ")" });
+      i++;
+      continue;
+    }
+    if (ch === ",") {
+      tokens.push({ type: "COMMA", value: "," });
+      i++;
+      continue;
+    }
+    if (ch === "?") {
+      tokens.push({ type: "QUESTION", value: "?" });
+      i++;
+      continue;
+    }
+    if (ch === ":") {
+      tokens.push({ type: "COLON", value: ":" });
+      i++;
+      continue;
+    }
+    if (/[0-9]/.test(ch) || ch === "." && i + 1 < len && /[0-9]/.test(expr[i + 1])) {
+      let numStr = "";
+      while (i < len && /[0-9.]/.test(expr[i])) {
+        numStr += expr[i];
+        i++;
+      }
+      tokens.push({ type: "NUMBER", value: numStr });
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      let strVal = "";
+      i++;
+      while (i < len && expr[i] !== quote) {
+        strVal += expr[i];
+        i++;
+      }
+      i++;
+      tokens.push({ type: "STRING", value: strVal });
+      continue;
+    }
+    const twoChars = expr.slice(i, i + 2);
+    if (["==", "!=", "<=", ">=", "&&", "||"].includes(twoChars)) {
+      tokens.push({ type: "OPERATOR", value: twoChars });
+      i += 2;
+      continue;
+    }
+    if (["+", "-", "*", "/", "%", "^", "<", ">", "!"].includes(ch)) {
+      tokens.push({ type: "OPERATOR", value: ch });
+      i++;
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(ch)) {
+      let ident = "";
+      while (i < len && /[a-zA-Z0-9_]/.test(expr[i])) {
+        ident += expr[i];
+        i++;
+      }
+      tokens.push({ type: "IDENT", value: ident });
+      continue;
+    }
+    i++;
+  }
+  return tokens;
+}
+var Parser = class {
+  constructor(tokens, scope) {
+    this.pos = 0;
+    this.tokens = tokens;
+    this.scope = scope;
+  }
+  peek() {
+    return this.tokens[this.pos];
+  }
+  next() {
+    return this.tokens[this.pos++];
+  }
+  parse() {
+    if (this.tokens.length === 0) return 0;
+    return this.parseTernary();
+  }
+  parseTernary() {
+    const cond = this.parseLogicalOr();
+    if (this.peek()?.type === "QUESTION") {
+      this.next();
+      const trueVal = this.parseTernary();
+      if (this.peek()?.type === "COLON") {
+        this.next();
+        const falseVal = this.parseTernary();
+        return cond ? trueVal : falseVal;
+      }
+      return trueVal;
+    }
+    return cond;
+  }
+  parseLogicalOr() {
+    let left = this.parseLogicalAnd();
+    while (this.peek()?.value === "||") {
+      this.next();
+      const right = this.parseLogicalAnd();
+      left = left || right;
+    }
+    return left;
+  }
+  parseLogicalAnd() {
+    let left = this.parseComparison();
+    while (this.peek()?.value === "&&") {
+      this.next();
+      const right = this.parseComparison();
+      left = left && right;
+    }
+    return left;
+  }
+  parseComparison() {
+    let left = this.parseAdditive();
+    const op = this.peek();
+    if (op && ["==", "!=", "<", "<=", ">", ">="].includes(op.value)) {
+      this.next();
+      const right = this.parseAdditive();
+      switch (op.value) {
+        case "==":
+          return left == right;
+        case "!=":
+          return left != right;
+        case "<":
+          return Number(left) < Number(right);
+        case "<=":
+          return Number(left) <= Number(right);
+        case ">":
+          return Number(left) > Number(right);
+        case ">=":
+          return Number(left) >= Number(right);
+      }
+    }
+    return left;
+  }
+  parseAdditive() {
+    let left = this.parseMultiplicative();
+    while (this.peek() && ["+", "-"].includes(this.peek().value)) {
+      const op = this.next().value;
+      const right = this.parseMultiplicative();
+      if (op === "+") {
+        if (typeof left === "string" || typeof right === "string") {
+          left = String(left) + String(right);
+        } else {
+          left = Number(left) + Number(right);
+        }
+      } else {
+        left = Number(left) - Number(right);
+      }
+    }
+    return left;
+  }
+  parseMultiplicative() {
+    let left = this.parseExponent();
+    while (this.peek() && ["*", "/", "%"].includes(this.peek().value)) {
+      const op = this.next().value;
+      const right = this.parseExponent();
+      if (op === "*") left = Number(left) * Number(right);
+      else if (op === "/") left = Number(right) !== 0 ? Number(left) / Number(right) : 0;
+      else if (op === "%") left = Number(left) % Number(right);
+    }
+    return left;
+  }
+  parseExponent() {
+    let left = this.parseUnary();
+    while (this.peek()?.value === "^") {
+      this.next();
+      const right = this.parseUnary();
+      left = Math.pow(Number(left), Number(right));
+    }
+    return left;
+  }
+  parseUnary() {
+    if (this.peek()?.value === "-") {
+      this.next();
+      return -Number(this.parseUnary());
+    }
+    if (this.peek()?.value === "+") {
+      this.next();
+      return Number(this.parseUnary());
+    }
+    if (this.peek()?.value === "!") {
+      this.next();
+      return !this.parseUnary();
+    }
+    return this.parsePrimary();
+  }
+  parsePrimary() {
+    const token = this.peek();
+    if (!token) return 0;
+    if (token.type === "NUMBER") {
+      this.next();
+      return parseFloat(token.value);
+    }
+    if (token.type === "STRING") {
+      this.next();
+      return token.value;
+    }
+    if (token.type === "LPAREN") {
+      this.next();
+      const val = this.parseTernary();
+      if (this.peek()?.type === "RPAREN") {
+        this.next();
+      }
+      return val;
+    }
+    if (token.type === "IDENT") {
+      const ident = this.next().value;
+      if (this.peek()?.type === "LPAREN") {
+        this.next();
+        const args = [];
+        if (this.peek()?.type !== "RPAREN") {
+          args.push(this.parseTernary());
+          while (this.peek()?.type === "COMMA") {
+            this.next();
+            args.push(this.parseTernary());
+          }
+        }
+        if (this.peek()?.type === "RPAREN") {
+          this.next();
+        }
+        return this.callFunction(ident, args);
+      }
+      if (ident === "true") return true;
+      if (ident === "false") return false;
+      if (this.scope[ident] !== void 0) {
+        return this.scope[ident];
+      }
+      const lower = ident.toLowerCase();
+      for (const [k, v] of Object.entries(this.scope)) {
+        if (k.toLowerCase() === lower) return v;
+      }
+      if (lower === "pi") return 22 / 7;
+      if (lower === "e") return Math.E;
+      return ident;
+    }
+    this.next();
+    return 0;
+  }
+  callFunction(name, args) {
+    const fn = name.toLowerCase();
+    switch (fn) {
+      case "fraction":
+      case "frac":
+        return formatFraction(Number(args[0] ?? 0), Number(args[1] ?? 1));
+      case "gcd":
+        return gcd(Number(args[0] ?? 0), Number(args[1] ?? 1));
+      case "lcm":
+        return lcm(Number(args[0] ?? 0), Number(args[1] ?? 1));
+      case "sqrt":
+        return Math.sqrt(Math.max(0, Number(args[0] ?? 0)));
+      case "cbrt":
+        return Math.cbrt(Number(args[0] ?? 0));
+      case "pow":
+        return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 1));
+      case "mod": {
+        const b = Number(args[1] ?? 1);
+        return b !== 0 ? Number(args[0] ?? 0) % b : 0;
+      }
+      case "abs":
+        return Math.abs(Number(args[0] ?? 0));
+      case "sign":
+        return Math.sign(Number(args[0] ?? 0));
+      case "hypot":
+        return Math.hypot(...args.map(Number));
+      case "round": {
+        const decimals = args[1] !== void 0 ? Number(args[1]) : 0;
+        const factor = Math.pow(10, decimals);
+        return Math.round(Number(args[0] ?? 0) * factor) / factor;
+      }
+      case "floor":
+        return Math.floor(Number(args[0] ?? 0));
+      case "ceil":
+        return Math.ceil(Number(args[0] ?? 0));
+      case "min":
+        return Math.min(...args.map(Number));
+      case "max":
+        return Math.max(...args.map(Number));
+      case "factorial":
+      case "fact":
+        return computeFactorial(Number(args[0] ?? 0));
+      case "ncr":
+      case "c":
+        return computeNCr(Number(args[0] ?? 0), Number(args[1] ?? 0));
+      case "npr":
+      case "p":
+        return computeNPr(Number(args[0] ?? 0), Number(args[1] ?? 0));
+      case "ln":
+      case "log": {
+        const x = Number(args[0] ?? 1);
+        return x > 0 ? Math.log(x) : 0;
+      }
+      case "log10": {
+        const x = Number(args[0] ?? 1);
+        return x > 0 ? Math.log10(x) : 0;
+      }
+      case "exp":
+        return Math.exp(Number(args[0] ?? 0));
+      // Degree-mode trig by default (matching school/board/JEE angle inputs like 30, 45, 60)
+      case "sin":
+      case "sind":
+        return cleanTrig(Math.sin(Number(args[0] ?? 0) * Math.PI / 180));
+      case "cos":
+      case "cosd":
+        return cleanTrig(Math.cos(Number(args[0] ?? 0) * Math.PI / 180));
+      case "tan":
+      case "tand": {
+        const rad = Number(args[0] ?? 0) * Math.PI / 180;
+        if (Math.abs(Math.cos(rad)) < 1e-12) return "Undefined";
+        return cleanTrig(Math.tan(rad));
+      }
+      // Explicit radian-mode trig
+      case "sinr":
+        return cleanTrig(Math.sin(Number(args[0] ?? 0)));
+      case "cosr":
+        return cleanTrig(Math.cos(Number(args[0] ?? 0)));
+      case "tanr": {
+        const rad = Number(args[0] ?? 0);
+        if (Math.abs(Math.cos(rad)) < 1e-12) return "Undefined";
+        return cleanTrig(Math.tan(rad));
+      }
+      default:
+        return args[0] ?? 0;
+    }
+  }
+};
+function computeFactorial(n) {
+  const intN = Math.floor(n);
+  if (intN < 0 || intN > 20) return NaN;
+  let res = 1;
+  for (let i = 2; i <= intN; i++) res *= i;
+  return res;
+}
+function computeNPr(n, r) {
+  const intN = Math.floor(n);
+  const intR = Math.floor(r);
+  if (intN < 0 || intR < 0 || intR > intN || intN > 170) return 0;
+  let res = 1;
+  for (let i = 0; i < intR; i++) res *= intN - i;
+  return res;
+}
+function computeNCr(n, r) {
+  const intN = Math.floor(n);
+  let intR = Math.floor(r);
+  if (intN < 0 || intR < 0 || intR > intN || intN > 170) return 0;
+  if (intR > intN - intR) intR = intN - intR;
+  let res = 1;
+  for (let i = 1; i <= intR; i++) {
+    res = res * (intN - intR + i) / i;
+  }
+  return Math.round(res);
+}
+function cleanTrig(val) {
+  const rounded = parseFloat(val.toFixed(6));
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+function evaluateFormula(expr, scope = {}) {
+  if (!expr || !expr.trim()) return 0;
+  const cleanExpr = expr.trim();
+  if (/^-?\d+(\.\d+)?$/.test(cleanExpr)) {
+    return parseFloat(cleanExpr);
+  }
+  try {
+    const tokens = tokenize(cleanExpr);
+    const parser = new Parser(tokens, scope);
+    const result = parser.parse();
+    if (typeof result === "number" && !Number.isInteger(result)) {
+      return parseFloat(result.toFixed(4));
+    }
+    return result;
+  } catch (err) {
+    console.warn(`Formula evaluation error on '${expr}':`, err);
+    return 0;
+  }
+}
+
+// src/lib/dynamicMathEngine/variableRangeParser.ts
+var INLINE_VAR_DEF_REGEX = /(?:\{|\[)(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g;
+var NUMERIC_LITERAL_REGEX = /^-?\d+(?:\.\d+)?$/;
+function resolveBoundValue(boundExpr, scope) {
+  const trimmed = boundExpr.trim().replace(/^\((.*)\)$/, "$1").trim();
+  if (NUMERIC_LITERAL_REGEX.test(trimmed)) {
+    return { value: parseFloat(trimmed), isLiteral: true };
+  }
+  if (!scope) {
+    return { isLiteral: false };
+  }
+  const idents = trimmed.replace(/(['"]).*?\1/g, " ").match(/[a-zA-Z_][a-zA-Z0-9_]*/g) || [];
+  const builtins = /* @__PURE__ */ new Set(["pi", "e", "sqrt", "cbrt", "pow", "abs", "round", "floor", "ceil", "min", "max", "gcd", "lcm"]);
+  for (const id of idents) {
+    if (builtins.has(id.toLowerCase())) continue;
+    const found = scope[id] !== void 0 || Object.keys(scope).some((k) => k.toLowerCase() === id.toLowerCase());
+    if (!found) return { isLiteral: false };
+  }
+  const val = evaluateFormula(trimmed, scope);
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return { value: val, isLiteral: false };
+  }
+  return { isLiteral: false };
+}
+function stripDifficultyTier(rawDef, difficulty) {
+  const trimmed = rawDef.trim();
+  const tierMatch = trimmed.match(/^\[(easy|medium|average|tough|hard)\]\s*(.*)$/i);
+  if (!tierMatch) return trimmed;
+  if (!difficulty) return tierMatch[2].trim();
+  const tier = tierMatch[1].toLowerCase();
+  const rest = tierMatch[2].trim();
+  const currentTier = difficulty.toLowerCase();
+  const isMatch = tier === currentTier || tier === "average" && currentTier === "medium" || tier === "hard" && currentTier === "tough";
+  return isMatch ? rest : trimmed;
+}
+function parseSetItems(rawList) {
+  return rawList.split(/[,|]/).map((s) => s.trim().replace(/^['"]|['"]$/g, "")).filter((s) => s.length > 0).map((item) => {
+    const asNum = parseFloat(item);
+    return !isNaN(asNum) && String(asNum) === item ? asNum : item;
+  });
+}
+function parseRangeSpec(rawDef, difficulty, scope) {
+  if (!rawDef || typeof rawDef !== "string") return null;
+  let def = stripDifficultyTier(rawDef, difficulty);
+  if (!def) return null;
+  const inSetMatch = def.match(/^in\s*\[(.*)\]$/i);
+  if (inSetMatch) {
+    const items = parseSetItems(inSetMatch[1]);
+    return items.length > 0 ? { kind: "set", items } : null;
+  }
+  const bracketListMatch = def.match(/^\[(.*)\]$/);
+  if (bracketListMatch && (bracketListMatch[1].includes(",") || bracketListMatch[1].includes("|"))) {
+    const items = parseSetItems(bracketListMatch[1]);
+    return items.length > 0 ? { kind: "set", items } : null;
+  }
+  if (def.includes("|") && !def.includes("||")) {
+    const items = def.split("|").map((s) => s.trim().replace(/^['"]|['"]$/g, "")).filter((s) => s.length > 0).map((item) => {
+      const asNum = parseFloat(item);
+      return !isNaN(asNum) && String(asNum) === item ? asNum : item;
+    });
+    if (items.length >= 2) return { kind: "set", items };
+  }
+  if (def.includes(",") && !def.includes("(") && !def.includes("..") && !/\bto\b/i.test(def)) {
+    const items = parseSetItems(def);
+    if (items.length >= 2) return { kind: "set", items };
+  }
+  const fnRangeMatch = def.match(/^(?:range|rand|random)\s*\(\s*(.+)\s*\)$/i);
+  if (fnRangeMatch) {
+    const parts = fnRangeMatch[1].split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      def = parts.length >= 3 ? `${parts[0]}..${parts[1]} step ${parts[2]}` : `${parts[0]}..${parts[1]}`;
+    }
+  }
+  let filter;
+  let multipleOf;
+  let hadBetween = false;
+  const leadPrimeMatch = def.match(/^prime\s+(.+)$/i);
+  if (leadPrimeMatch) {
+    filter = "prime";
+    def = leadPrimeMatch[1].trim();
+  }
+  if (/^from\s+/i.test(def)) {
+    def = def.replace(/^from\s+/i, "").trim();
+  } else if (/^between\s+/i.test(def)) {
+    hadBetween = true;
+    def = def.replace(/^between\s+/i, "").trim();
+  }
+  const trailingFilterMatch = def.match(/\s+(even|odd|prime)$/i);
+  if (trailingFilterMatch) {
+    filter = trailingFilterMatch[1].toLowerCase();
+    def = def.slice(0, trailingFilterMatch.index).trim();
+  }
+  const multipleMatch = def.match(/\s+(?:multiple(?:\s+of)?|divisible\s+by)\s+(\d+(?:\.\d+)?)$/i);
+  if (multipleMatch) {
+    const parsedMult = parseFloat(multipleMatch[1]);
+    if (parsedMult > 0) multipleOf = parsedMult;
+    def = def.slice(0, multipleMatch.index).trim();
+  }
+  let stepMode = "add";
+  let stepVal;
+  let hasExplicitStep = false;
+  const explicitStepMatch = def.match(
+    /\s+(?:with\s+step|step|by)\s*(\*|\/|x)?\s*(-?\d+(?:\.\d+)?)$/i
+  );
+  if (explicitStepMatch) {
+    hasExplicitStep = true;
+    const modePrefix = (explicitStepMatch[1] || "").toLowerCase();
+    const rawStep = parseFloat(explicitStepMatch[2]);
+    if (modePrefix === "*" || modePrefix === "x") {
+      stepMode = "mul";
+      stepVal = Math.abs(rawStep);
+    } else if (modePrefix === "/") {
+      stepMode = "div";
+      stepVal = Math.abs(rawStep);
+    } else {
+      stepMode = "add";
+      stepVal = rawStep;
+    }
+    def = def.slice(0, explicitStepMatch.index).trim();
+  } else {
+    const compactGeoMatch = def.match(/\s+(?:(\*|\/)\s*(\d+(?:\.\d+)?)|x(\d+(?:\.\d+)?))$/i);
+    if (compactGeoMatch) {
+      hasExplicitStep = true;
+      if (compactGeoMatch[1] === "/") {
+        stepMode = "div";
+        stepVal = parseFloat(compactGeoMatch[2]);
+      } else {
+        stepMode = "mul";
+        stepVal = parseFloat(compactGeoMatch[2] || compactGeoMatch[3]);
+      }
+      def = def.slice(0, compactGeoMatch.index).trim();
+    }
+  }
+  let leftExpr = "";
+  let rightExpr = "";
+  let matchedSep = false;
+  const dotIdx = def.indexOf("..");
+  if (dotIdx > 0) {
+    leftExpr = def.slice(0, dotIdx).trim();
+    rightExpr = def.slice(dotIdx + 2).trim();
+    matchedSep = true;
+  } else {
+    const wordSepMatch = hadBetween ? def.match(/^(.+?)\s+(?:\band\b|\bto\b)\s+(.+)$/i) : def.match(/^(.+?)\s+\bto\b\s+(.+)$/i);
+    if (wordSepMatch) {
+      leftExpr = wordSepMatch[1].trim();
+      rightExpr = wordSepMatch[2].trim();
+      matchedSep = true;
+    } else if (hasExplicitStep) {
+      const arithRangeMatch = def.match(/^(-?\d+(?:\.\d+)?)\s*(?:\+|-)\s*(-?\d+(?:\.\d+)?)$/);
+      if (arithRangeMatch) {
+        leftExpr = arithRangeMatch[1].trim();
+        rightExpr = arithRangeMatch[2].trim();
+        matchedSep = true;
+      }
+    } else {
+      const hyphenMatch = def.match(/^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)$/);
+      if (hyphenMatch) {
+        const a = parseFloat(hyphenMatch[1]);
+        const b = parseFloat(hyphenMatch[2]);
+        if (Number.isFinite(a) && Number.isFinite(b) && a < b) {
+          leftExpr = hyphenMatch[1].trim();
+          rightExpr = hyphenMatch[2].trim();
+          matchedSep = true;
+        }
+      }
+    }
+  }
+  if (!matchedSep || !leftExpr || !rightExpr) return null;
+  const hasDigitOrParens = (s) => /\d|\(|\+|-|\*|\//.test(s);
+  const leftRes = resolveBoundValue(leftExpr, scope);
+  const rightRes = resolveBoundValue(rightExpr, scope);
+  if (leftRes.value === void 0 || rightRes.value === void 0) {
+    if ((hasDigitOrParens(leftExpr) || hasDigitOrParens(rightExpr)) && (!leftRes.isLiteral || !rightRes.isLiteral)) {
+      return {
+        kind: "range",
+        min: 0,
+        max: 0,
+        step: stepVal ?? 1,
+        stepMode,
+        filter,
+        multipleOf,
+        minExpr: leftExpr,
+        maxExpr: rightExpr,
+        unresolvedBounds: true
+      };
+    }
+    return null;
+  }
+  const rawA = leftRes.value;
+  const rawB = rightRes.value;
+  const descending = rawA > rawB || stepVal !== void 0 && stepVal < 0;
+  const min = Math.min(rawA, rawB);
+  const max = Math.max(rawA, rawB);
+  let step;
+  if (stepMode === "mul" || stepMode === "div") {
+    step = stepVal && stepVal > 1 ? stepVal : 2;
+  } else {
+    const absExplicit = stepVal !== void 0 ? Math.abs(stepVal) : void 0;
+    const defaultStep = filter === "even" || filter === "odd" ? 2 : Number.isInteger(min) && Number.isInteger(max) ? 1 : 0.1;
+    step = absExplicit && Number.isFinite(absExplicit) && absExplicit > 0 ? absExplicit : defaultStep;
+  }
+  return {
+    kind: "range",
+    min,
+    max,
+    step,
+    stepMode,
+    descending,
+    filter,
+    multipleOf,
+    ...leftRes.isLiteral ? {} : { minExpr: leftExpr },
+    ...rightRes.isLiteral ? {} : { maxExpr: rightExpr }
+  };
+}
+function isRangeOrSetSpec(val) {
+  return typeof val === "string" && parseRangeSpec(val) !== null;
+}
+function isFormulaOrRangeSpec(val) {
+  if (typeof val !== "string") return false;
+  const trimmed = val.trim();
+  if (!trimmed) return false;
+  if (NUMERIC_LITERAL_REGEX.test(trimmed)) return false;
+  if (parseRangeSpec(trimmed) !== null) return true;
+  return /[\+\-\*\/\%\^\(\)\?\:]|\b(?:fraction|frac|gcd|lcm|sqrt|cbrt|pow|mod|abs|sign|hypot|round|floor|ceil|min|max|factorial|fact|ncr|npr|ln|log|log10|exp|sind?|cosd?|tand?|sinr|cosr|tanr)\s*\(/i.test(
+    trimmed
+  );
+}
+function scanInlineVarDefinitions(fields) {
+  const formulaVars = {};
+  const scalarVars = {};
+  const inlineRangeKeys = /* @__PURE__ */ new Set();
+  for (const field of fields) {
+    if (typeof field !== "string" || !field) continue;
+    INLINE_VAR_DEF_REGEX.lastIndex = 0;
+    let m;
+    while ((m = INLINE_VAR_DEF_REGEX.exec(field)) !== null) {
+      const key = m[2].trim();
+      const valStr = m[3].trim();
+      if (!valStr) continue;
+      if (isRangeOrSetSpec(valStr) || isFormulaOrRangeSpec(valStr)) {
+        formulaVars[key] = valStr;
+        inlineRangeKeys.add(key);
+      } else {
+        const num = parseFloat(valStr);
+        scalarVars[key] = !isNaN(num) && String(num) === valStr ? num : valStr;
+      }
+    }
+  }
+  return { formulaVars, scalarVars, inlineRangeKeys };
+}
+
 // src/utils/testFormatConverter.ts
 var OPTION_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
 function formatQuestionToText(q, index) {
@@ -2510,18 +3185,31 @@ function formatQuestionToText(q, index) {
   if (q.hint && q.hint.trim()) {
     lines.push(`Hint: ${q.hint.trim()}`);
   }
-  if (q.isStatic) {
-    lines.push("Type: Static");
-  } else if (q.isDynamic) {
-    lines.push("Type: Dynamic");
+  const { inlineRangeKeys } = scanInlineVarDefinitions([
+    q.text,
+    ...Array.isArray(q.options) ? q.options : [],
+    q.explanation,
+    q.solution,
+    q.hint
+  ]);
+  const varsToEmit = {};
+  for (const [k, v] of Object.entries(q.fixedVars || {})) {
+    if (isRangeOrSetSpec(v) || isFormulaOrRangeSpec(v)) {
+      if (!inlineRangeKeys.has(k)) {
+        varsToEmit[k] = v;
+      }
+      continue;
+    }
+    varsToEmit[k] = v;
   }
-  const allVars = {
-    ...q.fixedVars || {},
-    ...q.formulaVars || {}
-  };
-  if (Object.keys(allVars).length > 0) {
+  for (const [k, v] of Object.entries(q.formulaVars || {})) {
+    if (!inlineRangeKeys.has(k) && varsToEmit[k] === void 0) {
+      varsToEmit[k] = v;
+    }
+  }
+  if (Object.keys(varsToEmit).length > 0) {
     lines.push("Vars:");
-    for (const [k, v] of Object.entries(allVars)) {
+    for (const [k, v] of Object.entries(varsToEmit)) {
       lines.push(`  ${k}: ${v}`);
     }
   }
@@ -2556,6 +3244,218 @@ function formatTestToText(test) {
 
 ${formattedQuestions.join("\n\n")}
 `;
+}
+
+// src/lib/dynamicMathEngine/engineContract.ts
+var SUPPORTED_FORMULA_FUNCTIONS = [
+  "fraction",
+  "frac",
+  "gcd",
+  "lcm",
+  "sqrt",
+  "cbrt",
+  "pow",
+  "mod",
+  "abs",
+  "sign",
+  "hypot",
+  "round",
+  "floor",
+  "ceil",
+  "min",
+  "max",
+  "factorial",
+  "fact",
+  "ncr",
+  "c",
+  "npr",
+  "p",
+  "ln",
+  "log",
+  "log10",
+  "exp",
+  "sin",
+  "sind",
+  "cos",
+  "cosd",
+  "tan",
+  "tand",
+  "sinr",
+  "cosr",
+  "tanr"
+];
+var SUPPORTED_FORMULA_CONSTANTS = ["pi", "e", "true", "false"];
+var KNOWN_FORMULA_IDENTIFIERS = /* @__PURE__ */ new Set([
+  ...SUPPORTED_FORMULA_FUNCTIONS,
+  ...SUPPORTED_FORMULA_CONSTANTS
+]);
+var STATIC_EXAMPLE_BLOCK = `Q1
+Topic: Probability & Statistics
+Subtopic: Impossible Events
+Question: What is the probability of getting a number greater than 7 in a single throw of an unbiased 6-sided die?
+A: 0
+B: 1
+C: 1/2
+D: 1/6
+Correct: A
+Explanation: A standard die has outcomes S = {1, 2, 3, 4, 5, 6}. Getting a number strictly greater than 7 is an impossible event, so P(E) = 0.
+Hint: List all possible outcomes on a standard 6-sided die.`;
+var DYNAMIC_EXAMPLE_BLOCK = `Q2
+Topic: Motion & Kinematics
+Subtopic: Uniform Speed & Distance
+Question: A train travels at a uniform speed of {s: 40 to 80 step 10} km/h for {t: 2 to 5} hours. What is the total distance covered by the train?
+A: {s * t} km
+B: {s * t + 20} km
+C: {s * t - 20} km
+D: {s * t + 40} km
+Correct: A
+Explanation: Distance = Speed \xD7 Time = {s} km/h \xD7 {t} hours = {s * t} km.
+Hint: Multiply speed by elapsed time to find the total distance.
+Vars:
+  s: 60
+  t: 3
+
+Q3
+Topic: Geometry & Trigonometry
+Subtopic: Pythagorean Triples
+Question: In a right-angled triangle, the two perpendicular legs have lengths {3 * k} cm and {4 * k} cm {#k = 1..4}. What is the length of the hypotenuse?
+A: {5 * k} cm
+B: {5 * k + 2} cm
+C: {5 * k - 1} cm
+D: {7 * k} cm
+Correct: A
+Explanation: By the Pythagorean theorem: Hypotenuse = \u221A(({3 * k})\xB2 + ({4 * k})\xB2) = \u221A({25 * k * k}) = {5 * k} cm.
+Hint: Use the fundamental (3, 4, 5) Pythagorean triple scaled by factor k.
+Vars:
+  k: 2`;
+function buildCanonicalAiAuthoringPrompt(mode = "txt", variant = "both", targetTopicHint) {
+  const cleanTopic = (targetTopicHint || "").trim();
+  const topicDirective = cleanTopic && cleanTopic.toLowerCase() !== "general mathematics" ? `Target Topic / Subject: ${cleanTopic}` : "Target Topic / Subject: [ENTER YOUR TOPIC OR SYLLABUS HERE]";
+  const staticOnlyRules = `SIMPLE STATIC VERSION RULES (Ignore all dynamic variables completely):
+- Purely conceptual, theorem/definition, proof, graphical interpretation, or invariant-answer questions (e.g., "probability of getting > 7 on a die is 0") MUST be kept strictly static.
+- Ignore "{var}" placeholders, ignore ranges, and DO NOT include a "Vars:" section \u2014 keep the question minimal and clean.
+- DO NOT write "Type: Static" \u2014 Elevate automatically classifies questions without variables as Static (0% mutation guarantee).
+- Always provide 4 strictly distinct MCQ options (A\u2013D), "Correct: <Letter>", clear LaTeX math ($...$), "Explanation:", and optional "Hint:".`;
+  const dynamicRules = `DYNAMIC REMEDIAL VERSION RULES (Inline ranges + formulas + scalar Vars):
+1. INLINE RANGES IN "Question:" (Place ranges ONLY inside Question text \u2014 NEVER put ranges inside "Vars:"):
+   - Basic ranges: "{s: 40 to 80 step 10}", "{t: 2 to 5}" (step auto-defaults to 1), "{k = 1..4}", "{t: 2-5}", "{x: 40 + 80 step 10}"
+   - Geometric steps: "{n: 2 to 64 *2}", "{x: 64 to 4 /2}"
+   - Descending negative steps: "{k: 10 to 2 step -2}"
+   - Filters: "{x: 2 to 20 even}", "{x: 1 to 19 odd}", "{p: prime 2 to 20}", "{x: 10 to 100 multiple 5}"
+   - Dependent bounds: "{a: 6 to 10}" and "{b: 1 to (a - 1)}"
+   - Discrete value sets: "{p: in [2, 3, 5, 7]}", "{p: [2, 3, 5, 7]}", "{p: 2 | 3 | 5 | 7}"
+   - Silent declarations (leading "#"): "{#k = 1..4}" defines "k" dynamically without printing its number in the question sentence (e.g. "legs {3 * k} cm and {4 * k} cm {#k = 1..4}.").
+
+2. INLINE FORMULAS IN OPTIONS & EXPLANATION:
+   - Compute correct answer and distractors dynamically inside A/B/C/D and Explanation using "{expression}" so all 4 options stay valid and never collide.
+   - Supported functions ONLY (do NOT invent unsupported functions like integrate() or solve()):
+     fraction(num, den), gcd(a, b), lcm(a, b), sqrt(x), cbrt(x), pow(a, b), mod(a, b), abs(x), sign(x), hypot(a, b), round(x, d), floor(x), ceil(x), min(a, b), max(a, b), factorial(n), nCr(n, r), nPr(n, r), ln(x), log10(x), exp(x), sin(deg), cos(deg), tan(deg), sinr(rad), cosr(rad), tanr(rad). Constants: pi, e.
+   - Keep explanations synchronized with variables: e.g. "Distance = {s} \xD7 {t} = {s * t} km."
+
+3. CONCRETE BASE VALUES ("Vars:" / JSON "fixedVars"):
+   - Include "Vars:" (or omit it for ultra-compact mode) ONLY with unique concrete scalar values for the base preview question (e.g. "s: 60", "t: 3") \u2014 NEVER write range strings inside "Vars:".
+   - DO NOT write "Type: Dynamic" \u2014 Elevate automatically detects Dynamic questions from the inline pattern.`;
+  if (mode === "json") {
+    return `ELEVATE MATH ENGINE JSON AUTHORING CONTRACT:
+${staticOnlyRules}
+
+${dynamicRules}
+
+JSON SCHEMA RULES:
+- Static question: set "isStatic": true, "isDynamic": false, omit "fixedVars" and "formulaVars".
+- Dynamic question: put inline ranges in "text", formulas in "options" and "explanation", optional concrete scalar defaults in "fixedVars": { "s": 60, "t": 3 }, range strings in "formulaVars": { "s": "40 to 80 step 10", "t": "2 to 5" }, optional logical rules in "constraints": ["a > b"], and set "isDynamic": true.`;
+  }
+  if (variant === "static") {
+    return `You are an Expert Exam Authoring AI Agent for Elevate Test Creator Studio.
+${topicDirective}
+
+GOAL:
+Generate a clean, exam-ready multiple-choice assessment in Elevate's sequential .txt format that pastes directly into TestCodeEditor<TXT>.
+
+${staticOnlyRules}
+
+EXACT STATIC FORMAT TEMPLATE (Simple Version \u2014 Ignore Variables Completely):
+Title: <Assessment Title>
+Topic: ${cleanTopic || "<Topic Name>"}
+Time: 20
+Description: <Short 1-sentence description>
+
+${STATIC_EXAMPLE_BLOCK}
+
+SELF-CHECK BEFORE OUTPUT:
+- Zero "{var}" placeholders, zero ranges, zero "Vars:" sections, zero "Type: Static" lines.
+- Valid math ($...$ LaTeX where helpful), 4 strictly unique options A\u2013D, accurate "Correct: <Letter>", and complete step-by-step "Explanation:".
+
+Now generate [NUMBER_OF_QUESTIONS, e.g. 10] high-yield STATIC questions for "${cleanTopic || "[YOUR TOPIC]"}" following this exact format.`;
+  }
+  if (variant === "dynamic") {
+    return `You are an Expert Remedial Math Authoring AI Agent for Elevate Test Creator Studio.
+${topicDirective}
+
+GOAL:
+Generate an adaptive, formula-driven mathematics test in Elevate's sequential .txt format that executes natively in Elevate's client-side Mathematical Remedial Engine and pastes directly into TestCodeEditor<TXT>.
+
+${dynamicRules}
+
+EXACT DYNAMIC FORMAT TEMPLATE:
+Title: <Assessment Title>
+Topic: ${cleanTopic || "<Topic Name>"}
+Time: 20
+Description: <Short 1-sentence description>
+
+${DYNAMIC_EXAMPLE_BLOCK}
+
+SELF-CHECK BEFORE OUTPUT:
+- Ranges appear ONLY inside "Question:" (never inside "Vars:").
+- "Vars:" holds ONLY single scalar base values (e.g. "s: 60") matching valid points inside the range.
+- No "Type: Dynamic" line.
+- Every function call uses ONLY supported functions listed above, and all 4 options A\u2013D are mathematically distinct for every value in the range.
+
+Now generate [NUMBER_OF_QUESTIONS, e.g. 10] DYNAMIC questions for "${cleanTopic || "[YOUR TOPIC]"}" following this exact format.`;
+  }
+  return `You are an Expert Assessment Architect AI Agent for Elevate Test Creator Studio.
+${topicDirective}
+
+YOUR WORKSPACE WORKFLOW:
+1. Analyze each question needed for the topic and classify it BEFORE writing:
+   - If the question is conceptual, definitional, theorem-based, or invariant (changing numbers breaks the concept) -> use the **Simple Static Version** (ignore all variables, ranges, and "Vars:").
+   - If the question is numerical, formula-based, or parameterizable -> use the **Dynamic Version** (inline ranges in "Question:", computed "{expressions}" in options/explanation, and concrete scalar values in "Vars:").
+2. Output the entire assessment cleanly in Elevate's sequential .txt format so it pastes directly into TestCodeEditor<TXT>.
+3. NEVER write "Type: Static" or "Type: Dynamic" \u2014 Elevate's parser detects Static vs Dynamic automatically from the question pattern.
+
+--------------------------------------------------
+A. SIMPLE STATIC VERSION (Conceptual / Invariant Questions \u2014 Ignore Variables)
+--------------------------------------------------
+- Simplify completely: NO "{var}" placeholders, NO ranges, NO "Vars:".
+- Code template:
+
+${STATIC_EXAMPLE_BLOCK}
+
+--------------------------------------------------
+B. DYNAMIC VERSION (Algorithmic Practice & Remedial Questions)
+--------------------------------------------------
+${dynamicRules}
+
+- Code template:
+
+Title: <Assessment Title>
+Topic: ${cleanTopic || "<Topic Name>"}
+Time: 20
+Description: <Short 1-sentence description>
+
+${STATIC_EXAMPLE_BLOCK}
+
+${DYNAMIC_EXAMPLE_BLOCK}
+
+--------------------------------------------------
+FINAL AGENT QUALITY CHECKLIST BEFORE RESPONDING:
+1. Static questions contain ZERO "{...}" variables and ZERO "Vars:".
+2. Dynamic questions keep ranges inside "Question:" ONLY \u2014 "Vars:" holds ONLY concrete single numbers (or is omitted).
+3. All 4 MCQ options (A, B, C, D) are strictly distinct and never collide or produce NaN/division by zero.
+4. No unsupported functions (only use the exact supported list above).
+5. Output ONLY clean sequential .txt code ready to paste directly into Elevate TestCodeEditor<TXT>.
+
+Now generate [NUMBER_OF_QUESTIONS, e.g. 10] mixed Static & Dynamic questions for "${cleanTopic || "[YOUR TOPIC]"}" following this architecture.`;
 }
 
 // src/server/testStudioAiServices.ts
@@ -3069,11 +3969,20 @@ function generateDynamicQuestionFromPrompt(prompt, index, defaultTopic = "Mathem
   if (p.includes("probability") || p.includes("bayes") || p.includes("dice") || p.includes("coin")) {
     return {
       id: `q_${Date.now()}_${index}`,
-      text: `A fair die is rolled. What is the probability of obtaining a prime number?`,
+      text: `What is the probability of getting a number strictly greater than {k: 1 to 5} in a single throw of an unbiased 6-sided die?`,
       type: "mcq",
-      options: [`$\\frac{1}{2}$`, `$\\frac{1}{3}$`, `$\\frac{2}{3}$`, `$\\frac{1}{6}$`],
-      correctAnswer: `$\\frac{1}{2}$`,
-      explanation: `Prime numbers on a 6-sided die are 2, 3, and 5 (3 favorable outcomes). $P = \\frac{3}{6} = \\frac{1}{2}$.`,
+      options: [
+        `{fraction(6 - k, 6)}`,
+        `{fraction(k, 6)}`,
+        `{fraction(6 - k + 1, 6)}`,
+        `1/6`
+      ],
+      correctAnswer: `A`,
+      correctOptionIndex: 0,
+      explanation: `Sample space S = {1, 2, 3, 4, 5, 6}. Favorable outcomes strictly greater than {k} are {6 - k}. Therefore, P = {fraction(6 - k, 6)}.`,
+      fixedVars: { k: 2 },
+      formulaVars: { k: "1 to 5" },
+      isDynamic: true,
       points: 1
     };
   }
@@ -3331,7 +4240,8 @@ INSTRUCTIONS:
 2. Always ensure mathematical rigor and proper LaTeX syntax (use single dollars $...$ for inline math, $$...$$ for block formulas).
 3. If questions are MCQ, ensure 4 unique options and that "correctAnswer" matches one of the options.
 4. DO NOT add tags like "(AI Updated)", "*(AI Updated)*", or "(Updated)" to question texts, titles, or explanations. Keep text clean of artificial tags.
-5. Output a clean, valid JSON object matching the MathTest schema:
+5. ${buildCanonicalAiAuthoringPrompt("json")}
+6. Output a clean, valid JSON object matching the MathTest schema:
 {
   "title": "...",
   "description": "...",

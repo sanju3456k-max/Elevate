@@ -1,4 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Capacitor } from '@capacitor/core';
+import {
+  APP_UPDATE_STATUS_EVENT,
+  checkForAppUpdate,
+  getCachedUpdateCheckResult,
+  type AppUpdateCheckResult,
+} from '../lib/appUpdateService';
 import { APP_BRAND } from '../config/appBrand';
 import { createPortal } from 'react-dom';
 import { useApp } from '../lms/LmsContext';
@@ -153,6 +160,25 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isGuestModeFlag, setIsGuestModeFlag] = useState<boolean>(() => getAppInstituteGuestMode());
   const [isEditingGuestName, setIsEditingGuestName] = useState<boolean>(false);
   const [guestNameDraft, setGuestNameDraft] = useState<string>('');
+  const [hasAndroidAppUpdate, setHasAndroidAppUpdate] = useState<boolean>(
+    () => getCachedUpdateCheckResult()?.status === 'update_available'
+  );
+
+  useEffect(() => {
+    const handleUpdateEvt = (e: Event) => {
+      const detail = (e as CustomEvent<AppUpdateCheckResult>).detail;
+      if (detail) {
+        setHasAndroidAppUpdate(detail.status === 'update_available');
+      }
+    };
+    window.addEventListener(APP_UPDATE_STATUS_EVENT, handleUpdateEvt);
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && !getCachedUpdateCheckResult()) {
+      checkForAppUpdate().catch(() => {});
+    }
+    return () => {
+      window.removeEventListener(APP_UPDATE_STATUS_EVENT, handleUpdateEvt);
+    };
+  }, []);
 
   useEffect(() => {
     const syncGuest = () => {
@@ -584,6 +610,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                             <div className="flex items-center gap-2">
                               <Sliders className="w-4 h-4 text-[#5e5e5e] dark:text-[#9aa0a6]" />
                               <span>Settings & Storage</span>
+                              {hasAndroidAppUpdate && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]">
+                                  UPDATE
+                                </span>
+                              )}
                             </div>
                             <ChevronRight className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6]" />
                           </button>
@@ -762,6 +793,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 <div className="flex items-center gap-2">
                                   <Sliders className="w-4 h-4 text-[#5e5e5e] dark:text-[#9aa0a6]" />
                                   <span>Settings & Storage</span>
+                                  {hasAndroidAppUpdate && (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]">
+                                      UPDATE
+                                    </span>
+                                  )}
                                 </div>
                                 <ChevronRight className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6]" />
                               </button>
@@ -1134,6 +1170,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <div className="flex flex-col items-start text-left">
                             <span className="flex items-center gap-1.5 text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3]">
                               Settings & Storage
+                              {hasAndroidAppUpdate && (
+                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]">
+                                  UPDATE
+                                </span>
+                              )}
                               {isOfflineLocalOnlyMode() && (
                                 <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#c4eed0] text-[#072711] dark:bg-[#0f5223] dark:text-[#c4eed0]">
                                   OFFLINE

@@ -22,6 +22,7 @@
  */
 
 import { Capacitor } from '@capacitor/core';
+import { buildCanonicalAiAuthoringPrompt } from './dynamicMathEngine/engineContract';
 
 // Candidate models in priority order
 export const GEMINI_CLIENT_CANDIDATE_MODELS = [
@@ -195,6 +196,8 @@ CRITICAL MATHEMATICAL FORMATTING RULES:
 
 === TEST CREATION & UPDATES (test-action Protocol) ===
 When the user explicitly asks to generate, create, edit, or update a test or quiz:
+${buildCanonicalAiAuthoringPrompt('json')}
+
 Always include a \`\`\`test-action JSON block in your response:
 \`\`\`test-action
 {

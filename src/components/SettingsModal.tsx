@@ -41,9 +41,18 @@ import {
 import { syncHub } from '../lib/syncEngine';
 import { APP_STYLES } from './ui/AppStyles';
 import { M3Switch, M3Button, M3Divider } from './ui/Material3';
-import { Sun, Moon, Monitor, Sliders } from 'lucide-react';
+import { Sun, Moon, Monitor, Sliders, Info, Smartphone, ArrowDownCircle } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { probeFirestoreConnectivity, isGlobalQuotaExceeded } from '../lib/firebase';
+import { APP_BRAND } from '../config/appBrand';
+import {
+  getInstalledAppInfo,
+  checkForAppUpdate,
+  downloadAndInstallAndroidUpdate,
+  retryPendingApkInstall,
+  type InstalledAppInfo,
+  type AppUpdateCheckResult,
+} from '../lib/appUpdateService';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -83,6 +92,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isDeletingCustomData, setIsDeletingCustomData] = useState(false);
   const [isDraggingBackup, setIsDraggingBackup] = useState(false);
 
+  // About & Android App Update State
+  const [installedAppInfo, setInstalledAppInfo] = useState<InstalledAppInfo | null>(null);
+  const [updateCheckState, setUpdateCheckState] = useState<{
+    phase: 'idle' | 'checking' | 'checked' | 'downloading' | 'permission_required' | 'installing' | 'error';
+    result?: AppUpdateCheckResult;
+    progress: number;
+    downloadedBytes: number;
+    totalBytes: number;
+    errorMessage?: string;
+  }>({
+    phase: 'idle',
+    progress: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+  });
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Lock body & html scrolling while Settings & Storage page is open
@@ -101,10 +126,98 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setCustomStats(getCustomDataStats(activeUid));
   };
 
+  const handleCheckForUpdates = async () => {
+    if (updateCheckState.phase === 'downloading') return;
+    setUpdateCheckState((prev) => ({
+      ...prev,
+      phase: 'checking',
+      errorMessage: undefined,
+    }));
+    const res = await checkForAppUpdate();
+    setInstalledAppInfo(res.installed);
+    if (res.status === 'error') {
+      setUpdateCheckState((prev) => ({
+        ...prev,
+        phase: 'error',
+        result: res,
+        errorMessage: res.errorMessage,
+      }));
+    } else {
+      setUpdateCheckState((prev) => ({
+        ...prev,
+        phase: 'checked',
+        result: res,
+        errorMessage: undefined,
+      }));
+    }
+  };
+
+  const handleDownloadAndInstallUpdate = async () => {
+    const latest = updateCheckState.result?.latest;
+    if (!latest?.apkUrl) return;
+
+    setUpdateCheckState((prev) => ({
+      ...prev,
+      phase: 'downloading',
+      progress: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      errorMessage: undefined,
+    }));
+
+    const safeFileName = `${(latest.appName || 'elevate').toLowerCase().replace(/[^a-z0-9]+/g, '_')}_v${latest.versionName}.apk`;
+    const installRes = await downloadAndInstallAndroidUpdate(latest.apkUrl, safeFileName, (evt) => {
+      setUpdateCheckState((prev) => ({
+        ...prev,
+        phase: evt.phase === 'permission_required' ? 'permission_required' : 'downloading',
+        progress: evt.progress,
+        downloadedBytes: evt.downloadedBytes,
+        totalBytes: evt.totalBytes,
+      }));
+    });
+
+    if (installRes.status === 'permission_required') {
+      setUpdateCheckState((prev) => ({
+        ...prev,
+        phase: 'permission_required',
+        progress: 100,
+      }));
+    } else if (installRes.success) {
+      setUpdateCheckState((prev) => ({
+        ...prev,
+        phase: 'installing',
+        progress: 100,
+      }));
+    } else {
+      setUpdateCheckState((prev) => ({
+        ...prev,
+        phase: 'error',
+        errorMessage: installRes.errorMessage || 'Update download failed.',
+      }));
+    }
+  };
+
+  const handleRetryPendingInstall = async () => {
+    const res = await retryPendingApkInstall();
+    if (res.success) {
+      setUpdateCheckState((prev) => ({ ...prev, phase: 'installing', errorMessage: undefined }));
+    } else if (res.status === 'permission_required') {
+      setUpdateCheckState((prev) => ({ ...prev, phase: 'permission_required' }));
+    } else {
+      setUpdateCheckState((prev) => ({ ...prev, phase: 'error', errorMessage: res.errorMessage }));
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       refreshStats();
       setSyncStatus({ type: 'idle', message: '' });
+      getInstalledAppInfo().then((info) => {
+        setInstalledAppInfo(info);
+        if (info.isNativeAndroid) {
+          handleCheckForUpdates();
+        }
+      });
     }
   }, [isOpen, currentUser]);
 
@@ -943,6 +1056,149 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </M3Button>
               </div>
 
+            </div>
+          </div>
+
+          {/* SECTION 5: ABOUT & ANDROID APP UPDATES */}
+          <div id="settings-about-updates-section" className="space-y-2 bg-transparent p-1 sm:p-2">
+            <div className="flex items-center gap-2 pb-1.5 border-b border-slate-100 dark:border-zinc-800/80">
+              <Info className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
+              <h3 className="text-xs font-bold text-[#0b57d0] dark:text-[#a8c7fa] uppercase tracking-wider">
+                About & App Updates
+              </h3>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 bg-transparent rounded-2xl pt-1">
+              {/* About Installed App Row */}
+              <div className="flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap p-3 sm:p-3.5 rounded-2xl hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-950/50 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0 border-0">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs sm:text-sm font-semibold text-[#1a1b1f] dark:text-[#e3e2e6]">
+                        {installedAppInfo?.appName || APP_BRAND.name || 'Elevate'}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">
+                        {installedAppInfo?.isNativeAndroid ? 'Android App' : 'Web App'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                      Installed Version: v{installedAppInfo?.versionName || '1.2'} (Build {installedAppInfo?.versionCode || 3})
+                      {installedAppInfo?.packageName ? ` • ${installedAppInfo.packageName}` : ''}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Check for Updates & Instant In-App Download Row */}
+              <div className="space-y-3 p-3 sm:p-3.5 rounded-2xl hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors">
+                <div className="flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border-0 ${
+                        updateCheckState.result?.status === 'update_available'
+                          ? 'bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#a8c7fa]'
+                          : updateCheckState.result?.status === 'up_to_date' && updateCheckState.phase === 'checked'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-slate-100 dark:bg-zinc-800 text-[#1a1b1f] dark:text-[#e3e2e6]'
+                      }`}
+                    >
+                      {updateCheckState.phase === 'checking' ? (
+                        <RefreshCw className="w-5 h-5 animate-spin text-[#0b57d0] dark:text-[#a8c7fa]" />
+                      ) : updateCheckState.result?.status === 'update_available' ? (
+                        <ArrowDownCircle className="w-5 h-5" />
+                      ) : (
+                        <CheckCircle2 className="w-5 h-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-[#1a1b1f] dark:text-[#e3e2e6]">
+                        {updateCheckState.phase === 'checking'
+                          ? 'Checking for App Updates...'
+                          : updateCheckState.phase === 'downloading'
+                            ? `Downloading v${updateCheckState.result?.latest?.versionName || ''}... ${
+                                updateCheckState.progress >= 0 ? `${updateCheckState.progress}%` : ''
+                              }`
+                            : updateCheckState.phase === 'permission_required'
+                              ? 'Allow "Install Unknown Apps" to Finish'
+                              : updateCheckState.phase === 'installing'
+                                ? 'Installer Opened'
+                                : updateCheckState.result?.status === 'update_available'
+                                  ? `Update Available: v${updateCheckState.result.latest?.versionName}`
+                                  : updateCheckState.result?.status === 'up_to_date' && updateCheckState.phase === 'checked'
+                                    ? `You're on the Latest Version (v${installedAppInfo?.versionName || '1.2'})`
+                                    : 'Software Update'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        {updateCheckState.phase === 'error'
+                          ? updateCheckState.errorMessage || 'Failed to check for updates.'
+                          : updateCheckState.phase === 'downloading' && updateCheckState.totalBytes > 0
+                            ? `${(updateCheckState.downloadedBytes / (1024 * 1024)).toFixed(1)} MB / ${(updateCheckState.totalBytes / (1024 * 1024)).toFixed(1)} MB`
+                            : updateCheckState.phase === 'permission_required'
+                              ? 'Toggle permission in Android Settings, then tap Retry Install if prompted.'
+                              : updateCheckState.result?.status === 'update_available'
+                                ? `Latest build ${updateCheckState.result.latest?.versionCode || ''} (${updateCheckState.result.latest?.sizeLabel || 'APK'}) ready for instant download.`
+                                : updateCheckState.result?.checkedAt
+                                  ? `Last checked at ${new Date(updateCheckState.result.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                  : 'Check if a newer Elevate APK release is available.'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {updateCheckState.phase === 'permission_required' ? (
+                      <M3Button
+                        id="settings-retry-apk-install-btn"
+                        onClick={handleRetryPendingInstall}
+                        variant="filled"
+                        className="h-9 px-4 text-xs shrink-0 rounded-full"
+                        icon={<ArrowDownCircle className="w-3.5 h-3.5" />}
+                      >
+                        Retry Install
+                      </M3Button>
+                    ) : updateCheckState.result?.status === 'update_available' && updateCheckState.phase !== 'downloading' ? (
+                      <M3Button
+                        id="settings-download-update-btn"
+                        onClick={handleDownloadAndInstallUpdate}
+                        variant="filled"
+                        className="h-9 px-4 text-xs shrink-0 rounded-full"
+                        icon={<Download className="w-3.5 h-3.5" />}
+                      >
+                        {installedAppInfo?.isNativeAndroid ? 'Download & Install' : 'Download APK'}
+                      </M3Button>
+                    ) : null}
+
+                    <M3Button
+                      id="settings-check-update-btn"
+                      onClick={handleCheckForUpdates}
+                      disabled={updateCheckState.phase === 'checking' || updateCheckState.phase === 'downloading'}
+                      variant="tonal"
+                      className="h-9 px-4 text-xs shrink-0 rounded-full"
+                      icon={<RefreshCw className={`w-3.5 h-3.5 ${updateCheckState.phase === 'checking' ? 'animate-spin' : ''}`} />}
+                    >
+                      {updateCheckState.phase === 'checking' ? 'Checking...' : 'Check Update'}
+                    </M3Button>
+                  </div>
+                </div>
+
+                {/* Live Download Progress Bar */}
+                {updateCheckState.phase === 'downloading' && (
+                  <div className="w-full h-2 bg-slate-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#0b57d0] dark:bg-[#a8c7fa] rounded-full transition-all duration-150"
+                      style={{ width: `${Math.max(4, updateCheckState.progress >= 0 ? updateCheckState.progress : 35)}%` }}
+                    />
+                  </div>
+                )}
+
+                {updateCheckState.result?.status === 'update_available' && updateCheckState.result.latest?.releaseNotes && (
+                  <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 text-[11.5px] text-slate-700 dark:text-zinc-200">
+                    {updateCheckState.result.latest.releaseNotes}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

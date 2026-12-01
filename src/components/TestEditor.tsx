@@ -10,6 +10,7 @@ import {
 } from '../lib/animationConfig';
 import { triggerBlobDownload, triggerSystemPrint } from '../lib/omrPrintDownload';
 import { setAppThemeColor } from '../lib/appThemeColor';
+import { syncNativeStatusBarTheme } from '../lib/nativeHardwareBridge';
 import { 
   Save, 
   Eye, 
@@ -81,6 +82,11 @@ import {
 import { encodeTestToShareUrl, createShareUrlAsync } from '../utils/shareUtils';
 import { MathRenderer } from './MathRenderer';
 import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
+import {
+  validateQuestionEngineCompatibility,
+  buildCanonicalAiAuthoringPrompt,
+  type AiPromptVariant,
+} from '../lib/dynamicMathEngine/engineContract';
 import { OmrQuestionPaper } from './OmrQuestionPaper';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { EditorDiagramResizable } from './EditorDiagramResizable';
@@ -380,12 +386,22 @@ export function normalizeQuestion(raw: any, index: number): MathQuestion {
     qtopic: rawQtopic,
   };
 
-  // Preserve algorithmic dynamic variables
-  if (raw.fixedVars && typeof raw.fixedVars === 'object') {
+  // Preserve algorithmic dynamic & static metadata across live edits
+  if (raw.fixedVars && typeof raw.fixedVars === 'object' && Object.keys(raw.fixedVars).length > 0) {
     qObj.fixedVars = raw.fixedVars;
+  }
+  if (raw.formulaVars && typeof raw.formulaVars === 'object' && Object.keys(raw.formulaVars).length > 0) {
+    qObj.formulaVars = raw.formulaVars;
+  }
+  if (Array.isArray(raw.constraints) && raw.constraints.length > 0) {
+    qObj.constraints = raw.constraints;
+  }
+  if (raw.isStatic === true) {
+    qObj.isStatic = true;
+    qObj.isDynamic = false;
+  } else if (raw.isDynamic === true || qObj.formulaVars || qObj.fixedVars) {
     qObj.isDynamic = true;
-  } else if (raw.isDynamic) {
-    qObj.isDynamic = true;
+    qObj.isStatic = false;
   }
 
   // Only assign diagram / layout fields if present (never empty arrays or empty strings!)
@@ -782,6 +798,12 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   const [aiNotice, setAiNotice] = useState<string>('');
   const aiPromptInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Copyable AI Agent Workspace Prompt Dialog State
+  const [isPromptDialogOpen, setIsPromptDialogOpen] = useState<boolean>(false);
+  const [promptVariant, setPromptVariant] = useState<AiPromptVariant>('both');
+  const [promptTopicOverride, setPromptTopicOverride] = useState<string>('');
+  const [copiedMasterPrompt, setCopiedMasterPrompt] = useState<boolean>(false);
+
   useEffect(() => {
     if (initialOpenAiPrompt) {
       setIsAiPromptOpen(true);
@@ -796,6 +818,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     isTestSettingsModalOpen || 
     isHistoryDrawerOpen || 
     isImportModalOpen || 
+    isPromptDialogOpen ||
     isSaveConfirmModalOpen ||
     diagramModalTarget.isOpen ||
     !!testToDeleteId
@@ -844,16 +867,31 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     id: 'editor_history_drawer',
   });
 
-  // Synchronize status bar theme-color for Test Creator Studio & Test History (#e5e9f0 light / #0b0c10 dark)
+  // Synchronize status bar theme-color & native icon polarity across Test Creator Studio,
+  // Test History, and Full-Page AI Prompt Dialog in both Light & Dark modes
   useEffect(() => {
-    try {
-      const isDark = document.documentElement.classList.contains('dark');
-      const targetHeaderColor = isDark ? '#0b0c10' : '#e5e9f0';
-      setAppThemeColor(targetHeaderColor);
-    } catch {
-      // Ignore in non-browser environments
-    }
-  }, [isHistoryDrawerOpen]);
+    const applyStatusBar = () => {
+      try {
+        const isDark = document.documentElement.classList.contains('dark');
+        const targetHeaderColor = isPromptDialogOpen
+          ? (isDark ? '#0b0c10' : '#ffffff')
+          : (isDark ? '#0b0c10' : '#e5e9f0');
+        setAppThemeColor(targetHeaderColor);
+        syncNativeStatusBarTheme(isDark);
+      } catch {
+        // Ignore in non-browser environments
+      }
+    };
+
+    applyStatusBar();
+
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => applyStatusBar());
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      observer.disconnect();
+    };
+  }, [isHistoryDrawerOpen, isPromptDialogOpen]);
 
   useBackHandler({
     isOpen: isJsonFindOpen,
@@ -867,6 +905,13 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     onBack: () => setIsCodeFindOpen(false),
     priority: 30,
     id: 'editor_code_find',
+  });
+
+  useBackHandler({
+    isOpen: isPromptDialogOpen,
+    onBack: () => setIsPromptDialogOpen(false),
+    priority: 35,
+    id: 'editor_ai_prompt_dialog',
   });
 
   // Base editor back gesture: If no modal or drawer is open, pressing back invokes onCancel
@@ -922,6 +967,30 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     points: 1,
   };
   const previewQuestion: MathQuestion = interpolateQuestionWithFixedVars(currentQuestion);
+  const previewDiagnostics = useMemo(
+    () => validateQuestionEngineCompatibility(currentQuestion, previewQuestion),
+    [currentQuestion, previewQuestion]
+  );
+
+  const generatedMasterPrompt = useMemo(
+    () => buildCanonicalAiAuthoringPrompt('txt', promptVariant, promptTopicOverride || topic),
+    [promptVariant, promptTopicOverride, topic]
+  );
+
+  const handleCopyCanonicalAiPrompt = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(generatedMasterPrompt);
+      setCopiedMasterPrompt(true);
+      setSaveSuccessNotice('Copied Elevate Math Engine AI Prompt to clipboard.');
+      setTimeout(() => {
+        setCopiedMasterPrompt(false);
+        setSaveSuccessNotice('');
+      }, 2500);
+    } catch {
+      setErrorMessage('Failed to copy AI prompt to clipboard.');
+      setTimeout(() => setErrorMessage(''), 3000);
+    }
+  }, [generatedMasterPrompt]);
 
   // Synchronous references to avoid stale closures in history operations
   const currentQIndexRef = useRef(currentQIndex);
@@ -2875,6 +2944,22 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             <span>Edit with AI</span>
           </button>
 
+          {/* Prompt Option Button (Opens Agent Prompt Builder & Copy Prompt Dialog) */}
+          <button
+            type="button"
+            id="test-editor-action-copy-ai-prompt-btn"
+            onClick={() => setIsPromptDialogOpen(true)}
+            className={`w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
+              isPromptDialogOpen
+                ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff]'
+                : 'hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3]'
+            }`}
+            title="Open AI Agent Prompt Builder & Copy Prompt for question generation"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+            <span>Prompt</span>
+          </button>
+
           {/* Export (.txt) Button */}
           <button
             type="button"
@@ -3149,6 +3234,25 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 >
                   <Sparkles className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                   <span>Edit with AI</span>
+                </button>
+
+                {/* Prompt Option (Opens AI Agent Prompt Builder & Copy Prompt Dialog) */}
+                <button
+                  type="button"
+                  id="test-editor-menu-copy-ai-prompt-btn"
+                  onClick={() => {
+                    setIsActionsMenuOpen(false);
+                    setIsPromptDialogOpen(true);
+                  }}
+                  className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-200 text-xs font-semibold transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <FileText className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+                    <span>Prompt</span>
+                  </div>
+                  <span className="text-[10px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-[#d3e3fd]/60 dark:bg-[#004a77]/50 px-2 py-0.5 rounded-full">
+                    Copy
+                  </span>
                 </button>
 
                 {/* Export (.txt) */}
@@ -3435,6 +3539,29 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           <p className="mt-0.5 text-[11.5px] leading-relaxed text-amber-800 dark:text-amber-300/90">
                             Other questions were imported successfully. You can edit this question text and options below to repair it.
                           </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {previewDiagnostics.length > 0 && (
+                      <div
+                        id={`studio-preview-engine-diagnostics-${currentQIndex}`}
+                        className={`p-3 mb-3 rounded-2xl text-xs flex items-start gap-2.5 shadow-xs border ${
+                          previewDiagnostics.some((d) => d.severity === 'error')
+                            ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700/80 text-rose-900 dark:text-rose-200'
+                            : 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700/80 text-amber-900 dark:text-amber-200'
+                        }`}
+                      >
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <span className="font-bold block text-[12.5px]">
+                            Math Engine Compatibility Check ({previewDiagnostics.length})
+                          </span>
+                          <ul className="list-disc pl-4 space-y-0.5 text-[11.5px] leading-relaxed">
+                            {previewDiagnostics.map((diag, dIdx) => (
+                              <li key={dIdx}>{diag.message}</li>
+                            ))}
+                          </ul>
                         </div>
                       </div>
                     )}
@@ -4886,6 +5013,172 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               </div>
             </motion.div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* AI AGENT WORKSPACE PROMPT & COPY PROMPT VIEW (Full-Page on Mobile, Clean M3 Dialog on Desktop) */}
+      <AnimatePresence>
+        {isPromptDialogOpen && (
+          <div className="fixed inset-0 z-50 flex flex-col md:items-center md:justify-center md:p-6 lg:p-8 overflow-hidden">
+            {/* Desktop Backdrop */}
+            <motion.div
+              key="ai-agent-prompt-modal-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs hidden md:block"
+              onClick={() => setIsPromptDialogOpen(false)}
+              aria-hidden="true"
+            />
+
+            {/* Fullscreen Mobile / Centered Rounded Desktop Container */}
+            <motion.div
+              key="ai-agent-prompt-modal-card"
+              initial={{ opacity: 0, transform: 'scale3d(0.98, 0.98, 1) translate3d(0, 10px, 0)' }}
+              animate={{ opacity: 1, transform: 'scale3d(1, 1, 1) translate3d(0, 0, 0)' }}
+              exit={{ opacity: 0, transform: 'scale3d(0.98, 0.98, 1) translate3d(0, 10px, 0)' }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              style={gpuAcceleratedStyle}
+              className="relative w-full h-full md:h-auto md:max-h-[88vh] md:max-w-2xl bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col md:rounded-[28px] md:shadow-2xl border-0 ring-0 outline-none overflow-hidden z-10"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header with Mobile Safe-Area Inset + Back Arrow / Desktop Close */}
+              <div className="px-3.5 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)] md:pt-5 pb-3 flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#0b0c10]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsPromptDialogOpen(false)}
+                    aria-label="Back to Test Creator Studio"
+                    className="md:hidden p-1.5 -ml-1.5 rounded-full text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition active:scale-95 cursor-pointer border-0 ring-0 outline-none shrink-0"
+                  >
+                    <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
+                  </button>
+
+                  <div className="w-9 h-9 rounded-full bg-[#d3e3fd]/70 dark:bg-[#004a77]/50 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-base sm:text-[17px] text-[#1f1f1f] dark:text-[#e3e3e3] tracking-tight truncate leading-tight">
+                      AI Agent Workspace Prompt
+                    </h3>
+                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                      Copy and paste into any AI agent to build Elevate questions
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPromptDialogOpen(false)}
+                  aria-label="Close prompt modal"
+                  className="hidden md:flex w-9 h-9 rounded-full items-center justify-center bg-[#f0f4f9] hover:bg-[#e1e8f2] dark:bg-[#1a1c22] dark:hover:bg-[#262932] text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 outline-none cursor-pointer shrink-0 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="flex-1 min-h-0 flex flex-col gap-3 px-4 sm:px-6 py-2 overflow-hidden">
+                {/* Prompt Type Segmented Bar (Completely Ringless & Borderless Tonal Container) */}
+                <div className="p-1 rounded-full bg-[#f0f4f9] dark:bg-[#17191f] border-0 ring-0 outline-none shadow-none grid grid-cols-3 gap-1 shrink-0">
+                  {[
+                    { id: 'both' as AiPromptVariant, label: 'Static + Dynamic' },
+                    { id: 'static' as AiPromptVariant, label: 'Simple Static' },
+                    { id: 'dynamic' as AiPromptVariant, label: 'Dynamic Only' },
+                  ].map((tab) => {
+                    const active = promptVariant === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPromptVariant(tab.id)}
+                        className={`px-2.5 py-2 rounded-full text-[11.5px] sm:text-xs font-bold border-0 ring-0 outline-none focus:outline-none focus:ring-0 transition-all cursor-pointer truncate ${
+                          active
+                            ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-2xs'
+                            : 'bg-transparent text-slate-600 dark:text-zinc-300 hover:text-[#1f1f1f] dark:hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Target Topic Type Bar (Borderless & Ringless Tonal Pill Input) */}
+                <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#f0f4f9] dark:bg-[#17191f] focus-within:bg-[#e8eff9] dark:focus-within:bg-[#1e212a] border-0 ring-0 outline-none shadow-none transition-colors shrink-0">
+                  <BookOpen className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+                  <input
+                    type="text"
+                    value={promptTopicOverride}
+                    onChange={(e) => setPromptTopicOverride(e.target.value)}
+                    placeholder={`Target Topic (defaults to "${topic || 'General Mathematics'}")`}
+                    className="flex-1 min-w-0 bg-transparent text-xs sm:text-[13px] font-medium text-[#1f1f1f] dark:text-[#e3e3e3] placeholder:text-slate-500 dark:placeholder:text-zinc-400 border-0 ring-0 outline-none focus:ring-0 focus:outline-none"
+                  />
+                  {promptTopicOverride && (
+                    <button
+                      type="button"
+                      onClick={() => setPromptTopicOverride('')}
+                      aria-label="Clear target topic"
+                      className="w-5 h-5 rounded-full flex items-center justify-center bg-black/5 dark:bg-white/10 text-slate-600 dark:text-zinc-300 hover:bg-black/10 dark:hover:bg-white/20 border-0 ring-0 outline-none cursor-pointer shrink-0"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Live Generated Prompt Content (Full-Height Elastic on Mobile, Borderless Tonal Surface) */}
+                <textarea
+                  readOnly
+                  value={generatedMasterPrompt}
+                  className="flex-1 min-h-[220px] md:min-h-[280px] md:max-h-[46vh] w-full p-3.5 sm:p-4 text-[12px] sm:text-[12.5px] leading-relaxed font-mono bg-[#f0f4f9] dark:bg-[#14161b] text-slate-800 dark:text-zinc-200 rounded-2xl border-0 ring-0 outline-none focus:ring-0 focus:outline-none resize-none overscroll-y-contain"
+                />
+              </div>
+
+              {/* Sticky Footer */}
+              <div className="px-4 sm:px-6 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] md:pb-5 flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#0b0c10]">
+                <span className="text-[11px] sm:text-xs text-slate-500 dark:text-zinc-400 leading-snug">
+                  {promptVariant === 'static'
+                    ? 'Variables ignored — clean static questions only.'
+                    : promptVariant === 'dynamic'
+                      ? 'Inline ranges + formulas + concrete base Vars.'
+                      : 'Covers both Static (no vars) & Dynamic flows.'}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsPromptDialogOpen(false)}
+                    className="hidden md:inline-flex px-4 py-2 text-xs font-semibold bg-[#f0f4f9] dark:bg-[#1a1c22] text-[#1d283a] dark:text-zinc-300 hover:bg-[#e1e8f2] dark:hover:bg-[#262932] rounded-full border-0 ring-0 outline-none cursor-pointer transition-colors"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    id="test-editor-modal-copy-prompt-btn"
+                    onClick={handleCopyCanonicalAiPrompt}
+                    className={`flex items-center gap-1.5 px-5 py-2.5 md:py-2 text-xs font-bold rounded-full border-0 ring-0 outline-none cursor-pointer transition-all active:scale-95 shadow-2xs ${
+                      copiedMasterPrompt
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] dark:text-[#041e49]'
+                    }`}
+                  >
+                    {copiedMasterPrompt ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Prompt</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
 

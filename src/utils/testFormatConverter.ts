@@ -1,4 +1,9 @@
 import type { MathQuestion, MathTest } from '../types';
+import {
+  isRangeOrSetSpec,
+  isFormulaOrRangeSpec,
+  scanInlineVarDefinitions,
+} from '../lib/dynamicMathEngine/variableRangeParser';
 
 /**
  * Universal Test Format Converter
@@ -34,7 +39,7 @@ export const SAMPLE_DYNAMIC_TEST_QUESTIONS: MathQuestion[] = [
   },
   {
     id: 'q2',
-    text: 'A train travels at a uniform speed of {s = 40..80 step 10} km/h for {t = 2..5} hours. What is the total distance covered by the train?',
+    text: 'A train travels at a uniform speed of {s: 40 to 80 step 10} km/h for {t: 2 to 5} hours. What is the total distance covered by the train?',
     topic: 'Motion & Kinematics',
     subtopic: 'Uniform Speed & Distance',
     type: 'mcq',
@@ -49,19 +54,19 @@ export const SAMPLE_DYNAMIC_TEST_QUESTIONS: MathQuestion[] = [
     explanation: 'Distance = Speed × Time = {s} km/h × {t} hours = {s * t} km.',
     hint: 'Multiply speed by elapsed time to find the total distance.',
     fixedVars: {
-      s: '40..80 step 10',
-      t: '2..5',
+      s: 60,
+      t: 3,
     },
     formulaVars: {
-      s: '40..80 step 10',
-      t: '2..5',
+      s: '40 to 80 step 10',
+      t: '2 to 5',
     },
     isDynamic: true,
     points: 4,
   },
   {
     id: 'q3',
-    text: 'What is the probability of getting a number greater than {k = 1..5} in a single throw of an unbiased 6-sided die?',
+    text: 'What is the probability of getting a number greater than {k: 1 to 5} in a single throw of an unbiased 6-sided die?',
     topic: 'Probability & Statistics',
     subtopic: 'Theoretical Probability',
     type: 'mcq',
@@ -76,17 +81,17 @@ export const SAMPLE_DYNAMIC_TEST_QUESTIONS: MathQuestion[] = [
     explanation: 'In a single throw of a die, total outcomes are S = {1, 2, 3, 4, 5, 6} (total 6). Outcomes greater than {k} are {6 - k}. Therefore, P = {fraction(6 - k, 6)}.',
     hint: 'Count how many numbers on a die are strictly greater than the given value.',
     fixedVars: {
-      k: '1..5',
+      k: 2,
     },
     formulaVars: {
-      k: '1..5',
+      k: '1 to 5',
     },
     isDynamic: true,
     points: 4,
   },
   {
     id: 'q4',
-    text: 'In a right-angled triangle, the two perpendicular legs have lengths {3 * k} cm and {4 * k} cm, where k = {k = 1..4}. What is the length of the hypotenuse?',
+    text: 'In a right-angled triangle, the two perpendicular legs have lengths {3 * k} cm and {4 * k} cm {#k = 1..4}. What is the length of the hypotenuse?',
     topic: 'Geometry & Trigonometry',
     subtopic: 'Pythagorean Triples',
     type: 'mcq',
@@ -101,7 +106,7 @@ export const SAMPLE_DYNAMIC_TEST_QUESTIONS: MathQuestion[] = [
     explanation: 'By the Pythagorean theorem: Hypotenuse = √(({3 * k})² + ({4 * k})²) = √({25 * k * k}) = {5 * k} cm.',
     hint: 'Use the fundamental (3, 4, 5) Pythagorean triple scaled by factor k.',
     fixedVars: {
-      k: '1..4',
+      k: 2,
     },
     formulaVars: {
       k: '1..4',
@@ -212,21 +217,35 @@ export function formatQuestionToText(q: MathQuestion, index?: number): string {
     lines.push(`Hint: ${q.hint.trim()}`);
   }
 
-  // Question Type: Static vs Dynamic
-  if (q.isStatic) {
-    lines.push('Type: Static');
-  } else if (q.isDynamic) {
-    lines.push('Type: Dynamic');
+  // Emit Vars: strictly for concrete current variable values (no ranges for inline-defined vars),
+  // plus legacy formulaVars that are not already defined inline in question text/options.
+  const { inlineRangeKeys } = scanInlineVarDefinitions([
+    q.text,
+    ...(Array.isArray(q.options) ? q.options : []),
+    q.explanation,
+    q.solution,
+    q.hint,
+  ]);
+
+  const varsToEmit: Record<string, number | string> = {};
+  for (const [k, v] of Object.entries(q.fixedVars || {})) {
+    if (isRangeOrSetSpec(v) || isFormulaOrRangeSpec(v)) {
+      if (!inlineRangeKeys.has(k)) {
+        varsToEmit[k] = v;
+      }
+      continue;
+    }
+    varsToEmit[k] = v;
+  }
+  for (const [k, v] of Object.entries(q.formulaVars || {})) {
+    if (!inlineRangeKeys.has(k) && varsToEmit[k] === undefined) {
+      varsToEmit[k] = v;
+    }
   }
 
-  // Fixed Variables & Formula Variables for Algorithmic Dynamic Questions
-  const allVars = {
-    ...(q.fixedVars || {}),
-    ...(q.formulaVars || {}),
-  };
-  if (Object.keys(allVars).length > 0) {
+  if (Object.keys(varsToEmit).length > 0) {
     lines.push('Vars:');
-    for (const [k, v] of Object.entries(allVars)) {
+    for (const [k, v] of Object.entries(varsToEmit)) {
       lines.push(`  ${k}: ${v}`);
     }
   }
@@ -277,37 +296,51 @@ export function formatTestToText(test: Partial<MathTest>): string {
 }
 
 /**
- * Scans text for inline variable definitions like {speed = 60} or [speed: 60]
- * Extracts the variable name and value into target dictionary,
- * and returns the cleaned text with standard {varName} placeholders.
+ * Scans text for inline variable definitions like {speed = 60}, {s: 40 to 80 step 10}, or [speed: 60].
+ * - Inline range/set/formula definitions (e.g. {s: 40 to 80 step 10}) are preserved intact in text and recorded in formulaVars.
+ * - Pure scalar definitions (e.g. {speed = 60}) are extracted into fixedVars and simplified to {speed}.
  */
 export function extractInlineVariables(
   text: string,
-  targetVars: Record<string, number | string>
+  targetVars: Record<string, number | string>,
+  formulaTarget?: Record<string, string>
 ): string {
   if (!text) return '';
 
-  // 1. Matches {name = val} or {name: val}
-  let result = text.replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}]+)\}/g, (_, key, valStr) => {
+  const handleMatch = (match: string, silentPrefix: string, key: string, valStr: string): string => {
     const trimmedVal = valStr.trim();
+    const isCleanScalar = /^-?\d+(?:\.\d+)?$/.test(trimmedVal);
+    if (
+      silentPrefix === '#' ||
+      isRangeOrSetSpec(trimmedVal) ||
+      isFormulaOrRangeSpec(trimmedVal) ||
+      !isCleanScalar
+    ) {
+      if (formulaTarget && (isRangeOrSetSpec(trimmedVal) || isFormulaOrRangeSpec(trimmedVal))) {
+        formulaTarget[key] = trimmedVal;
+      }
+      return match;
+    }
     const num = parseFloat(trimmedVal);
     targetVars[key] = !isNaN(num) && String(num) === trimmedVal ? num : trimmedVal;
     return `{${key}}`;
-  });
+  };
 
-  // 2. Matches [name = val] or [name: val]
-  result = result.replace(/\[([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^\]]+)\]/g, (_, key, valStr) => {
-    const trimmedVal = valStr.trim();
-    const num = parseFloat(trimmedVal);
-    targetVars[key] = !isNaN(num) && String(num) === trimmedVal ? num : trimmedVal;
-    return `{${key}}`;
-  });
+  // 1. Matches {name = val}, {name: val}, {#name = val}
+  let result = text.replace(/\{(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}]+)\}/g, (match, silent, key, valStr) =>
+    handleMatch(match, silent, key, valStr)
+  );
+
+  // 2. Matches [name = val], [name: val], [#name = val]
+  result = result.replace(/\[(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^\]]+)\]/g, (match, silent, key, valStr) =>
+    handleMatch(match, silent, key, valStr)
+  );
 
   return result;
 }
 
 /**
- * Helper to parse variable definitions like "speed: 60, time: 2.5" or "s = 40..80 step 10"
+ * Helper to parse variable definitions like "s: 60" (fixedVars) or "s = 40..80 step 10" (formulaVars)
  */
 function parseVarDefinitions(
   rawLine: string,
@@ -319,18 +352,19 @@ function parseVarDefinitions(
   for (const token of tokens) {
     const trimmedToken = token.trim();
     if (!trimmedToken) continue;
-    const m = trimmedToken.match(/^([a-zA-Z0-9_]+)\s*[:=]\s*(.+)$/);
+    const m = trimmedToken.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*(.+)$/);
     if (m) {
       const key = m[1].trim();
       const valStr = m[2].trim();
-      const num = parseFloat(valStr);
-      if (!isNaN(num) && String(num) === valStr) {
-        target[key] = num;
-      } else {
-        target[key] = valStr;
+      if (isRangeOrSetSpec(valStr) || isFormulaOrRangeSpec(valStr)) {
         if (formulaTarget) {
           formulaTarget[key] = valStr;
+        } else {
+          target[key] = valStr;
         }
+      } else {
+        const num = parseFloat(valStr);
+        target[key] = !isNaN(num) && String(num) === valStr ? num : valStr;
       }
     }
   }
@@ -531,8 +565,6 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
       explanation = explanation ? `${explanation}\n${line}` : line;
     } else if (currentField === 'hint') {
       hint = hint ? `${hint}\n${line}` : line;
-    } else if (currentField === 'vars') {
-      parseVarDefinitions(line, fixedVars);
     } else if (currentField === 'opt' && currentOptKey) {
       optionsMap[currentOptKey] = optionsMap[currentOptKey] ? `${optionsMap[currentOptKey]}\n${line}` : line;
     } else if (!qText && trimmed) {
@@ -564,11 +596,11 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
     }
   }
 
-  // Extract any inline variable assignments: {speed = 60} or [speed: 60]
-  qText = extractInlineVariables(qText, fixedVars);
-  const cleanedOptions = options.map(opt => extractInlineVariables(opt, fixedVars));
-  explanation = extractInlineVariables(explanation, fixedVars);
-  if (hint) hint = extractInlineVariables(hint, fixedVars);
+  // Extract scalar inline assignments while keeping inline ranges/sets (e.g. {s: 40 to 80 step 10}) intact in text
+  qText = extractInlineVariables(qText, fixedVars, formulaVars);
+  const cleanedOptions = options.map(opt => extractInlineVariables(opt, fixedVars, formulaVars));
+  explanation = extractInlineVariables(explanation, fixedVars, formulaVars);
+  if (hint) hint = extractInlineVariables(hint, fixedVars, formulaVars);
 
   const question: MathQuestion = {
     id: defaultId || `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -597,9 +629,14 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
     }
   }
 
-  // Fixed variables & dynamic template registration
+  // Fixed variables & pattern-based Static vs Dynamic inference (no Type: line required)
   const hasFixedVars = Object.keys(fixedVars).length > 0;
   const hasFormulaVars = Object.keys(formulaVars).length > 0;
+  const hasInlineVarPattern = [qText, ...cleanedOptions].some((field) =>
+    /\{#?[a-zA-Z_][a-zA-Z0-9_]*(?:\s*[:=]\s*[^}]+)?\}/.test(field) ||
+    (/\{[^{}]*[a-zA-Z_][a-zA-Z0-9_]*[^{}]*[\+\-\*\/\%\^\(\)][^{}]*\}/.test(field) &&
+      !/\\(?:frac|sqrt|text|sin|cos|tan|log|lim|sum|prod|int)\{/.test(field))
+  );
 
   if (isExplicitStatic) {
     question.isStatic = true;
@@ -607,11 +644,11 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
   } else if (isExplicitDynamic) {
     question.isDynamic = true;
     question.isStatic = false;
-  } else if (hasFixedVars || hasFormulaVars || /\{[a-zA-Z0-9_]+\}/.test(qText)) {
+  } else if (hasFixedVars || hasFormulaVars || hasInlineVarPattern) {
     question.isDynamic = true;
     question.isStatic = false;
   } else {
-    // Conceptual / invariant questions without variables default to Static!
+    // Conceptual / invariant questions without variable patterns default to Static automatically
     question.isStatic = true;
     question.isDynamic = false;
   }

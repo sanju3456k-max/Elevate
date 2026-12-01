@@ -338,10 +338,9 @@ class Parser {
         return this.callFunction(ident, args);
       }
 
-      // Variable lookup
+      // Variable lookup (author scope takes priority over built-in constants)
       if (ident === 'true') return true;
       if (ident === 'false') return false;
-      if (ident === 'pi' || ident === 'PI') return 22 / 7;
 
       if (this.scope[ident] !== undefined) {
         return this.scope[ident];
@@ -351,6 +350,9 @@ class Parser {
       for (const [k, v] of Object.entries(this.scope)) {
         if (k.toLowerCase() === lower) return v;
       }
+
+      if (lower === 'pi') return 22 / 7;
+      if (lower === 'e') return Math.E;
 
       return ident;
     }
@@ -371,8 +373,20 @@ class Parser {
         return lcm(Number(args[0] ?? 0), Number(args[1] ?? 1));
       case 'sqrt':
         return Math.sqrt(Math.max(0, Number(args[0] ?? 0)));
+      case 'cbrt':
+        return Math.cbrt(Number(args[0] ?? 0));
+      case 'pow':
+        return Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 1));
+      case 'mod': {
+        const b = Number(args[1] ?? 1);
+        return b !== 0 ? Number(args[0] ?? 0) % b : 0;
+      }
       case 'abs':
         return Math.abs(Number(args[0] ?? 0));
+      case 'sign':
+        return Math.sign(Number(args[0] ?? 0));
+      case 'hypot':
+        return Math.hypot(...args.map(Number));
       case 'round': {
         const decimals = args[1] !== undefined ? Number(args[1]) : 0;
         const factor = Math.pow(10, decimals);
@@ -386,10 +400,87 @@ class Parser {
         return Math.min(...args.map(Number));
       case 'max':
         return Math.max(...args.map(Number));
+      case 'factorial':
+      case 'fact':
+        return computeFactorial(Number(args[0] ?? 0));
+      case 'ncr':
+      case 'c':
+        return computeNCr(Number(args[0] ?? 0), Number(args[1] ?? 0));
+      case 'npr':
+      case 'p':
+        return computeNPr(Number(args[0] ?? 0), Number(args[1] ?? 0));
+      case 'ln':
+      case 'log': {
+        const x = Number(args[0] ?? 1);
+        return x > 0 ? Math.log(x) : 0;
+      }
+      case 'log10': {
+        const x = Number(args[0] ?? 1);
+        return x > 0 ? Math.log10(x) : 0;
+      }
+      case 'exp':
+        return Math.exp(Number(args[0] ?? 0));
+      // Degree-mode trig by default (matching school/board/JEE angle inputs like 30, 45, 60)
+      case 'sin':
+      case 'sind':
+        return cleanTrig(Math.sin((Number(args[0] ?? 0) * Math.PI) / 180));
+      case 'cos':
+      case 'cosd':
+        return cleanTrig(Math.cos((Number(args[0] ?? 0) * Math.PI) / 180));
+      case 'tan':
+      case 'tand': {
+        const rad = (Number(args[0] ?? 0) * Math.PI) / 180;
+        if (Math.abs(Math.cos(rad)) < 1e-12) return 'Undefined';
+        return cleanTrig(Math.tan(rad));
+      }
+      // Explicit radian-mode trig
+      case 'sinr':
+        return cleanTrig(Math.sin(Number(args[0] ?? 0)));
+      case 'cosr':
+        return cleanTrig(Math.cos(Number(args[0] ?? 0)));
+      case 'tanr': {
+        const rad = Number(args[0] ?? 0);
+        if (Math.abs(Math.cos(rad)) < 1e-12) return 'Undefined';
+        return cleanTrig(Math.tan(rad));
+      }
       default:
         return args[0] ?? 0;
     }
   }
+}
+
+function computeFactorial(n: number): number {
+  const intN = Math.floor(n);
+  if (intN < 0 || intN > 20) return NaN;
+  let res = 1;
+  for (let i = 2; i <= intN; i++) res *= i;
+  return res;
+}
+
+function computeNPr(n: number, r: number): number {
+  const intN = Math.floor(n);
+  const intR = Math.floor(r);
+  if (intN < 0 || intR < 0 || intR > intN || intN > 170) return 0;
+  let res = 1;
+  for (let i = 0; i < intR; i++) res *= intN - i;
+  return res;
+}
+
+function computeNCr(n: number, r: number): number {
+  const intN = Math.floor(n);
+  let intR = Math.floor(r);
+  if (intN < 0 || intR < 0 || intR > intN || intN > 170) return 0;
+  if (intR > intN - intR) intR = intN - intR;
+  let res = 1;
+  for (let i = 1; i <= intR; i++) {
+    res = (res * (intN - intR + i)) / i;
+  }
+  return Math.round(res);
+}
+
+function cleanTrig(val: number): number {
+  const rounded = parseFloat(val.toFixed(6));
+  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 /**

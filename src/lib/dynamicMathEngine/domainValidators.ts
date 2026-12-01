@@ -50,12 +50,25 @@ export function validateConstraints(
 }
 
 /**
+ * Checks whether an explicitly authored formula/range string allows values <= 0
+ * (e.g., "-3 to 3" or "0..5").
+ */
+function explicitSpecAllowsNonPositive(rawSpec?: string): boolean {
+  if (!rawSpec || typeof rawSpec !== 'string') return false;
+  const nums = rawSpec.match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length === 0) return false;
+  return nums.some((n) => parseFloat(n) <= 0);
+}
+
+/**
  * Validates physical and mathematical invariant bounds.
- * Prevents impossible realities like negative time, zero distances, or invalid probabilities.
+ * Prevents impossible realities like negative time, zero distances, or invalid probabilities,
+ * while respecting explicitly authored ranges whose lower bound is <= 0.
  */
 export function validateDomainInvariants(
   scope: Record<string, number | string>,
-  topicOrText: string = ''
+  topicOrText: string = '',
+  formulaVars?: Record<string, string>
 ): boolean {
   const lowerContext = topicOrText.toLowerCase();
   const isProbability =
@@ -68,14 +81,17 @@ export function validateDomainInvariants(
     const lowerKey = key.toLowerCase();
     const num = typeof val === 'number' ? val : parseFloat(String(val));
 
-    // 1. Physical non-negative quantities
+    // 1. Physical non-negative quantities (unless explicit authored range includes <= 0)
     const isPhysicalQuantity =
       /^(t|time|s|speed|d|dist|distance|r|radius|len|length|width|breadth|height|h|age|workers?|days?|items?|principal|p)$/i.test(
         lowerKey
       );
 
     if (isPhysicalQuantity && !isNaN(num)) {
-      if (num <= 0) return false; // Must be strictly positive
+      const explicitDef = formulaVars?.[key];
+      if (!explicitSpecAllowsNonPositive(explicitDef) && num <= 0) {
+        return false; // Must be strictly positive
+      }
     }
 
     // 2. Probability bounds: 0 <= P <= 1

@@ -3,6 +3,7 @@ import type { StaticInstituteEntry } from './institutesRegistry';
 
 export const GENERATED_ELEVATE_APK_META = {
   "apkVersion": "1.2",
+  "apkVersionCode": 3,
   "apkSizeLabel": "13.0 MB"
 };
 
@@ -73,7 +74,7 @@ export const GENERATED_INSTITUTES_REGISTRY: StaticInstituteEntry[] = [
         "Instant Performance & Rank Analytics",
         "Offline PDF Notes & Announcements"
       ],
-      "apkSizeLabel": "14.3 MB",
+      "apkSizeLabel": "14.4 MB",
       "contactEmail": "harry333u@gmail.com",
       "accentColor": "#0b57d0"
     },
