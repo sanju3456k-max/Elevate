@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   Megaphone,
+  ChevronLeft,
   X,
   Image as ImageIcon,
   Trash2,
@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../lms/LmsContext';
 import { compressImageToDataUrl } from '../../lib/diagramPresets';
-import { useBackHandler } from '../../hooks/useBackNavigation';
 import { PLAIN_BANNER_TEMPLATES } from '../../lib/bannerTemplates';
 import type { User } from 'firebase/auth';
 import type { Announcement, Batch } from '../../lms/types';
@@ -64,13 +63,6 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   const [customExpiryDate, setCustomExpiryDate] = useState<string>('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useBackHandler({
-    isOpen,
-    onBack: onClose,
-    priority: 35,
-    id: 'create_post_modal',
-  });
 
   if (!isOpen) return null;
 
@@ -198,51 +190,56 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   };
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
-        {/* Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-slate-900/60 dark:bg-black/80 backdrop-blur-sm"
-        />
+    <div className="fixed inset-0 z-50 bg-white dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 font-sans antialiased flex flex-col overflow-hidden">
+      {/* FULL-PAGE HEADER MATCHING NATIVE PAGE ARCHITECTURE */}
+      <div className="w-full shrink-0 z-30 bg-white dark:bg-[#0b0c10] border-b border-slate-100 dark:border-zinc-800/80">
+        <div className="max-w-4xl mx-auto w-full px-3.5 sm:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-4 pb-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              id="back-from-broadcast-btn"
+              type="button"
+              onClick={onClose}
+              title="Back to App"
+              aria-label="Back"
+              className="p-1.5 -ml-1.5 rounded-full text-slate-900 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-colors active:scale-95 cursor-pointer shrink-0 border-none bg-transparent outline-none"
+            >
+              <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
+            </button>
 
-        {/* Modal Card */}
-        <motion.div
-          initial={{ y: 40, opacity: 0, scale: 0.98 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 40, opacity: 0, scale: 0.98 }}
-          transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="relative w-full max-w-lg bg-white dark:bg-[#18191d] rounded-t-[28px] sm:rounded-3xl shadow-2xl border border-slate-100 dark:border-zinc-800/80 overflow-hidden z-10 flex flex-col max-h-[92dvh] sm:max-h-[88dvh]"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-100 dark:border-zinc-800/80 shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-orange-500/20 to-amber-500/25 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-                <Megaphone className="w-5 h-5 stroke-[2.2]" />
-              </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
-                  Create Post & Announcement
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium">
-                  Publish Campus Post, Broadcast Course Batch, or Send Notification
-                </p>
-              </div>
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-orange-500/20 to-amber-500/25 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+              <Megaphone className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.2]" />
             </div>
 
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight truncate">
+                Broadcast Post & Announcement
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium truncate">
+                Publish Campus Post, Broadcast Course Batch, or Send Notification
+              </p>
+            </div>
           </div>
 
-          {/* Form Content */}
-          <form onSubmit={handlePublish} className="flex-1 overflow-y-auto p-5 space-y-4">
+          <button
+            id="close-broadcast-btn"
+            type="button"
+            onClick={onClose}
+            title="Close"
+            aria-label="Close"
+            className="hidden md:flex w-9 h-9 rounded-full items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-zinc-200 bg-slate-100/80 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors cursor-pointer shrink-0 border-none outline-none"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* FULL-PAGE SCROLLABLE FORM BODY */}
+      <form
+        onSubmit={handlePublish}
+        className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-8 py-5 pb-28 sm:pb-24 [webkit-overflow-scrolling:touch]"
+        data-scrollable="true"
+      >
+        <div className="max-w-4xl mx-auto w-full space-y-4">
             {/* 1. BROADCAST DESTINATION MODE CARDS */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
@@ -666,7 +663,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                       >
                         
                         {isSelected && (
-                          <div className="absolute inset-0 bg-black/30 backdrop-blur-2xs flex items-center justify-center">
+                          <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
                             <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
                           </div>
                         )}
@@ -728,7 +725,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                     alt="Banner preview 1200x500"
                     className="w-full h-full object-cover rounded-2xl"
                   />
-                  <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-[10px] text-white font-medium backdrop-blur-xs select-none">
+                  <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-[10px] text-white font-medium select-none">
                     1200 × 500 px · Full View (No side cutting)
                   </div>
                   <button
@@ -787,7 +784,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-full border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300 transition-colors"
+                className="px-4 py-2.5 rounded-full border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -800,9 +797,8 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                 <span>{postMode === 'broadcast_batch' ? 'Broadcast Batch Banner' : postMode === 'banner' ? 'Publish Post & Banner' : 'Send Notification'}</span>
               </button>
             </div>
-          </form>
-        </motion.div>
-      </div>
-    </AnimatePresence>
+        </div>
+      </form>
+    </div>
   );
 };

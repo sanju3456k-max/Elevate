@@ -410,8 +410,6 @@ export default function App() {
     }
   }, [isDesktop, activeTab]);
 
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
-  const [isCreatePostModalOpen, setIsCreatePostModalOpen] = useState<boolean>(false);
   const [isGuestMigrationOpen, setIsGuestMigrationOpen] = useState<boolean>(false);
   const [guestMigrationSummary, setGuestMigrationSummary] = useState<GuestDataSummary | null>(null);
   const [chatbotInitialPrompt, setChatbotInitialPrompt] = useState<string | null>(null);
@@ -639,7 +637,6 @@ export default function App() {
   } = usePWAInstall();
 
   const setActiveTab = useCallback((newTab: ActiveTab | ((prev: ActiveTab) => ActiveTab)) => {
-    setIsSettingsModalOpen(false);
     setActiveTabState((prev) => {
       const resolvedTab = typeof newTab === 'function' ? newTab(prev) : newTab;
       if (prev !== resolvedTab) {
@@ -744,7 +741,7 @@ export default function App() {
       const activeU = currentUser || cachedUser;
       const isInstMaster = isMasterUser(activeU, nextInstId);
       setPlatformAccess(checkPlatformAccess(isInstMaster));
-      if (!isInstMaster && activeTabRef.current === 'master-console') {
+      if (!isInstMaster && (activeTabRef.current === 'master-console' || activeTabRef.current === 'broadcast-post')) {
         setActiveTab('home');
       }
     };
@@ -756,7 +753,7 @@ export default function App() {
     const activeU = currentUser || cachedUser;
     const isInstMaster = isMasterUser(activeU, selectedInstituteId);
     setPlatformAccess(checkPlatformAccess(isInstMaster));
-    if (!isInstMaster && activeTabRef.current === 'master-console') {
+    if (!isInstMaster && (activeTabRef.current === 'master-console' || activeTabRef.current === 'broadcast-post')) {
       setActiveTab('home');
     }
   }, [currentUser, cachedUser, selectedInstituteId]);
@@ -901,7 +898,7 @@ export default function App() {
         statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
       } else if (isLiveRoomActive || isFullVideoPlayerActive) {
         statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
-      } else if (isSettingsModalOpen) {
+      } else if (activeTab === 'settings' || activeTab === 'broadcast-post') {
         statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (activeTab === 'master-console') {
         statusBarColor = isDarkMode ? '#16181f' : '#ffffff';
@@ -934,7 +931,7 @@ export default function App() {
     } catch (e) {
       console.warn('Theme storage and status bar sync error:', e);
     }
-  }, [isDarkMode, activeTab, isInsideBatch, isSettingsModalOpen, isAppLoaded, isFullVideoPlayerActive, isLiveRoomActive, isDesktop]);
+  }, [isDarkMode, activeTab, isInsideBatch, isAppLoaded, isFullVideoPlayerActive, isLiveRoomActive, isDesktop]);
 
   const toggleTheme = useCallback(() => {
     setIsDarkMode((prev) => !prev);
@@ -961,8 +958,8 @@ export default function App() {
     const isMaster = isMasterUser(currentUser || cachedUser);
     if (isMaster) return; // Master Admin always has 100% full access
 
-    // Block Master Console for non-master accounts
-    if (activeTab === 'master-console') {
+    // Block Master Console & Broadcast Post Studio for non-master accounts
+    if (activeTab === 'master-console' || activeTab === 'broadcast-post') {
       setActiveTab('home');
       return;
     }
@@ -1266,7 +1263,7 @@ export default function App() {
         : (getSelectedAppInstituteId() || (isNativeAndroid() ? PRIMARY_WORKSPACE_ID : null));
       const stillMaster = isMasterUser(latestUser, targetInstId);
       setPlatformAccess(checkPlatformAccess(stillMaster));
-      if (!stillMaster && activeTabRef.current === 'master-console') {
+      if (!stillMaster && (activeTabRef.current === 'master-console' || activeTabRef.current === 'broadcast-post')) {
         setActiveTab('home');
       }
     };
@@ -3090,6 +3087,8 @@ export default function App() {
        activeTab !== 'create' &&
        activeTab !== 'custom-builder' &&
        activeTab !== 'master-console' &&
+       activeTab !== 'settings' &&
+       activeTab !== 'broadcast-post' &&
        activeTab !== 'chatbot' &&
        activeTab !== 'bulk-print' &&
        activeTab !== 'notes-repository' &&
@@ -3129,7 +3128,7 @@ export default function App() {
             onDrawerOpenChange={setIsNavDrawerOpen}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
-            onOpenSettings={() => setIsSettingsModalOpen((prev) => !prev)}
+            onOpenSettings={() => setActiveTab('settings')}
             isInsideBatch={isInsideBatch}
             isVideoPlaying={isFullVideoPlayerActive}
             onOpenNotifications={() => {
@@ -3140,7 +3139,7 @@ export default function App() {
               }
             }}
             isDesktopNotificationsOpen={isDesktopNotificationsOpen}
-            onOpenCreatePost={() => setIsCreatePostModalOpen(true)}
+            onOpenCreatePost={() => setActiveTab('broadcast-post')}
             activeInstituteName={activeAppWorkspace?.name || null}
             onSwitchInstitute={() => {
               setAppInstituteGuestMode(false);
@@ -3312,7 +3311,7 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      {activeTab !== 'take-test' && activeTab !== 'omr-test' && activeTab !== 'results' && activeTab !== 'create' && activeTab !== 'custom-builder' && activeTab !== 'master-console' && (
+      {activeTab !== 'take-test' && activeTab !== 'omr-test' && activeTab !== 'results' && activeTab !== 'create' && activeTab !== 'custom-builder' && activeTab !== 'master-console' && activeTab !== 'settings' && activeTab !== 'broadcast-post' && (
         <main className={`flex-1 min-w-0 ${
           (isInsideBatch || activeTab === 'notifications') && !isFullVideoPlayerActive
             ? 'bg-white dark:bg-[#0b0c10]'
@@ -3485,7 +3484,7 @@ export default function App() {
               onOpenThetaAI={() => setActiveTab('chatbot')}
               onOpenOmr={() => setActiveTab('bulk-print')}
               onOpenCustomBuilder={() => setActiveTab('custom-builder')}
-              onOpenCreatePost={() => setIsCreatePostModalOpen(true)}
+              onOpenCreatePost={() => setActiveTab('broadcast-post')}
             />
               </div>
             </HomeLiveBannerSection>
@@ -3724,7 +3723,7 @@ export default function App() {
                   }
                 }}
                 isDarkMode={isDarkMode}
-                onOpenCreatePost={() => setIsCreatePostModalOpen(true)}
+                onOpenCreatePost={() => setActiveTab('broadcast-post')}
               />
             </div>
           )}
@@ -3794,7 +3793,7 @@ export default function App() {
                   isDarkMode={isDarkMode}
                   onOpenCreatePost={() => {
                     setIsDesktopNotificationsOpen(false);
-                    setIsCreatePostModalOpen(true);
+                    setActiveTab('broadcast-post');
                   }}
                 />
               </motion.div>
@@ -3889,30 +3888,32 @@ export default function App() {
         }}
       />
 
-      {/* Settings & Offline Storage Modal */}
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-        uiScale={uiScale}
-        onScaleChange={setUiScale}
-        isDarkMode={isDarkMode}
-        onToggleTheme={toggleTheme}
-        currentUser={currentUser}
-        onDataChanged={() => {
-          const activeUid = currentUser?.uid || null;
-          const freshTests = loadScopedTests(activeUid);
-          const isMaster = isMasterUser(currentUser || cachedUser);
-          const isGuest = isGuestUser(currentUser || cachedUser);
-          setTests(mergePublishedMasterTests(freshTests, isMaster, isGuest));
-          const freshAttempts = loadScopedAttempts(activeUid);
-          setAttempts(freshAttempts);
-          const freshSessions = loadAllScopedActiveSessions(activeUid);
-          setActiveSessionsMap(freshSessions);
-          setActiveTestSession(loadScopedActiveSession(activeUid));
-          lastSavedTestsRef.current = freshTests;
-          lastSavedAttemptsRef.current = freshAttempts;
-        }}
-      />
+      {/* Full-Page Settings & Offline Storage View (Zero-Lag On-Demand Mount) */}
+      {activeTab === 'settings' && (
+        <SettingsModal
+          isOpen={true}
+          onClose={() => goBack()}
+          uiScale={uiScale}
+          onScaleChange={setUiScale}
+          isDarkMode={isDarkMode}
+          onToggleTheme={toggleTheme}
+          currentUser={currentUser}
+          onDataChanged={() => {
+            const activeUid = currentUser?.uid || null;
+            const freshTests = loadScopedTests(activeUid);
+            const isMaster = isMasterUser(currentUser || cachedUser);
+            const isGuest = isGuestUser(currentUser || cachedUser);
+            setTests(mergePublishedMasterTests(freshTests, isMaster, isGuest));
+            const freshAttempts = loadScopedAttempts(activeUid);
+            setAttempts(freshAttempts);
+            const freshSessions = loadAllScopedActiveSessions(activeUid);
+            setActiveSessionsMap(freshSessions);
+            setActiveTestSession(loadScopedActiveSession(activeUid));
+            lastSavedTestsRef.current = freshTests;
+            lastSavedAttemptsRef.current = freshAttempts;
+          }}
+        />
+      )}
 
       {/* PWA Install Modal with Authentic Elevate Home Screen App Icon */}
       <InstallAppModal
@@ -4011,12 +4012,14 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Master Broadcast Post Composer Modal */}
-      <CreatePostModal
-        isOpen={isCreatePostModalOpen}
-        onClose={() => setIsCreatePostModalOpen(false)}
-        currentUser={currentUser || cachedUser}
-      />
+      {/* Full-Page Master Broadcast Post Composer View (Zero-Lag On-Demand Mount) */}
+      {activeTab === 'broadcast-post' && isMasterUser(currentUser || cachedUser) && (
+        <CreatePostModal
+          isOpen={true}
+          onClose={() => goBack()}
+          currentUser={currentUser || cachedUser}
+        />
+      )}
 
       {/* Persistent Single-Instance YouTube-Style Video Player (Never unmounts across Mini/Expanded transitions) */}
       <GlobalPersistentPlayer

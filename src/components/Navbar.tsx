@@ -1120,10 +1120,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <button
                           id="drawer-item-create-post"
                           onClick={() => {
-                            setIsDrawerOpen(false);
-                            onOpenCreatePost?.();
+                            try {
+                              if (typeof window !== 'undefined' && window.history.state?.mockmc_layer === 'navbar_drawer') {
+                                window.history.replaceState({ mockmc_view: 'broadcast-post' }, '');
+                              }
+                            } catch {}
+                            if (onOpenCreatePost) {
+                              onOpenCreatePost();
+                            } else {
+                              setActiveTab('broadcast-post');
+                            }
+                            toggleDrawer(false);
                           }}
-                          className={`${APP_STYLES.nav.item} relative overflow-hidden`}
+                          className={`${activeTab === 'broadcast-post' ? APP_STYLES.nav.itemActive : APP_STYLES.nav.item} relative overflow-hidden`}
                         >
                           <md-ripple />
                           <div className="flex items-center gap-3">
@@ -1157,8 +1166,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <button
                         id="drawer-item-settings"
                         onClick={() => {
-                          toggleDrawer(false);
+                          try {
+                            if (typeof window !== 'undefined' && window.history.state?.mockmc_layer === 'navbar_drawer') {
+                              window.history.replaceState({ mockmc_view: 'settings' }, '');
+                            }
+                          } catch {}
                           onOpenSettings();
+                          toggleDrawer(false);
                         }}
                         className="w-full flex items-center justify-between p-3.5 rounded-full text-[17px] font-semibold transition-all cursor-pointer bg-transparent text-[#444746] dark:text-[#c4c7c5] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 group relative overflow-hidden"
                       >

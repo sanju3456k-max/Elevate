@@ -25,9 +25,7 @@ import {
   X
 } from 'lucide-react';
 import { useBackHandler } from '../hooks/useBackNavigation';
-import { useScrollLock } from '../hooks/useScrollLock';
-import { gpuAcceleratedStyle } from '../lib/animationConfig';
-import { 
+import {
   getLocalDataStorageStats,
   exportAllLocalDataAsJson,
   importAllLocalDataFromJson,
@@ -82,8 +80,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isDarkMode,
   onToggleTheme,
 }) => {
-  const [storageStats, setStorageStats] = useState(() => getLocalDataStorageStats(currentUser?.uid || null));
-  const [customStats, setCustomStats] = useState(() => getCustomDataStats(currentUser?.uid || null));
+  const [storageStats, setStorageStats] = useState<{
+    testsCount: number;
+    attemptsCount: number;
+    activeSessionsCount: number;
+    approxSizeBytes: number;
+    isOfflineMode: boolean;
+  }>({
+    testsCount: 0,
+    attemptsCount: 0,
+    activeSessionsCount: 0,
+    approxSizeBytes: 0,
+    isOfflineMode: false,
+  });
+  const [customStats, setCustomStats] = useState<{
+    authoredTestsCount: number;
+    totalAttemptsCount: number;
+    omrAttemptsCount: number;
+    onlineAttemptsCount: number;
+    chatHistoriesCount: number;
+    notesCount: number;
+    htmlProjectsCount: number;
+    htmlNotesCount: number;
+  }>({
+    authoredTestsCount: 0,
+    totalAttemptsCount: 0,
+    omrAttemptsCount: 0,
+    onlineAttemptsCount: 0,
+    chatHistoriesCount: 0,
+    notesCount: 0,
+    htmlProjectsCount: 0,
+    htmlNotesCount: 0,
+  });
   const [syncStatus, setSyncStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error'; message: string }>({
     type: 'idle',
     message: '',
@@ -110,14 +138,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Lock body & html scrolling while Settings & Storage page is open
-  useScrollLock(isOpen);
-
+  // Consume Back only when the nested destructive-action confirm dialog is open; page-level Back uses App.tsx goBack()
   useBackHandler({
-    isOpen,
-    onBack: onClose,
-    priority: 50,
-    id: 'settings_modal_back',
+    isOpen: Boolean(isOpen && confirmDeleteTarget),
+    onBack: () => {
+      if (!isDeletingCustomData) setConfirmDeleteTarget(null);
+    },
+    priority: 60,
+    id: 'settings_confirm_delete_back',
   });
 
   const refreshStats = () => {
@@ -209,16 +237,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen) {
-      refreshStats();
-      setSyncStatus({ type: 'idle', message: '' });
-      getInstalledAppInfo().then((info) => {
-        setInstalledAppInfo(info);
-        if (info.isNativeAndroid) {
-          handleCheckForUpdates();
-        }
-      });
-    }
+    if (!isOpen) return;
+    setSyncStatus({ type: 'idle', message: '' });
+
+    // Defer heavy localStorage JSON scan & APK update probe until after frame 1 paints so opening is instantaneous
+    let cancelled = false;
+    let statsTimer: ReturnType<typeof setTimeout> | null = null;
+    let updateTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const rafId = requestAnimationFrame(() => {
+      statsTimer = setTimeout(() => {
+        if (!cancelled) refreshStats();
+      }, 0);
+
+      updateTimer = setTimeout(() => {
+        if (cancelled) return;
+        getInstalledAppInfo().then((info) => {
+          if (cancelled) return;
+          setInstalledAppInfo(info);
+          if (info.isNativeAndroid) {
+            handleCheckForUpdates();
+          }
+        });
+      }, 90);
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      if (statsTimer) clearTimeout(statsTimer);
+      if (updateTimer) clearTimeout(updateTimer);
+    };
   }, [isOpen, currentUser]);
 
   // Synchronize browser status bar theme-color with Settings modal header background (#ffffff light / #0b0c10 dark)
@@ -407,87 +456,68 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex flex-col md:items-center md:justify-center md:p-6 lg:p-8 overflow-hidden">
-        {/* Desktop Backdrop with blur */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-black/45 backdrop-blur-xs hidden md:block"
-          aria-hidden="true"
-        />
+    <div className="fixed inset-0 z-50 bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] font-sans antialiased flex flex-col overflow-hidden">
+      {/* FULL-PAGE HEADER: CRISP TOP BAR MATCHING FULL-PAGE APP VIEWS */}
+      <div className="w-full shrink-0 z-30 bg-white dark:bg-[#0b0c10] border-b border-slate-100 dark:border-zinc-800/80">
+        <div className="max-w-5xl mx-auto w-full px-3.5 sm:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-4 pb-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* Pure Back Arrow Button */}
+            <button
+              id="back-from-settings-btn"
+              type="button"
+              onClick={onClose}
+              title="Back to App"
+              aria-label="Back"
+              className="p-1.5 -ml-1.5 rounded-full text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-colors active:scale-95 cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
+            >
+              <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
+            </button>
 
-        {/* Modal Window: Fullscreen on mobile, centered rounded dialog on desktop */}
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.98, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.98, y: 12 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          style={gpuAcceleratedStyle}
-          className="relative w-full h-full md:max-w-4xl md:max-h-[86vh] bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] font-sans antialiased flex flex-col md:rounded-[28px] md:shadow-2xl md:border md:border-slate-200/80 dark:md:border-zinc-800/80 overflow-hidden z-10"
-        >
-          {/* HEADER: TRANSPARENT BACKGROUND, OMR STYLE BACK BUTTON + DESKTOP CLOSE */}
-          <div className="px-3.5 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-3 pb-3 flex items-center justify-between shrink-0 z-30 bg-transparent border-b border-slate-100 dark:border-zinc-800/80 md:border-none shadow-none">
-            <div className="flex items-center gap-3 min-w-0">
-              {/* Pure Back Array Button */}
-              <button
-                id="back-from-settings-btn"
-                type="button"
-                onClick={onClose}
-                title="Back to App"
-                aria-label="Back"
-                className="p-1 -ml-1 rounded-full text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
-              >
-                <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
-              </button>
-
-              {/* Round Icon Badge */}
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border-0">
-                <HardDrive className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-
-              <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100 tracking-tight truncate">
-                  Data Backup & Sync
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
-                  Manage backups, cloud sync, and custom activity data
-                </p>
-              </div>
+            {/* Round Icon Badge */}
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border-0">
+              <HardDrive className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              {/* Profile pill */}
-              <div className={`hidden sm:flex items-center gap-2 px-3.5 py-1.5 ${APP_STYLES.card.compact} text-xs text-slate-700 dark:text-zinc-300 font-medium`}>
-                {currentUser ? (
-                  <>
-                    <UserCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                    <span className="truncate max-w-[180px] font-semibold">{currentUser.email || currentUser.uid}</span>
-                  </>
-                ) : (
-                  <>
-                    <UserX className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                    <span>Guest Mode (Local Storage)</span>
-                  </>
-                )}
-              </div>
-
-              {/* Desktop Close Button */}
-              <button
-                id="close-settings-modal-btn"
-                type="button"
-                onClick={onClose}
-                title="Close (Esc)"
-                aria-label="Close"
-                className="hidden md:flex w-9 h-9 rounded-full bg-slate-100/80 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[#1f1f1f] dark:text-[#e3e3e3] items-center justify-center transition active:scale-95 cursor-pointer border-none outline-none"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100 tracking-tight truncate">
+                Settings & Storage
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
+                Manage backups, cloud sync, updates, and activity data
+              </p>
             </div>
           </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Profile pill */}
+            <div className={`hidden sm:flex items-center gap-2 px-3.5 py-1.5 ${APP_STYLES.card.compact} text-xs text-slate-700 dark:text-zinc-300 font-medium`}>
+              {currentUser ? (
+                <>
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span className="truncate max-w-[180px] font-semibold">{currentUser.email || currentUser.uid}</span>
+                </>
+              ) : (
+                <>
+                  <UserX className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>Guest Mode (Local Storage)</span>
+                </>
+              )}
+            </div>
+
+            {/* Desktop Back/Close Button */}
+            <button
+              id="close-settings-modal-btn"
+              type="button"
+              onClick={onClose}
+              title="Back to App (Esc)"
+              aria-label="Close"
+              className="hidden md:flex w-9 h-9 rounded-full bg-slate-100/80 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[#1f1f1f] dark:text-[#e3e3e3] items-center justify-center transition-colors active:scale-95 cursor-pointer border-none outline-none"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
 
         {/* MAIN SCROLLABLE CONTENT BODY (M3 SURFACE CARDS) */}
         <div 
@@ -1211,7 +1241,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-60 p-4 select-none"
+              className="fixed inset-0 bg-black/50 flex items-center justify-center z-60 p-4 select-none"
               onClick={() => !isDeletingCustomData && setConfirmDeleteTarget(null)}
             >
               <motion.div
@@ -1262,8 +1292,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
-        </motion.div>
-      </div>
-    </AnimatePresence>
+    </div>
   );
 };
