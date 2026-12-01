@@ -470,7 +470,7 @@ export function cleanBlankLines(text: string): string {
   return res;
 }
 
-function buildLinearStreamItems(questions: MathQuestion[]): StreamFlowItem[] {
+export function buildLinearStreamItems(questions: MathQuestion[]): StreamFlowItem[] {
   const stream: StreamFlowItem[] = [];
 
   questions.forEach((rawQ, idx) => {
@@ -487,20 +487,18 @@ function buildLinearStreamItems(questions: MathQuestion[]): StreamFlowItem[] {
     }));
 
     const effectiveImageUrl = q.imageUrl || q.paperLayout?.imageUrl;
-    const effectiveImageWidth = q.imageWidth || q.paperLayout?.imageWidth;
+    const effectiveImageWidth = q.paperLayout?.imageWidth ?? q.imageWidth;
     const effectiveImageWidths = q.paperLayout?.imageWidths || q.imageWidths;
 
+    // Preserve only explicit user overrides in paperLayout so toggling one control
+    // never injects synthetic imageUrl blobs or forces keepTogether=false.
     const paperLayout: QuestionPaperLayout = {
-      ...q.paperLayout,
-      imageUrl: effectiveImageUrl,
-      imageWidth: effectiveImageWidth,
-      imageWidths: effectiveImageWidths,
-      keepTogether: q.paperLayout?.keepTogether ?? false,
+      ...(q.paperLayout || {}),
     };
     const breakBefore = paperLayout.breakBefore || 'none';
     const keepTogether = paperLayout.keepTogether ?? true;
 
-    const imgWidth = paperLayout.imageWidth;
+    const imgWidth = effectiveImageWidth;
     let imgExtra = effectiveImageUrl
       ? (imgWidth ? Math.min(115, Math.max(50, Math.round(imgWidth * 0.45))) : 95)
       : 0;
@@ -545,35 +543,30 @@ function buildLinearStreamItems(questions: MathQuestion[]): StreamFlowItem[] {
         isLastOptionOfQuestion: true,
         estimatedHeight: estimateOptionRowHeight(formattedOptions, true, true, 4),
         paperLayout,
+        keepTogether,
       });
     } else if (layout === '2x2_grid') {
-      const row1Opts = [formattedOptions[0], formattedOptions[1]];
-      const row2Opts = [formattedOptions[2], formattedOptions[3]];
-
-      stream.push({
-        id: `${qId}_opts_row_2_1`,
-        questionNumber: qNumber,
-        questionIndex: idx,
-        type: 'options_row',
-        optionsRow: row1Opts,
-        gridCols: 2,
-        isFirstOptionOfQuestion: true,
-        isLastOptionOfQuestion: false,
-        estimatedHeight: estimateOptionRowHeight(row1Opts, true, false, 2),
-        paperLayout,
-      });
-
-      stream.push({
-        id: `${qId}_opts_row_2_2`,
-        questionNumber: qNumber,
-        questionIndex: idx,
-        type: 'options_row',
-        optionsRow: row2Opts,
-        gridCols: 2,
-        isFirstOptionOfQuestion: false,
-        isLastOptionOfQuestion: true,
-        estimatedHeight: estimateOptionRowHeight(row2Opts, false, true, 2),
-        paperLayout,
+      const rowChunks: OptionData[][] = [];
+      for (let o = 0; o < formattedOptions.length; o += 2) {
+        const chunk = formattedOptions.slice(o, o + 2);
+        if (chunk.length > 0) rowChunks.push(chunk);
+      }
+      rowChunks.forEach((rowOpts, rIdx) => {
+        const isFirst = rIdx === 0;
+        const isLast = rIdx === rowChunks.length - 1;
+        stream.push({
+          id: `${qId}_opts_row_2_${rIdx + 1}`,
+          questionNumber: qNumber,
+          questionIndex: idx,
+          type: 'options_row',
+          optionsRow: rowOpts,
+          gridCols: 2,
+          isFirstOptionOfQuestion: isFirst,
+          isLastOptionOfQuestion: isLast,
+          estimatedHeight: estimateOptionRowHeight(rowOpts, isFirst, isLast, 2),
+          paperLayout,
+          keepTogether,
+        });
       });
     } else {
       formattedOptions.forEach((opt, oIdx) => {
@@ -589,6 +582,7 @@ function buildLinearStreamItems(questions: MathQuestion[]): StreamFlowItem[] {
           isLastOptionOfQuestion: isLast,
           estimatedHeight: estimateSingleOptionHeight(opt, isFirst, isLast),
           paperLayout,
+          keepTogether,
         });
       });
     }
@@ -637,8 +631,15 @@ function findBestTwoColumnSplit(
     return null;
   }
 
+  const firstQNum = items[0]?.questionNumber;
+  const hasMultipleQuestions = items.some((it) => it.questionNumber !== firstQNum);
+  // Do not break a lone short question across two columns on a nearly-empty page
+  if (!hasMultipleQuestions && explicitColBreakIndices.length === 0 && totalH <= colBudget) {
+    return { splitIndex: items.length, leftHeight: totalH, rightHeight: 0, diff: 0 };
+  }
+
   let bestSplit: TwoColumnSplit | null = null;
-  let minDiff = Infinity;
+  let minScore = Infinity;
   let accumH = 0;
 
   for (let i = 0; i < items.length; i++) {
@@ -647,7 +648,7 @@ function findBestTwoColumnSplit(
     const nextItem = items[i + 1];
 
     const isQuestionBoundary = !nextItem || nextItem.questionNumber !== currentItem.questionNumber;
-    const allowsMidQuestionSplit = currentItem.paperLayout?.keepTogether !== true;
+    const allowsMidQuestionSplit = (currentItem.keepTogether ?? currentItem.paperLayout?.keepTogether ?? true) === false;
     const forcesColBreak = Boolean(nextItem && isQuestionBoundary && nextItem.breakBefore === 'column');
 
     if (explicitColBreakIndices.length === 1) {
@@ -673,8 +674,10 @@ function findBestTwoColumnSplit(
 
       if (leftH <= colBudget && rightH <= colBudget) {
         const diff = Math.abs(leftH - targetH);
-        if (diff < minDiff) {
-          minDiff = diff;
+        const midSplitPenalty = !isQuestionBoundary && !forcesColBreak ? 30 : 0;
+        const score = diff + midSplitPenalty;
+        if (score < minScore) {
+          minScore = score;
           bestSplit = {
             splitIndex: i + 1,
             leftHeight: leftH,
@@ -689,7 +692,7 @@ function findBestTwoColumnSplit(
   return bestSplit;
 }
 
-function paginateLinearStream(
+export function paginateLinearStream(
   streamItems: StreamFlowItem[],
   measuredHeightsMap?: Record<string, number>,
   layoutDensity: 'tight' | 'balanced' | 'relaxed' = 'balanced'
@@ -737,7 +740,7 @@ function paginateLinearStream(
   };
 
   for (const item of streamItems) {
-    const isLockedTogether = item.paperLayout?.keepTogether === true;
+    const isLockedTogether = (item.keepTogether ?? item.paperLayout?.keepTogether ?? true) !== false;
     if (isLockedTogether) {
       if (lockedQNum !== null && item.questionNumber !== lockedQNum) {
         flushLockedGroup();
@@ -840,6 +843,21 @@ function paginateLinearStream(
   return pages;
 }
 
+const cleanPaperLayoutPatch = (
+  base: QuestionPaperLayout | undefined,
+  patch: Partial<QuestionPaperLayout>
+): QuestionPaperLayout => {
+  const merged: QuestionPaperLayout = { ...(base || {}), ...patch };
+  if (merged.optionLayout === 'auto') delete merged.optionLayout;
+  if (merged.breakBefore === 'none') delete merged.breakBefore;
+  if (merged.keepTogether === true) delete merged.keepTogether;
+  if (merged.imageWidth === undefined) delete merged.imageWidth;
+  if (Array.isArray(merged.imageWidths) && merged.imageWidths.every((w) => w === undefined)) {
+    delete merged.imageWidths;
+  }
+  return merged;
+};
+
 const RenderStreamItem: React.FC<{
   item: StreamFlowItem;
   isEditableLayout?: boolean;
@@ -870,10 +888,12 @@ const RenderStreamItem: React.FC<{
                   stacked: 'auto',
                 };
                 const currentGrid = item.paperLayout?.optionLayout || 'auto';
-                onUpdateQuestionLayout(item.questionIndex!, {
-                  ...item.paperLayout,
-                  optionLayout: nextGridMap[currentGrid] || 'auto',
-                });
+                onUpdateQuestionLayout(
+                  item.questionIndex!,
+                  cleanPaperLayoutPatch(item.paperLayout, {
+                    optionLayout: nextGridMap[currentGrid] || 'auto',
+                  })
+                );
               }}
               className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 select-none [-webkit-tap-highlight-color:transparent] ${
                 item.paperLayout?.optionLayout && item.paperLayout.optionLayout !== 'auto'
@@ -905,17 +925,19 @@ const RenderStreamItem: React.FC<{
                   page: 'none',
                 };
                 const currentBreak = item.paperLayout?.breakBefore || 'none';
-                onUpdateQuestionLayout(item.questionIndex!, {
-                  ...item.paperLayout,
-                  breakBefore: nextBreakMap[currentBreak] || 'none',
-                });
+                onUpdateQuestionLayout(
+                  item.questionIndex!,
+                  cleanPaperLayoutPatch(item.paperLayout, {
+                    breakBefore: nextBreakMap[currentBreak] || 'none',
+                  })
+                );
               }}
               className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 select-none [-webkit-tap-highlight-color:transparent] ${
                 item.paperLayout?.breakBefore && item.paperLayout.breakBefore !== 'none'
                   ? 'bg-slate-200 text-slate-900 font-bold border border-slate-300/90 shadow-2xs hover:bg-slate-300/80'
                   : 'bg-slate-100/90 text-slate-600 hover:bg-slate-200/80 border border-transparent'
               }`}
-              title="Force break before this question (None -> Push Col -> Push Page)"
+              title="Force break before this question (Flow -> Push Col -> Push Page)"
             >
               <MoveRight className={`w-3 h-3 shrink-0 ${item.paperLayout?.breakBefore && item.paperLayout.breakBefore !== 'none' ? 'text-slate-900' : 'text-slate-600'}`} />
               <span className="leading-none whitespace-nowrap">
@@ -923,7 +945,7 @@ const RenderStreamItem: React.FC<{
                   ? 'Push Col'
                   : item.paperLayout?.breakBefore === 'page'
                   ? 'Push Page'
-                  : 'No Break'}
+                  : 'Flow'}
               </span>
             </button>
 
@@ -932,26 +954,28 @@ const RenderStreamItem: React.FC<{
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                const currentKeep = item.paperLayout?.keepTogether ?? true;
-                onUpdateQuestionLayout(item.questionIndex!, {
-                  ...item.paperLayout,
-                  keepTogether: !currentKeep,
-                });
+                const currentKeep = item.keepTogether ?? item.paperLayout?.keepTogether ?? true;
+                onUpdateQuestionLayout(
+                  item.questionIndex!,
+                  cleanPaperLayoutPatch(item.paperLayout, {
+                    keepTogether: !currentKeep,
+                  })
+                );
               }}
               className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 select-none [-webkit-tap-highlight-color:transparent] ${
-                (item.paperLayout?.keepTogether ?? true)
+                (item.keepTogether ?? item.paperLayout?.keepTogether ?? true)
                   ? 'bg-slate-200 text-slate-900 font-bold border border-slate-300/90 shadow-2xs hover:bg-slate-300/80'
                   : 'bg-amber-100/90 text-amber-800 font-bold border border-amber-300 hover:bg-amber-200/80'
               }`}
-              title="Lock question statement and options together in one column (No Break / Keep Together)"
+              title="Lock question statement and options together in one column (No Break / Allow Split)"
             >
-              {(item.paperLayout?.keepTogether ?? true) ? (
+              {(item.keepTogether ?? item.paperLayout?.keepTogether ?? true) ? (
                 <Lock className="w-3 h-3 shrink-0 text-slate-900" />
               ) : (
                 <Unlock className="w-3 h-3 shrink-0 text-amber-700" />
               )}
               <span className="leading-none whitespace-nowrap">
-                {(item.paperLayout?.keepTogether ?? true) ? 'No Break' : 'Allow Split'}
+                {(item.keepTogether ?? item.paperLayout?.keepTogether ?? true) ? 'No Break' : 'Allow Split'}
               </span>
             </button>
 
@@ -969,11 +993,13 @@ const RenderStreamItem: React.FC<{
                   const numExtras = Array.isArray(item.imageUrls) ? item.imageUrls.filter(Boolean).length : 0;
                   const nextWidths = numExtras > 0 ? Array(numExtras).fill(nextSize) : undefined;
 
-                  onUpdateQuestionLayout(item.questionIndex!, {
-                    ...item.paperLayout,
-                    imageWidth: nextSize,
-                    imageWidths: nextWidths,
-                  });
+                  onUpdateQuestionLayout(
+                    item.questionIndex!,
+                    cleanPaperLayoutPatch(item.paperLayout, {
+                      imageWidth: nextSize,
+                      imageWidths: nextWidths,
+                    })
+                  );
                 }}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 select-none [-webkit-tap-highlight-color:transparent] ${
                   item.paperLayout?.imageWidth
@@ -1018,10 +1044,12 @@ const RenderStreamItem: React.FC<{
               onUpdateWidth={(photoIndex, newWidth) => {
                 if (!onUpdateQuestionLayout || typeof item.questionIndex !== 'number') return;
                 if (photoIndex === 0) {
-                  onUpdateQuestionLayout(item.questionIndex, {
-                    ...item.paperLayout,
-                    imageWidth: newWidth,
-                  });
+                  onUpdateQuestionLayout(
+                    item.questionIndex,
+                    cleanPaperLayoutPatch(item.paperLayout, {
+                      imageWidth: newWidth,
+                    })
+                  );
                 } else {
                   const extraIdx = photoIndex - 1;
                   const currentWidths = Array.isArray(item.paperLayout?.imageWidths)
@@ -1031,10 +1059,12 @@ const RenderStreamItem: React.FC<{
                     currentWidths.push(undefined);
                   }
                   currentWidths[extraIdx] = newWidth;
-                  onUpdateQuestionLayout(item.questionIndex, {
-                    ...item.paperLayout,
-                    imageWidths: currentWidths,
-                  });
+                  onUpdateQuestionLayout(
+                    item.questionIndex,
+                    cleanPaperLayoutPatch(item.paperLayout, {
+                      imageWidths: currentWidths,
+                    })
+                  );
                 }
               }}
             />
