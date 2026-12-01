@@ -1068,7 +1068,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       if (result.success) {
         setDispatchLedger(getMasterDispatchLedger());
         showNotification(
-          `Dispatched personalized practice to ${result.dispatchedCount} student(s) with ${result.totalPointers} questions.`
+          `Dispatched 1 shared directive covering ${result.dispatchedCount} student(s) (~${result.totalPointers} personalized questions computed client-side).`
         );
       }
     } catch (err: any) {
@@ -3338,7 +3338,15 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                           )}
                         </div>
                         <p className="text-[11px] text-slate-700 dark:text-zinc-300">
-                          Student: <span className="font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">{d.studentName}</span> ({d.studentId}) • {d.totalQuestions} Questions • {new Date(d.createdAt).toLocaleDateString()}
+                          {d.isSharedDirective ? (
+                            <>
+                              <span className="font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">Shared Directive</span> ({d.targetStudentIds?.length || 1} learner{(d.targetStudentIds?.length || 1) === 1 ? '' : 's'}) • Local per-student extraction (1 cloud write) • {new Date(d.createdAt).toLocaleDateString()}
+                            </>
+                          ) : (
+                            <>
+                              Student: <span className="font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">{d.studentName}</span> ({d.studentId}) • {d.totalQuestions} Questions • {new Date(d.createdAt).toLocaleDateString()}
+                            </>
+                          )}
                         </p>
                       </div>
 

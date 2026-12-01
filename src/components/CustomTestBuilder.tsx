@@ -40,6 +40,7 @@ import type { User } from 'firebase/auth';
 import { useBackHandler } from '../hooks/useBackNavigation';
 import { APP_STYLES } from './ui/AppStyles';
 import { formatTestToText } from '../utils/testFormatConverter';
+import { computePaperStructureSignature } from '../utils/testIdentity';
 import { isQuestionDynamicEligible, instantiateQuestion } from '../lib/dynamicMathEngine';
 import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 
@@ -531,16 +532,25 @@ export const CustomTestBuilder: React.FC<CustomTestBuilderProps> = ({
 
     if (chosenQuestions.length === 0) return null;
 
-    // In Dynamic Mode, evaluate fresh cognitive difficulty-preserved numbers
+    // In Dynamic Mode, evaluate fresh numbers; in Static Mode, keep exact concrete baseline version
     const finalQuestions = isDynamicMode
-      ? chosenQuestions.map((q) => (isQuestionDynamicEligible(q) ? instantiateQuestion(q) : q))
-      : chosenQuestions;
+      ? chosenQuestions.map((q) =>
+          isQuestionDynamicEligible(q)
+            ? instantiateQuestion(q, { preferFreshVariation: true })
+            : q
+        )
+      : chosenQuestions.map((q) => ({
+          ...interpolateQuestionWithFixedVars(q),
+          formulaVars: undefined,
+          isDynamic: false,
+          isStatic: true,
+        }));
 
     const baseTitle = customTitle.trim() || 'Custom Revision Test';
     const finalTitle = isDynamicMode ? `${baseTitle} (⚡ Dynamic)` : baseTitle;
 
     const customTest: MathTest = {
-      id: `custom-${Date.now()}`,
+      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: finalTitle,
       description: isDynamicMode
         ? `Algorithmic Dynamic test with ${finalQuestions.length} questions, generating unique numerical variations with strict difficulty preservation.`
@@ -552,7 +562,10 @@ export const CustomTestBuilder: React.FC<CustomTestBuilderProps> = ({
       authorId: currentUser?.uid || 'custom-user',
       authorName: currentUser?.displayName || currentUser?.email?.split('@')[0] || 'User',
       isPublic: true,
+      isDynamic: isDynamicMode,
       questions: finalQuestions,
+      paperSignature: computePaperStructureSignature(finalQuestions),
+      paperRevision: 1,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

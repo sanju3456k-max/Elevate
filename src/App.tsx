@@ -34,6 +34,12 @@ import { NativeAppOnlyGuard } from './components/auth/NativeAppOnlyGuard';
 import { InstitutePortalGate } from './components/auth/InstitutePortalGate';
 import { InstituteAppStorePage } from './components/storefront/InstituteAppStorePage';
 import { checkPlatformAccess } from './lib/platformSecurityGuard';
+import {
+  computePaperStructureSignature,
+  doesAttemptBelongToTestPaper,
+  getTestHistoryStorageKey,
+  resolveTestPaperVersion,
+} from './utils/testIdentity';
 import { syncHub } from './lib/syncEngine';
 import { smartCoordinator } from './lib/smartLocalCoordinator';
 import { optimizeTestForFirestore } from './lib/imageOptimization';
@@ -1016,8 +1022,7 @@ export default function App() {
       }
     });
 
-    // 2. Real-time listener for student remedial test assignments (Strictly 1 Read on login)
-    // Listens exclusively to single document: test_leaderboards/REMEDIAL_{safeUid}/summary/assignment
+    // 2. Pull-on-open check for shared remedial directives (0 persistent student onSnapshot listeners)
     const activeUid = currentUser?.uid || cachedUser?.uid || null;
     const activeEmail = currentUser?.email || cachedUser?.email || null;
 
@@ -2083,11 +2088,27 @@ export default function App() {
       ? currentUser.email
       : (attempt.userEmail && attempt.userEmail.includes('@') ? attempt.userEmail : (cachedUser?.email || ''));
 
+    const matchedSourceTest =
+      (currentTest && currentTest.id === attempt.testId ? currentTest : null) ||
+      ((attempt as any)?.test?.id === attempt.testId ? (attempt as any).test : null) ||
+      tests.find((t) => t.id === attempt.testId) ||
+      null;
+    const resolvedPaperRev =
+      attempt.paperRevision ||
+      matchedSourceTest?.paperRevision ||
+      1;
+    const resolvedPaperSig =
+      attempt.paperSignature ||
+      matchedSourceTest?.paperSignature ||
+      (matchedSourceTest?.questions?.length ? computePaperStructureSignature(matchedSourceTest.questions) : undefined);
+
     const validatedAttempt: TestAttempt = {
       ...attempt,
       userId: activeUid || 'guest-user',
       userEmail: activeEmail,
       userName: attempt.userName || currentUser?.displayName || activeEmail.split('@')[0] || 'Learner',
+      paperRevision: resolvedPaperRev,
+      ...(resolvedPaperSig ? { paperSignature: resolvedPaperSig } : {}),
       workspaceId:
         attempt.workspaceId ||
         currentTest?.workspaceId ||
@@ -2095,7 +2116,7 @@ export default function App() {
         getActiveAppInstituteIdOrPrimary(),
     };
 
-    // Compute pruned attempts (keeping only First Attempt and Latest Attempt per test)
+    // Compute pruned attempts (keeping only First Attempt and Latest Attempt per testId + paperRevision)
     const storageUid = activeUid || null;
     const currentScoped = loadScopedAttempts(storageUid);
     const rawList = [validatedAttempt, ...currentScoped.filter((p) => p.id !== validatedAttempt.id)];
@@ -2110,12 +2131,20 @@ export default function App() {
     syncHub.addAttempt(validatedAttempt);
 
     // Update local userProfile immediately so test detail modal and stats refresh without lag
-    const safeKey = (validatedAttempt.testId || 'test').replace(/[./[\]*~#$]/g, '_');
+    // Keyed strictly by testId + paperRevision so identical titles never collide
+    const safeKey = getTestHistoryStorageKey(validatedAttempt.testId || 'test', validatedAttempt.paperRevision);
+    const isRemedialAttempt = Boolean(validatedAttempt.testId && validatedAttempt.testId.startsWith('remedial_'));
     setUserProfile((prev) => {
       if (!prev) return prev;
       const currentHistories = prev.testHistories || {};
       const allHistories = (Object.values(currentHistories) as (TestHistoryEntry | undefined)[]) || [];
-      const existingEntry = currentHistories[safeKey] || allHistories.find((e) => e?.testId === validatedAttempt.testId);
+      const existingEntry =
+        currentHistories[safeKey] ||
+        allHistories.find(
+          (e) =>
+            e?.testId === validatedAttempt.testId &&
+            (e?.paperRevision || 1) === (validatedAttempt.paperRevision || 1)
+        );
       const firstAtt = existingEntry?.firstAttempt || validatedAttempt;
       const newCount = (existingEntry?.attemptCount || 0) + 1;
 
@@ -2126,12 +2155,26 @@ export default function App() {
           [safeKey]: {
             testId: validatedAttempt.testId,
             testTitle: validatedAttempt.testTitle || '',
+            paperRevision: validatedAttempt.paperRevision || 1,
+            ...(validatedAttempt.paperSignature ? { paperSignature: validatedAttempt.paperSignature } : {}),
             firstAttempt: firstAtt,
             lastAttempt: validatedAttempt,
             attemptCount: newCount,
             updatedAt: new Date().toISOString(),
           },
         },
+        ...(isRemedialAttempt
+          ? {
+              completedRemedialIds: {
+                ...(prev.completedRemedialIds || {}),
+                [validatedAttempt.testId]: {
+                  score: validatedAttempt.score,
+                  percentage: validatedAttempt.percentage || 0,
+                  completedAt: validatedAttempt.completedAt || new Date().toISOString(),
+                },
+              },
+            }
+          : {}),
       };
     });
 
@@ -2256,6 +2299,11 @@ export default function App() {
           : 'anonymous');
 
     const activeWs = isMaster ? getActiveWorkspaceForUser(currentUser?.email || cachedUser?.email) : null;
+    const normalizedQs = normalizeQuestions(Array.isArray(test.questions) ? test.questions : []);
+    const computedVersion = test.paperSignature && test.paperRevision
+      ? { paperSignature: test.paperSignature, paperRevision: test.paperRevision }
+      : resolveTestPaperVersion(normalizedQs, existingTest);
+
     let validatedTest: MathTest = {
       ...test,
       authorId: finalAuthorId,
@@ -2265,7 +2313,9 @@ export default function App() {
       id: test.id || `test_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
       createdAt: test.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      questions: normalizeQuestions(Array.isArray(test.questions) ? test.questions : []),
+      questions: normalizedQs,
+      paperSignature: computedVersion.paperSignature,
+      paperRevision: computedVersion.paperRevision,
       testCode: (!test.testCode || isJsonFormat(test.testCode)) ? formatTestToText(test) : test.testCode,
       workspaceId: test.workspaceId || (isMaster ? activeWs?.id : undefined) || getActiveAppInstituteIdOrPrimary(),
       ...(isMaster ? {
@@ -3153,11 +3203,13 @@ export default function App() {
 
       {activeTab === 'results' && lastAttempt && (
         <TestResultView
-          test={(currentTest && currentTest.questions && currentTest.questions.length > 0)
+          test={(currentTest && currentTest.questions && currentTest.questions.length > 0 && doesAttemptBelongToTestPaper(lastAttempt, currentTest))
             ? currentTest
             : ((lastAttempt as any)?.test && (lastAttempt as any).test.questions?.length > 0)
             ? (lastAttempt as any).test
-            : (currentTest || tests.find((t) => t.id === lastAttempt.testId) || {
+            : (tests.find((t) => doesAttemptBelongToTestPaper(lastAttempt, t)) ||
+              tests.find((t) => t.id === lastAttempt.testId) ||
+              currentTest || {
                 id: lastAttempt.testId,
                 title: lastAttempt.testTitle,
                 topic: lastAttempt.testTopic,

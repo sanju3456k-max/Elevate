@@ -29,8 +29,9 @@ import {
 import type { MathTest, TestAttempt, UserProfile, TestHistoryEntry } from '../types';
 import type { User } from 'firebase/auth';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
+import { doesAttemptBelongToTestPaper, resolveAttemptsForTest } from '../utils/testIdentity';
 import { getCachedFullTest, getLocalLeaderboardEntries, getSynchronousCachedLeaderboard } from '../lib/firebase';
-import { isAttemptOmrMode, loadFullTestOnDemand, pruneAttemptsToFirstAndLast } from '../lib/storage';
+import { isAttemptOmrMode, loadFullTestOnDemand } from '../lib/storage';
 import { createShareUrlAsync, formatTestShareMessage } from '../utils/shareUtils';
 import { TestLeaderboardModal } from './TestLeaderboardModal';
 import { TestReportAnalysisView } from './TestReportAnalysisView';
@@ -138,104 +139,15 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
     id: 'test_detail_modal',
   });
 
-  // Group attempts by testId, normalized test identifier, and test title
-  const attemptsByTestId = useMemo(() => {
-    const map = new Map<string, TestAttempt[]>();
-    attempts.forEach((att) => {
-      if (!att) return;
-      if (att.testId) {
-        const list = map.get(att.testId) || [];
-        list.push(att);
-        map.set(att.testId, list);
-
-        const normId = att.testId.replace(/[-_]/g, '').toLowerCase();
-        if (normId !== att.testId) {
-          const normList = map.get(normId) || [];
-          normList.push(att);
-          map.set(normId, normList);
-        }
-      }
-      if (att.testTitle) {
-        const titleKey = `title:${att.testTitle.trim().toLowerCase()}`;
-        const titleList = map.get(titleKey) || [];
-        titleList.push(att);
-        map.set(titleKey, titleList);
-      }
-    });
-
-    map.forEach((list) => {
-      list.sort(
-        (a, b) =>
-          new Date(a.completedAt || a.createdAt || 0).getTime() -
-          new Date(b.completedAt || b.createdAt || 0).getTime()
-      );
-    });
-    return map;
-  }, [attempts]);
-
-  // Comprehensive resolver for test attempts
-  const testAttempts = useMemo(() => {
-    if (!test) return [];
-
-    let cloudHistoryEntry: TestHistoryEntry | null = null;
-    if (userProfile?.testHistories) {
-      const safeKey = (test.id || '').replace(/[./[\]*~#$]/g, '_');
-      if (userProfile.testHistories[safeKey]) {
-        cloudHistoryEntry = userProfile.testHistories[safeKey];
-      } else if (userProfile.testHistories[test.id]) {
-        cloudHistoryEntry = userProfile.testHistories[test.id];
-      } else {
-        const historiesList = (Object.values(userProfile.testHistories) as (TestHistoryEntry | undefined)[]) || [];
-        const found = historiesList.find((e): e is TestHistoryEntry => {
-          if (!e) return false;
-          if (e.testId === test.id) return true;
-          if (e.testTitle && test.title && e.testTitle.trim().toLowerCase() === test.title.trim().toLowerCase())
-            return true;
-          return false;
-        });
-        if (found) cloudHistoryEntry = found;
-      }
-    }
-
-    const directMatches = attemptsByTestId.get(test.id) || [];
-    const normId = test.id ? test.id.replace(/[-_]/g, '').toLowerCase() : '';
-    const normMatches = normId ? attemptsByTestId.get(normId) || [] : [];
-    const titleKey = test.title ? `title:${test.title.trim().toLowerCase()}` : '';
-    const titleMatches = titleKey ? attemptsByTestId.get(titleKey) || [] : [];
-
-    const fallbackMatches = (attempts || []).filter((att) => {
-      if (!att) return false;
-      const attId = (att.testId || '').trim();
-      const attNormId = attId.replace(/[-_]/g, '').toLowerCase();
-      if (attId && test.id && (attId === test.id || attNormId === normId)) return true;
-      if (att.testTitle && test.title && att.testTitle.trim().toLowerCase() === test.title.trim().toLowerCase())
-        return true;
-      return false;
-    });
-
-    const combinedMap = new Map<string, TestAttempt>();
-    if (cloudHistoryEntry?.firstAttempt?.id) {
-      combinedMap.set(cloudHistoryEntry.firstAttempt.id, cloudHistoryEntry.firstAttempt);
-    }
-    if (cloudHistoryEntry?.lastAttempt?.id) {
-      combinedMap.set(cloudHistoryEntry.lastAttempt.id, cloudHistoryEntry.lastAttempt);
-    }
-
-    [...directMatches, ...normMatches, ...titleMatches, ...fallbackMatches].forEach((att) => {
-      if (att && att.id && !combinedMap.has(att.id)) {
-        combinedMap.set(att.id, att);
-      }
-    });
-
-    const list = Array.from(combinedMap.values());
-    const { pruned } = pruneAttemptsToFirstAndLast(list);
-    pruned.sort(
-      (a, b) =>
-        new Date(a.completedAt || a.createdAt || 0).getTime() -
-        new Date(b.completedAt || b.createdAt || 0).getTime()
-    );
-    return pruned;
-  }, [test, userProfile, attempts, attemptsByTestId]);
+  // Comprehensive strict resolver for test attempts (testId + paperRevision, never conflated by title)
+  const {
+    attempts: testAttempts,
+    firstAttempt: first,
+    lastAttempt: last,
+    recordedAttemptCount,
+  } = useMemo(() => {
+    return resolveAttemptsForTest(test, attempts, userProfile);
+  }, [test, attempts, userProfile]);
 
   if (!test) return null;
 
@@ -259,11 +171,14 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
     }
   };
 
-  // Rank calculator for first attempt
+  // Rank calculator for first attempt (strictly scoped by test.id + paperRevision)
   const getAttemptRank = (att: TestAttempt) => {
     try {
       const targetId = test.id;
-      const cached = getSynchronousCachedLeaderboard(targetId) || getLocalLeaderboardEntries(targetId);
+      const rev = test.paperRevision;
+      const cached =
+        getSynchronousCachedLeaderboard(targetId, undefined, undefined, rev) ||
+        getLocalLeaderboardEntries(targetId, undefined, rev);
       let entries: any[] = [];
       if (Array.isArray(cached)) {
         entries = cached;
@@ -279,24 +194,6 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
     return null;
   };
 
-  const safeKey = (test.id || '').replace(/[./[\]*~#$]/g, '_');
-  const allHistories = (Object.values(userProfile?.testHistories || {}) as (TestHistoryEntry | undefined)[]) || [];
-  const cloudHistory =
-    userProfile?.testHistories?.[safeKey] ||
-    allHistories.find((e): e is TestHistoryEntry => {
-      if (!e) return false;
-      return (
-        e.testId === test.id ||
-        Boolean(e.testTitle && test.title && e.testTitle.trim().toLowerCase() === test.title.trim().toLowerCase())
-      );
-    }) ||
-    null;
-
-  const recordedAttemptCount = Math.max(cloudHistory?.attemptCount || 0, testAttempts.length);
-  const first = testAttempts.length > 0 ? testAttempts[0] : cloudHistory?.firstAttempt || null;
-  const rawLast = testAttempts.length > 1 ? testAttempts[testAttempts.length - 1] : cloudHistory?.lastAttempt || null;
-  const hasMultipleAttempts = Boolean(first && rawLast && first.id !== rawLast.id && recordedAttemptCount > 1);
-  const last = hasMultipleAttempts ? rawLast : null;
   const isAttempted = recordedAttemptCount > 0;
 
   const questionCount = (() => {
@@ -771,13 +668,19 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
       )}
 
       {/* Performance Report Analysis View */}
-      {selectedReportAttempt && (
-        typeof document !== 'undefined' ? (
+      {selectedReportAttempt && (() => {
+        const resolvedReportTest =
+          (test && doesAttemptBelongToTestPaper(selectedReportAttempt, test) ? test : null) ||
+          (selectedReportAttempt as any)?.test ||
+          allTests.find((t) => doesAttemptBelongToTestPaper(selectedReportAttempt, t)) ||
+          allTests.find((t) => t && t.id === selectedReportAttempt.testId) ||
+          { id: selectedReportAttempt.testId, title: selectedReportAttempt.testTitle, questions: [] };
+        return typeof document !== 'undefined' ? (
           createPortal(
             <TestReportAnalysisView
               attempt={selectedReportAttempt}
-              test={test || allTests.find((t) => (t && t.id && t.id === selectedReportAttempt.testId) || (t && t.title && t.title === selectedReportAttempt.testTitle)) || { id: selectedReportAttempt.testId, title: selectedReportAttempt.testTitle, questions: [] }}
-              allTests={allTests.length > 0 ? allTests : [test || { id: selectedReportAttempt.testId, title: selectedReportAttempt.testTitle, questions: [] }]}
+              test={resolvedReportTest}
+              allTests={allTests.length > 0 ? allTests : [resolvedReportTest]}
               isFirstAttempt={testAttempts[0]?.id === selectedReportAttempt.id}
               onClose={() => setSelectedReportAttempt(null)}
               onRetakeTest={(t, m) => {
@@ -796,8 +699,8 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
         ) : (
           <TestReportAnalysisView
             attempt={selectedReportAttempt}
-            test={test || allTests.find((t) => (t && t.id && t.id === selectedReportAttempt.testId) || (t && t.title && t.title === selectedReportAttempt.testTitle)) || { id: selectedReportAttempt.testId, title: selectedReportAttempt.testTitle, questions: [] }}
-            allTests={allTests.length > 0 ? allTests : [test || { id: selectedReportAttempt.testId, title: selectedReportAttempt.testTitle, questions: [] }]}
+            test={resolvedReportTest}
+            allTests={allTests.length > 0 ? allTests : [resolvedReportTest]}
             isFirstAttempt={testAttempts[0]?.id === selectedReportAttempt.id}
             onClose={() => setSelectedReportAttempt(null)}
             onRetakeTest={(t, m) => {
@@ -811,8 +714,8 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
               onViewAttemptResult?.(att);
             }}
           />
-        )
-      )}
+        );
+      })()}
     </>
   );
 };

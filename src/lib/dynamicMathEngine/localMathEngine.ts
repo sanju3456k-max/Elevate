@@ -76,29 +76,38 @@ export function interpolateVariables(
 ): string {
   if (!template) return '';
 
-  // 0. Strip silent inline declarations {#var = ...} or [#var: ...] cleanly without printing
+  // 0. Strip silent inline declarations {#var = ...}, {#var in [...]}, [#var: ...] cleanly without printing
   let result = template.replace(
-    /[ \t]*(?:\{|\[)#([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g,
+    /[ \t]*\{#([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*[:=]\s*|\s+(?=in\s*\[))([^}]+)\}/g,
+    ''
+  );
+  result = result.replace(
+    /[ \t]*\[#([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^\]]+)\]/g,
     ''
   );
 
-  // 1. Handle visible inline definitions: {name = val}, {name: range}, [name: val]
-  result = result.replace(
-    /(?:\{|\[)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g,
-    (match, key, defaultVal) => {
-      if (scope[key] !== undefined && !isRangeOrSetSpec(scope[key])) {
-        const val = scope[key];
-        return typeof val === 'number' ? formatMathNumber(val) : String(val);
-      }
-      const trimmedDefault = defaultVal.trim();
-      const deterministicVal = getDeterministicDefaultFromSpec(trimmedDefault, scope);
-      if (deterministicVal !== null) {
-        return typeof deterministicVal === 'number'
-          ? formatMathNumber(deterministicVal)
-          : String(deterministicVal);
-      }
-      return isRangeOrSetSpec(trimmedDefault) ? match : trimmedDefault;
+  // 1. Handle visible inline definitions: {name = val}, {name: range}, {name in [...]}, [name: val]
+  const resolveInlineDef = (match: string, key: string, defaultVal: string) => {
+    if (scope[key] !== undefined && !isRangeOrSetSpec(scope[key])) {
+      const val = scope[key];
+      return typeof val === 'number' ? formatMathNumber(val) : String(val);
     }
+    const trimmedDefault = defaultVal.trim();
+    const deterministicVal = getDeterministicDefaultFromSpec(trimmedDefault, scope);
+    if (deterministicVal !== null) {
+      return typeof deterministicVal === 'number'
+        ? formatMathNumber(deterministicVal)
+        : String(deterministicVal);
+    }
+    return isRangeOrSetSpec(trimmedDefault) ? match : trimmedDefault;
+  };
+  result = result.replace(
+    /\{([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*[:=]\s*|\s+(?=in\s*\[))([^}]+)\}/g,
+    (match, key, defaultVal) => resolveInlineDef(match, key, defaultVal)
+  );
+  result = result.replace(
+    /\[([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^\]]+)\]/g,
+    (match, key, defaultVal) => resolveInlineDef(match, key, defaultVal)
   );
 
   // 2. Handle plain placeholders: {name} or [name] (variable must start with [a-zA-Z_])
@@ -292,8 +301,10 @@ function randIntInRange(min: number, max: number, step: number, rng: () => numbe
 
 function hasInlineTemplateSyntax(text?: string): boolean {
   if (!text) return false;
-  if (/\{#?[a-zA-Z_][a-zA-Z0-9_]*(?:\s*[:=]\s*[^}]+)?\}/.test(text)) return true;
-  if (/\{[^{}]*[a-zA-Z_][a-zA-Z0-9_]*[^{}]*[\+\-\*\/\%\^\(\)][^{}]*\}/.test(text) && !/\\(?:frac|sqrt|text|sin|cos|tan|log|lim|sum|prod|int)\{/.test(text)) {
+  // Ignore LaTeX commands like \text{Area}, \frac{a}{b}, \sqrt{x}
+  const withoutLatex = text.replace(/\\[a-zA-Z]+\s*(?:\{[^{}]*\})+/g, ' ');
+  if (/\{#?[a-zA-Z_][a-zA-Z0-9_]*(?:\s*(?:[:=]|in\s*\[)\s*[^}]+)?\}/.test(withoutLatex)) return true;
+  if (/\{[^{}]*[a-zA-Z_][a-zA-Z0-9_]*[^{}]*[\+\-\*\/\%\^\(\)][^{}]*\}/.test(withoutLatex)) {
     return true;
   }
   return false;
@@ -380,13 +391,74 @@ export function instantiateQuestion(
   }
 
   if (Object.keys(effectiveFormulaVars).length > 0) {
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const rng = createRandom(baseSeed + attempt * 7919);
-      const newScope: Record<string, number | string> = {
-        ...(q.fixedVars || {}),
-      };
+    // Separate range/set specs (sampled cleanly across topological passes for dependent bounds like `1 to (a - 1)`)
+    // from pure formula expressions (`fav = 6 - k`), and never pre-seed stale baseline fixedVars for formula keys.
+    const rangeEntries: Array<[string, string]> = [];
+    const formulaEntries: Array<[string, string]> = [];
+    for (const [k, def] of Object.entries(effectiveFormulaVars)) {
+      if (isRangeOrSetSpec(def)) {
+        rangeEntries.push([k, def]);
+      } else {
+        formulaEntries.push([k, def]);
+      }
+    }
 
-      for (const [varName, varDef] of Object.entries(effectiveFormulaVars)) {
+    const baselineText = optObj.preferFreshVariation
+      ? interpolateQuestionWithFixedVars(q).text
+      : '';
+    let firstValidCandidate: MathQuestion | null = null;
+    const maxAttempts = optObj.preferFreshVariation ? 14 : 10;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const rng = createRandom(baseSeed + attempt * 7919);
+      const newScope: Record<string, number | string> = {};
+      for (const [fk, fv] of Object.entries(q.fixedVars || {})) {
+        if (effectiveFormulaVars[fk] === undefined) {
+          newScope[fk] = fv;
+        }
+      }
+
+      // Multi-pass topological sampling so independent vars (e.g. `a`) resolve before dependent bounds (`b: 1 to (a - 1)`)
+      let pendingRanges = [...rangeEntries];
+      for (let pass = 0; pass < 4 && pendingRanges.length > 0; pass++) {
+        const nextRanges: Array<[string, string]> = [];
+        let progressed = false;
+        for (const [varName, varDef] of pendingRanges) {
+          const spec = parseRangeSpec(varDef, difficulty, newScope);
+          if (spec && !(spec.kind === 'range' && spec.unresolvedBounds)) {
+            const candidates = generateRangeCandidates(spec);
+            if (candidates.length > 0) {
+              newScope[varName] = pickRandom(candidates, rng);
+              progressed = true;
+              continue;
+            }
+          }
+          nextRanges.push([varName, varDef]);
+        }
+        pendingRanges = nextRanges;
+        if (!progressed) break;
+      }
+      for (const [varName, varDef] of pendingRanges) {
+        newScope[varName] = sampleVariableValue(varDef, difficulty, newScope, rng);
+      }
+
+      // Multi-pass formula evaluation after ranges are sampled
+      let pendingFormulas = [...formulaEntries];
+      for (let pass = 0; pass < 4 && pendingFormulas.length > 0; pass++) {
+        const nextFormulas: Array<[string, string]> = [];
+        let progressed = false;
+        for (const [varName, varDef] of pendingFormulas) {
+          if (canEvaluateTemplateExpr(varDef, newScope)) {
+            newScope[varName] = sampleVariableValue(varDef, difficulty, newScope, rng);
+            progressed = true;
+          } else {
+            nextFormulas.push([varName, varDef]);
+          }
+        }
+        pendingFormulas = nextFormulas;
+        if (!progressed) break;
+      }
+      for (const [varName, varDef] of pendingFormulas) {
         newScope[varName] = sampleVariableValue(varDef, difficulty, newScope, rng);
       }
 
@@ -398,22 +470,32 @@ export function instantiateQuestion(
         isMetaOption(opt) ? opt : interpolateVariables(opt, newScope)
       );
 
-      // Collision guard: ensure all 4 options are distinct
+      // Collision guard: ensure all options are distinct
       if (!validateDistinctOptions(renderedOptions)) continue;
 
       const renderedText = interpolateVariables(q.text, newScope);
       const renderedExplanation = interpolateVariables(q.explanation || q.solution || '', newScope);
       const renderedHint = q.hint ? interpolateVariables(q.hint, newScope) : undefined;
 
-      return {
+      const built: MathQuestion = {
         ...q,
         text: renderedText,
         options: renderedOptions,
         explanation: renderedExplanation,
         solution: renderedExplanation,
         hint: renderedHint,
+        fixedVars: { ...newScope },
         isDynamic: true,
       };
+
+      if (!firstValidCandidate) firstValidCandidate = built;
+      if (!baselineText || renderedText !== baselineText) {
+        return built;
+      }
+    }
+
+    if (firstValidCandidate) {
+      return firstValidCandidate;
     }
   }
 
@@ -642,7 +724,7 @@ export function instantiateQuestion(
       explanation: renderedExplanation,
       solution: renderedExplanation,
       hint: renderedHint,
-      fixedVars: rawFixedVars,
+      fixedVars: { ...newScope },
       isDynamic: true,
     };
   }

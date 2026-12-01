@@ -95,6 +95,8 @@ export interface MathTest {
   _syncStatus?: 'synced' | 'pending' | 'failed';
   workspaceId?: string;
   ownerEmail?: string;
+  paperSignature?: string;
+  paperRevision?: number;
 }
 
 export interface UserCustomNote {
@@ -324,6 +326,8 @@ export interface TestAttempt {
   correctCount?: number;
   incorrectCount?: number;
   unansweredCount?: number;
+  paperSignature?: string;
+  paperRevision?: number;
 }
 
 export interface OmrBubbleReading {
@@ -448,6 +452,8 @@ export interface AppSettings {
 export interface TestHistoryEntry {
   testId: string;
   testTitle?: string;
+  paperSignature?: string;
+  paperRevision?: number;
   firstAttempt: TestAttempt;
   lastAttempt: TestAttempt;
   attemptCount: number;
@@ -469,6 +475,7 @@ export interface UserProfile {
   statsRollup?: StatsRollup;
   settings?: AppSettings;
   testHistories?: Record<string, TestHistoryEntry>;
+  completedRemedialIds?: Record<string, { score: number; percentage: number; completedAt: string }>;
   notes?: Record<string, any>;
   bookmarks?: Record<string, any>;
   chatSessions?: Record<string, any>;
@@ -525,7 +532,15 @@ export interface AssignedRemedialTest {
   isUnassigned?: boolean;
   unassignedAt?: string;
   isDynamic?: boolean;
+  difficulty?: DifficultyLevel;
+  batchId?: string;
+  sourceBatchId?: string;
+  isGuest?: boolean;
   workspaceId?: string;
+  isSharedDirective?: boolean;
+  targetScope?: 'cohort' | 'batch' | 'selected';
+  targetStudentIds?: string[];
+  updatedAt?: string;
 }
 
 export interface ParsedAppAction {

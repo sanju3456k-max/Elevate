@@ -11,6 +11,7 @@ import {
 import { triggerBlobDownload, triggerSystemPrint } from '../lib/omrPrintDownload';
 import { setAppThemeColor } from '../lib/appThemeColor';
 import { syncNativeStatusBarTheme } from '../lib/nativeHardwareBridge';
+import { computePaperStructureSignature, resolveTestPaperVersion } from '../utils/testIdentity';
 import { 
   Save, 
   Eye, 
@@ -608,6 +609,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
   // Save Confirmation Modal State
   const [isSaveConfirmModalOpen, setIsSaveConfirmModalOpen] = useState<boolean>(false);
+  const [forceNewPaperVersion, setForceNewPaperVersion] = useState<boolean>(false);
   const [diagramModalTarget, setDiagramModalTarget] = useState<{
     isOpen: boolean;
     targetType: 'question' | 'option' | 'explanation';
@@ -2419,6 +2421,8 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         timeLimitMinutes: importedTime,
         passingScorePercentage: importedPassing,
         questions: normalizedImportedQs,
+        paperSignature: computePaperStructureSignature(normalizedImportedQs),
+        paperRevision: 1,
         authorId: currentUser?.uid || auth.currentUser?.uid || getCachedAuthUser()?.uid || 'local-user',
         authorName: currentUser?.displayName || auth.currentUser?.displayName || getCachedAuthUser()?.displayName || 'Teacher',
         isPublic: true,
@@ -2538,6 +2542,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         setErrorMessage('Please include at least 1 question.');
         return;
       }
+      setForceNewPaperVersion(false);
       setIsSaveConfirmModalOpen(true);
     } catch {
       setErrorMessage('Cannot save: test code syntax is invalid. Please fix errors before saving.');
@@ -2562,8 +2567,13 @@ export const TestEditor: React.FC<TestEditorProps> = ({
           })
         : questions.map((q, idx) => normalizeQuestion(q, idx));
 
+      const existingTarget = editingTestId
+        ? allTests.find((t) => t.id === editingTestId) || (initialTest?.id === editingTestId ? initialTest : null)
+        : null;
+      const versionInfo = resolveTestPaperVersion(normalizedQs, existingTarget, forceNewPaperVersion);
+
       const testPayload: MathTest = {
-        id: editingTestId || `test-${Date.now()}`,
+        id: editingTestId || `test-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         title: (parsed.title || title || 'New Mathematics Assessment').trim(),
         description: parsed.description?.trim() || 'Curated mock assessment with derivations.',
         topic: finalTopic,
@@ -2572,17 +2582,24 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         timeLimitMinutes: mins,
         passingScorePercentage: typeof parsed.passingScorePercentage === 'number' ? parsed.passingScorePercentage : 60,
         questions: normalizedQs,
+        paperSignature: versionInfo.paperSignature,
+        paperRevision: versionInfo.paperRevision,
         authorId: currentUser?.uid || auth.currentUser?.uid || getCachedAuthUser()?.uid || 'local-user',
         authorName: currentUser?.displayName || auth.currentUser?.displayName || getCachedAuthUser()?.displayName || 'Teacher',
         isPublic: true,
-        createdAt: initialTest?.createdAt || new Date().toISOString(),
+        createdAt: initialTest?.createdAt || existingTarget?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
       saveCustomTopic(finalTopic);
       setIsSaveConfirmModalOpen(false);
+      setForceNewPaperVersion(false);
       setEditingTestId(testPayload.id);
       onSaveTest(testPayload);
-      setSaveSuccessNotice(`Assessment "${testPayload.title}" saved successfully!`);
+      setSaveSuccessNotice(
+        versionInfo.didBumpRevision
+          ? `Assessment "${testPayload.title}" saved as Paper v${versionInfo.paperRevision} (isolated history & leaderboard)!`
+          : `Assessment "${testPayload.title}" saved successfully!`
+      );
       setTimeout(() => setSaveSuccessNotice(''), 3500);
     } catch (err: any) {
       setErrorMessage(`Save failed: ${err.message}`);
@@ -4868,6 +4885,22 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               <p className="text-xs text-slate-500 dark:text-zinc-400">
                 Are you sure you want to save "{title}"? All changes will be updated successfully.
               </p>
+              {editingTestId && (
+                <label className="flex items-start gap-2.5 text-left p-3 rounded-2xl bg-[#f0f4f9] dark:bg-[#17191f] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={forceNewPaperVersion}
+                    onChange={(e) => setForceNewPaperVersion(e.target.checked)}
+                    className="mt-0.5 rounded border-0 text-[#0b57d0] focus:ring-0"
+                  />
+                  <span className="text-[11px] leading-snug text-[#1f1f1f] dark:text-[#e3e3e3]">
+                    <strong className="font-semibold block">Start New Paper Version</strong>
+                    <span className="text-[#5e5e5e] dark:text-[#9aa0a6]">
+                      Isolate new attempts, solutions & leaderboard from prior attempts (auto-enabled if questions/answers changed).
+                    </span>
+                  </span>
+                </label>
+              )}
               <div className="flex items-center gap-2 pt-2">
                 <button
                   type="button"

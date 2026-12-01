@@ -53,6 +53,7 @@ export interface DynamicGenerationOptions {
   difficulty?: DifficultyLevel;
   seed?: number;
   preserveFixedOptionPosition?: boolean;
+  preferFreshVariation?: boolean;
 }
 
 export interface DynamicInstanceResult {

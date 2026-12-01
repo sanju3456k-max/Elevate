@@ -114,6 +114,33 @@ export const SAMPLE_DYNAMIC_TEST_QUESTIONS: MathQuestion[] = [
     isDynamic: true,
     points: 4,
   },
+  {
+    id: 'q5',
+    text: 'If a prime number $p = {p in [2, 3, 5, 7]}$ and an even integer $c = {c: 2 to 6 even}$ are chosen, what is the value of $p^2 + c$?',
+    topic: 'Number Theory & Algebra',
+    subtopic: 'Prime Sets & Even Filters',
+    type: 'mcq',
+    options: [
+      '{p * p + c}',
+      '{p * p + c + 1}',
+      '{p * p + c - 1}',
+      '{p * p + 2 * c}',
+    ],
+    correctAnswer: 'A',
+    correctOptionIndex: 0,
+    explanation: 'Substitute $p = {p}$ and $c = {c}$ into $p^2 + c$: $({p})^2 + {c} = {p * p} + {c} = {p * p + c}$.',
+    hint: 'Square p first, then add the even value c.',
+    fixedVars: {
+      p: 5,
+      c: 4,
+    },
+    formulaVars: {
+      p: 'in [2, 3, 5, 7]',
+      c: '2 to 6 even',
+    },
+    isDynamic: true,
+    points: 4,
+  },
 ];
 
 /**
@@ -326,8 +353,8 @@ export function extractInlineVariables(
     return `{${key}}`;
   };
 
-  // 1. Matches {name = val}, {name: val}, {#name = val}
-  let result = text.replace(/\{(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}]+)\}/g, (match, silent, key, valStr) =>
+  // 1. Matches {name = val}, {name: val}, {#name = val}, {name in [...]}
+  let result = text.replace(/\{(#?)([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*[:=]\s*|\s+(?=in\s*\[))([^}]+)\}/g, (match, silent, key, valStr) =>
     handleMatch(match, silent, key, valStr)
   );
 
@@ -632,11 +659,13 @@ export function parseQuestionFromText(rawBlock: string, fallbackTopic?: string, 
   // Fixed variables & pattern-based Static vs Dynamic inference (no Type: line required)
   const hasFixedVars = Object.keys(fixedVars).length > 0;
   const hasFormulaVars = Object.keys(formulaVars).length > 0;
-  const hasInlineVarPattern = [qText, ...cleanedOptions].some((field) =>
-    /\{#?[a-zA-Z_][a-zA-Z0-9_]*(?:\s*[:=]\s*[^}]+)?\}/.test(field) ||
-    (/\{[^{}]*[a-zA-Z_][a-zA-Z0-9_]*[^{}]*[\+\-\*\/\%\^\(\)][^{}]*\}/.test(field) &&
-      !/\\(?:frac|sqrt|text|sin|cos|tan|log|lim|sum|prod|int)\{/.test(field))
-  );
+  const hasInlineVarPattern = [qText, ...cleanedOptions].some((field) => {
+    const withoutLatex = (field || '').replace(/\\[a-zA-Z]+\s*(?:\{[^{}]*\})+/g, ' ');
+    return (
+      /\{#?[a-zA-Z_][a-zA-Z0-9_]*(?:\s*(?:[:=]|in\s*\[)\s*[^}]+)?\}/.test(withoutLatex) ||
+      /\{[^{}]*[a-zA-Z_][a-zA-Z0-9_]*[^{}]*[\+\-\*\/\%\^\(\)][^{}]*\}/.test(withoutLatex)
+    );
+  });
 
   if (isExplicitStatic) {
     question.isStatic = true;

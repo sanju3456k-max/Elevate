@@ -1,4 +1,5 @@
 import type { MathTest, TestAttempt, ActiveTestSession } from '../types';
+import { getTestHistoryStorageKey } from '../utils/testIdentity';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
 import { fetchTestFromAllCatalogs, hydrateQuestionsForTest } from './questionCatalogService';
 import { 
@@ -1041,7 +1042,7 @@ export function pruneAttemptsToFirstAndLast(attempts: TestAttempt[]): {
   const byTestId = new Map<string, TestAttempt[]>();
   attempts.forEach((a) => {
     if (!a || !a.id) return;
-    const tId = a.testId || 'unknown';
+    const tId = getTestHistoryStorageKey(a.testId || 'unknown', a.paperRevision);
     if (!byTestId.has(tId)) {
       byTestId.set(tId, []);
     }

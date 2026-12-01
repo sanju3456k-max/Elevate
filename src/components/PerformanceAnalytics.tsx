@@ -57,6 +57,7 @@ import type { TestAttempt, MathTest, MathQuestion, UserProfile, TopicStatRollup 
 import type { User } from 'firebase/auth';
 import { isAttemptOmrMode, type CachedAuthUser } from '../lib/storage';
 import { getLocalLeaderboardEntries, fetchTestLeaderboard } from '../lib/firebase';
+import { doesAttemptBelongToTestPaper, getStrictLeaderboardId, getTestHistoryStorageKey } from '../utils/testIdentity';
 import { TestReportAnalysisView } from './TestReportAnalysisView';
 import { APP_STYLES } from './ui/AppStyles';
 import { useApp } from '../lms/LmsContext';
@@ -256,16 +257,21 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
   // Asynchronously resolve leaderboard ranks for test history cards
   useEffect(() => {
     let isMounted = true;
-    const testKeys = new Set<string>();
+    const testMetaByKey = new Map<string, { testId: string; testTitle?: string; paperRevision?: number }>();
     attempts.forEach(a => {
-      const key = `${a.testId || ''}:::${a.testTitle || ''}`;
-      testKeys.add(key);
+      const key = getStrictLeaderboardId(a.testId || '', a.paperRevision);
+      if (!testMetaByKey.has(key)) {
+        testMetaByKey.set(key, {
+          testId: a.testId || '',
+          testTitle: a.testTitle,
+          paperRevision: a.paperRevision,
+        });
+      }
     });
 
-    testKeys.forEach(async (key) => {
-      const [testId, testTitle] = key.split(':::');
+    testMetaByKey.forEach(async ({ testId, testTitle, paperRevision }, key) => {
       try {
-        const summary = await fetchTestLeaderboard(testId, testTitle);
+        const summary = await fetchTestLeaderboard(testId, testTitle, false, paperRevision);
         if (!isMounted || !summary) return;
 
         let rank = summary.currentUserRank;
@@ -360,7 +366,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
       const testAttemptsMap = new Map<string, TestAttempt[]>();
       attempts.forEach((att) => {
         localTime += att.timeSpentSeconds || 0; // Cumulative practice duration across all attempts is preserved
-        const canonicalKey = (att.testId || att.testTitle || 'unknown').trim();
+        const canonicalKey = getTestHistoryStorageKey(att.testId || 'unknown', att.paperRevision);
         let list = testAttemptsMap.get(canonicalKey);
         if (!list) {
           list = [];
@@ -387,7 +393,10 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
           timeSpentSeconds?: number; 
         }[];
         
-        const foundTest = tests.find(t => (t && t.id && t.id === latestAtt.testId) || (t && t.title && t.title === latestAtt.testTitle));
+        const foundTest =
+          (latestAtt as any)?.test ||
+          tests.find((t) => doesAttemptBelongToTestPaper(latestAtt, t)) ||
+          tests.find((t) => t && t.id && t.id === latestAtt.testId);
         const testCategory = foundTest?.topic || latestAtt.testTopic || 'General Mathematics';
         const questionsList: MathQuestion[] = Array.isArray(foundTest?.questions) && foundTest.questions.length > 0
           ? foundTest.questions
@@ -537,19 +546,23 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
     const groupMap = new Map<string, {
       groupKey: string;
       testId: string;
+      paperRevision?: number;
       testTitle: string;
       testTopic: string;
       attempts: TestAttempt[];
     }>();
 
     attempts.forEach((att) => {
-      const canonicalKey = (att.testId || att.testTitle || 'unknown').trim();
+      const canonicalKey = getTestHistoryStorageKey(att.testId || 'unknown', att.paperRevision);
       let group = groupMap.get(canonicalKey);
       if (!group) {
-        const foundTest = tests.find((t) => (t && t.id && t.id === att.testId) || (t && t.title && t.title === att.testTitle));
+        const foundTest =
+          tests.find((t) => doesAttemptBelongToTestPaper(att, t)) ||
+          tests.find((t) => t && t.id && t.id === att.testId);
         group = {
           groupKey: canonicalKey,
           testId: att.testId || foundTest?.id || '',
+          paperRevision: att.paperRevision || foundTest?.paperRevision,
           testTitle: att.testTitle || foundTest?.title || 'Mock Test',
           testTopic: foundTest?.topic || att.testTopic || 'General Mathematics',
           attempts: [],
@@ -575,6 +588,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
       return {
         groupKey: g.groupKey,
         testId: g.testId,
+        paperRevision: g.paperRevision,
         testTitle: g.testTitle,
         testTopic: g.testTopic,
         attempts: sortedDesc,
@@ -615,13 +629,13 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
     return filtered;
   }, [attempts, tests, selectedTopicFilter, sortBy]);
 
-  // Helper to resolve verified leaderboard rank from first attempt
-  const getFirstAttemptRank = (group: { testId: string; testTitle: string; firstAttempt: TestAttempt }) => {
-    const key = `${group.testId || ''}:::${group.testTitle || ''}`;
+  // Helper to resolve verified leaderboard rank from first attempt (strictly by testId + paperRevision)
+  const getFirstAttemptRank = (group: { testId: string; paperRevision?: number; testTitle: string; firstAttempt: TestAttempt }) => {
+    const key = getStrictLeaderboardId(group.testId || '', group.paperRevision ?? group.firstAttempt.paperRevision);
     if (testRanks[key]) {
       return testRanks[key];
     }
-    const entries = getLocalLeaderboardEntries(group.testId, group.testTitle);
+    const entries = getLocalLeaderboardEntries(group.testId, group.testTitle, group.paperRevision ?? group.firstAttempt.paperRevision);
     const uid = group.firstAttempt.userId || currentUser?.uid;
     const uname = group.firstAttempt.userName || currentUser?.displayName;
     let list = [...entries];
@@ -701,17 +715,21 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
   if (selectedReportAttempt) {
     const parentGroup = groupedTestHistory.find(g => 
       g.attempts.some(a => a.id === selectedReportAttempt.id) ||
-      g.testId === selectedReportAttempt.testId ||
-      (g.testTitle && selectedReportAttempt.testTitle && g.testTitle.toLowerCase() === selectedReportAttempt.testTitle.toLowerCase())
+      (g.testId === selectedReportAttempt.testId && (g.paperRevision || 1) === (selectedReportAttempt.paperRevision || 1))
     );
     const isFirst = parentGroup 
       ? parentGroup.firstAttempt.id === selectedReportAttempt.id || parentGroup.attempts.length <= 1
       : true;
 
+    const reportTest =
+      (selectedReportAttempt as any)?.test ||
+      tests.find((t) => doesAttemptBelongToTestPaper(selectedReportAttempt, t)) ||
+      tests.find((t) => t && t.id && t.id === selectedReportAttempt.testId);
+
     return (
       <TestReportAnalysisView
         attempt={selectedReportAttempt}
-        test={tests.find((t) => (t && t.id && t.id === selectedReportAttempt.testId) || (t && t.title && t.title === selectedReportAttempt.testTitle))}
+        test={reportTest}
         allTests={tests}
         isFirstAttempt={isFirst}
         onClose={() => setSelectedReportAttempt(null)}

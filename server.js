@@ -2872,7 +2872,23 @@ function evaluateFormula(expr, scope = {}) {
 }
 
 // src/lib/dynamicMathEngine/variableRangeParser.ts
-var INLINE_VAR_DEF_REGEX = /(?:\{|\[)(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g;
+var INLINE_VAR_DEF_REGEX = /\{(#?)([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*[:=]\s*|\s+(?=in\s*\[))([^}]+)\}|\[(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^\]]+)\]/g;
+function extractInlineVarDefMatches(content) {
+  const results = [];
+  if (!content || typeof content !== "string") return results;
+  INLINE_VAR_DEF_REGEX.lastIndex = 0;
+  let m;
+  while ((m = INLINE_VAR_DEF_REGEX.exec(content)) !== null) {
+    const isBrace = m[2] !== void 0;
+    results.push({
+      fullMatch: m[0],
+      silent: isBrace ? m[1] || "" : m[4] || "",
+      key: (isBrace ? m[2] : m[5]).trim(),
+      valStr: (isBrace ? m[3] : m[6]).trim()
+    });
+  }
+  return results;
+}
 var NUMERIC_LITERAL_REGEX = /^-?\d+(?:\.\d+)?$/;
 function resolveBoundValue(boundExpr, scope) {
   const trimmed = boundExpr.trim().replace(/^\((.*)\)$/, "$1").trim();
@@ -3104,11 +3120,7 @@ function scanInlineVarDefinitions(fields) {
   const inlineRangeKeys = /* @__PURE__ */ new Set();
   for (const field of fields) {
     if (typeof field !== "string" || !field) continue;
-    INLINE_VAR_DEF_REGEX.lastIndex = 0;
-    let m;
-    while ((m = INLINE_VAR_DEF_REGEX.exec(field)) !== null) {
-      const key = m[2].trim();
-      const valStr = m[3].trim();
+    for (const { key, valStr } of extractInlineVarDefMatches(field)) {
       if (!valStr) continue;
       if (isRangeOrSetSpec(valStr) || isFormulaOrRangeSpec(valStr)) {
         formulaVars[key] = valStr;
@@ -3334,6 +3346,7 @@ function buildCanonicalAiAuthoringPrompt(mode = "txt", variant = "both", targetT
   const staticOnlyRules = `SIMPLE STATIC VERSION RULES (Ignore all dynamic variables completely):
 - Purely conceptual, theorem/definition, proof, graphical interpretation, or invariant-answer questions (e.g., "probability of getting > 7 on a die is 0") MUST be kept strictly static.
 - Ignore "{var}" placeholders, ignore ranges, and DO NOT include a "Vars:" section \u2014 keep the question minimal and clean.
+- Standard LaTeX braces such as "$\\frac{3}{4}$" or "$\\text{Area}$" are automatically safe in Static questions and will NOT trigger dynamic mutation.
 - DO NOT write "Type: Static" \u2014 Elevate automatically classifies questions without variables as Static (0% mutation guarantee).
 - Always provide 4 strictly distinct MCQ options (A\u2013D), "Correct: <Letter>", clear LaTeX math ($...$), "Explanation:", and optional "Hint:".`;
   const dynamicRules = `DYNAMIC REMEDIAL VERSION RULES (Inline ranges + formulas + scalar Vars):
@@ -3343,11 +3356,12 @@ function buildCanonicalAiAuthoringPrompt(mode = "txt", variant = "both", targetT
    - Descending negative steps: "{k: 10 to 2 step -2}"
    - Filters: "{x: 2 to 20 even}", "{x: 1 to 19 odd}", "{p: prime 2 to 20}", "{x: 10 to 100 multiple 5}"
    - Dependent bounds: "{a: 6 to 10}" and "{b: 1 to (a - 1)}"
-   - Discrete value sets: "{p: in [2, 3, 5, 7]}", "{p: [2, 3, 5, 7]}", "{p: 2 | 3 | 5 | 7}"
+   - Discrete value sets: "{p: in [2, 3, 5, 7]}", "{p in [2, 3, 5, 7]}", "{p: [2, 3, 5, 7]}", "{p: 2 | 3 | 5 | 7}"
    - Silent declarations (leading "#"): "{#k = 1..4}" defines "k" dynamically without printing its number in the question sentence (e.g. "legs {3 * k} cm and {4 * k} cm {#k = 1..4}.").
 
 2. INLINE FORMULAS IN OPTIONS & EXPLANATION:
    - Compute correct answer and distractors dynamically inside A/B/C/D and Explanation using "{expression}" so all 4 options stay valid and never collide.
+   - ALWAYS keep function calls and math expressions INSIDE "{...}" (e.g. "{fraction(6 - k, 6)}", "{nCr(n, 2)}") \u2014 NEVER write bare function syntax outside braces like "fraction({n: 2..5}, 6)".
    - Supported functions ONLY (do NOT invent unsupported functions like integrate() or solve()):
      fraction(num, den), gcd(a, b), lcm(a, b), sqrt(x), cbrt(x), pow(a, b), mod(a, b), abs(x), sign(x), hypot(a, b), round(x, d), floor(x), ceil(x), min(a, b), max(a, b), factorial(n), nCr(n, r), nPr(n, r), ln(x), log10(x), exp(x), sin(deg), cos(deg), tan(deg), sinr(rad), cosr(rad), tanr(rad). Constants: pi, e.
    - Keep explanations synchronized with variables: e.g. "Distance = {s} \xD7 {t} = {s * t} km."

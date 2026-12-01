@@ -2,20 +2,23 @@ import {
   type MathTest, 
   type MathQuestion, 
   type TestAttempt, 
+  type UserProfile,
   type AssignedRemedialTest, 
   type QuestionPointer, 
   type RemedialFilterType,
+  type DifficultyLevel,
   type LeaderboardEntry,
   normalizeQuestions,
   checkIsOptionCorrect
 } from '../types';
-import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests, getAllDeletedTestIds } from './storage';
+import { doesAttemptBelongToTestPaper } from '../utils/testIdentity';
+import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests, loadScopedAttempts, getAllDeletedTestIds } from './storage';
 import { secureStorage } from './secureStorage';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
 import { syncBatchTestToFirestore } from './batchCloudSync';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
 import { getAllAttemptsAcrossAllUsersFromIndexedDB } from './indexedDbStorage';
-import { isQuestionDynamicEligible, instantiateQuestion } from './dynamicMathEngine';
+import { isQuestionDynamicEligible, instantiateQuestion, interpolateQuestionWithFixedVars } from './dynamicMathEngine';
 import { 
   auth, 
   db, 
@@ -66,8 +69,106 @@ export const AUTHORIZED_MASTER_EMAILS = [
 export const MASTER_PUBLISHED_TESTS_KEY = 'elevate_master_published_test_ids';
 export const GLOBAL_PUBLISHED_TESTS_KEY = 'elevate_global_published_tests';
 export const MASTER_DISPATCH_LEDGER_KEY = 'elevate_master_remedial_ledger';
+export const SHARED_REMEDIAL_DIRECTIVES_KEY = 'elevate_shared_remedial_directives_v1';
+export const REMEDIAL_COMPLETED_MAP_KEY = 'elevate_completed_remedial_map_v1';
+export const REMEDIAL_SYNC_TTL_MS = 5 * 60 * 1000; // 5-minute pull-on-open TTL cooldown
 export const ELEVATE_DELETED_REMEDIAL_IDS_KEY = 'elevate_deleted_remedial_ids';
 export const ELEVATE_MASTER_DISMISSED_LEDGER_IDS_KEY = 'elevate_master_dismissed_ledger_ids';
+
+function getDirectiveCloudTargetRef(directive: Partial<AssignedRemedialTest>) {
+  const bId = (directive.batchId || (directive as any).sourceBatchId || '').trim();
+  if (bId) {
+    return doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${bId.replace(/[/.[\]*~#$]/g, '_')}`, 'summary', 'directives');
+  }
+  return doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active');
+}
+
+export function getSharedRemedialDirectivesLocal(): AssignedRemedialTest[] {
+  try {
+    const raw = localStorage.getItem(SHARED_REMEDIAL_DIRECTIVES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    const list: AssignedRemedialTest[] = Array.isArray(parsed) ? parsed : Object.values(parsed || {});
+    const deletedIds = getDeletedRemedialIds();
+    return list.filter((d) => d && d.id && !deletedIds.has(d.id) && !d.isUnassigned);
+  } catch {
+    return [];
+  }
+}
+
+export function saveSharedRemedialDirectivesLocal(directives: AssignedRemedialTest[]): void {
+  try {
+    const byId = new Map<string, AssignedRemedialTest>();
+    directives.forEach((d) => {
+      if (d && d.id) byId.set(d.id, d);
+    });
+    localStorage.setItem(SHARED_REMEDIAL_DIRECTIVES_KEY, JSON.stringify(Array.from(byId.values())));
+  } catch {}
+}
+
+export function isDirectiveEligibleForStudent(
+  directive: AssignedRemedialTest,
+  studentId?: string | null,
+  studentEmail?: string | null,
+  enrolledBatchIds?: Set<string>
+): boolean {
+  if (!directive || directive.isUnassigned) return false;
+  const deletedIds = getDeletedRemedialIds();
+  if (deletedIds.has(directive.id)) return false;
+
+  const normUid = (studentId || '').trim();
+  const normEmail = (studentEmail || '').trim().toLowerCase();
+  const emailSlug = normEmail.replace(/[@.]/g, '_');
+
+  if (isMasterUser({ email: normEmail })) return true;
+
+  const isGuest = isGuestUser({ uid: normUid, email: normEmail });
+  const targetId = (directive.studentId || '').trim();
+  const targetEmail = (directive.studentEmail || '').trim().toLowerCase();
+  if (normUid && targetId && (targetId === normUid || targetId === emailSlug)) return true;
+  if (normEmail && (targetEmail === normEmail || targetId === normEmail || targetId === emailSlug)) return true;
+
+  if (!directive.isSharedDirective && targetId !== '*') {
+    return isGuest && Boolean((directive as any).isGuest) && Boolean(directive.batchId);
+  }
+
+  const batchId = (directive.batchId || (directive as any).sourceBatchId || '').trim();
+  const targetScope = directive.targetScope || (batchId ? 'batch' : 'cohort');
+  const targets = Array.isArray(directive.targetStudentIds) ? directive.targetStudentIds : [];
+
+  if (targetScope === 'selected' && targets.length > 0) {
+    return Boolean(
+      (normUid && targets.includes(normUid)) ||
+      (normEmail && targets.some((t) => t.toLowerCase() === normEmail || t === emailSlug))
+    );
+  }
+
+  if (batchId) {
+    if (enrolledBatchIds && enrolledBatchIds.size > 0 && enrolledBatchIds.has(batchId)) {
+      return true;
+    }
+    if (isGuest) return true;
+  }
+
+  if (targets.length > 0) {
+    return Boolean(
+      (normUid && targets.includes(normUid)) ||
+      (normEmail && targets.some((t) => t.toLowerCase() === normEmail || t === emailSlug)) ||
+      (targetScope === 'batch' && batchId && (!enrolledBatchIds || enrolledBatchIds.size === 0 || enrolledBatchIds.has(batchId)))
+    );
+  }
+
+  return targetScope === 'cohort' || targetScope === 'batch';
+}
+
+export function getLocalCompletedRemedialMap(): Record<string, { score: number; percentage: number; completedAt: string }> {
+  try {
+    const raw = localStorage.getItem(REMEDIAL_COMPLETED_MAP_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Scientific Part-Chunking & Automated Backup Rules
@@ -1043,35 +1144,27 @@ export async function markRemedialTestCompleted(
   score: number, 
   percentage: number
 ): Promise<void> {
+  const completedAt = new Date().toISOString();
+
+  // Save into local completion map (0 Firestore shared-doc writes / 0 snapshot fan-out)
+  try {
+    const completedMap = getLocalCompletedRemedialMap();
+    completedMap[assignmentId] = { score, percentage, completedAt };
+    localStorage.setItem(REMEDIAL_COMPLETED_MAP_KEY, JSON.stringify(completedMap));
+  } catch {}
+
   const assigned = getAssignedRemedialTestsForStudent(studentId);
   const target = assigned.find((a) => a.id === assignmentId);
   if (target) {
     target.isCompleted = true;
     target.completedScore = score;
     target.completedPercentage = percentage;
-    target.completedAt = new Date().toISOString();
+    target.completedAt = completedAt;
     saveAssignedRemedialTestForStudent(target);
+  }
 
-    // Sync only completion result back to Master Catalog
-    if (!isOfflineLocalOnlyMode() && auth.currentUser) {
-      try {
-        const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-        const snap = await getDoc(catalogDocRef).catch(() => null);
-        if (snap && snap.exists()) {
-          const data = snap.data();
-          const asgs = { ...(data.assignments || {}) };
-          if (asgs[assignmentId]) {
-            asgs[assignmentId].isCompleted = true;
-            asgs[assignmentId].completedScore = score;
-            asgs[assignmentId].completedPercentage = percentage;
-            asgs[assignmentId].completedAt = target.completedAt;
-            await setDoc(catalogDocRef, { assignments: asgs, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to sync remedial completion to cloud:', err);
-      }
-    }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { completedId: assignmentId } }));
   }
 }
 
@@ -1170,14 +1263,15 @@ export async function fetchMasterDispatchLedgerFromCloud(): Promise<AssignedReme
       merged.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
       localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(merged));
 
-      // AUTO-SYNC TO CLOUD: If local had items not yet in cloud catalog, upload merged ledger!
-      if (!isOfflineLocalOnlyMode() && merged.length > cloudLedger.length) {
+      // AUTO-SYNC TO CLOUD: Only push legacy non-shared items if needed; shared directives live in lightweight directive docs.
+      const nonSharedOnly = merged.filter((item) => !item.isSharedDirective);
+      if (!isOfflineLocalOnlyMode() && nonSharedOnly.length > cloudLedger.filter((c) => !c.isSharedDirective).length) {
         if (!auth.currentUser && typeof (auth as any).authStateReady === 'function') {
           await (auth as any).authStateReady().catch(() => {});
         }
         if (auth.currentUser) {
           const payload: Record<string, any> = {};
-          merged.forEach((item) => {
+          nonSharedOnly.forEach((item) => {
             payload[item.id] = sanitizeForFirestore({
               ...item,
               pointers: (item.pointers || []).map((p) => ({
@@ -1195,7 +1289,26 @@ export async function fetchMasterDispatchLedgerFromCloud(): Promise<AssignedReme
         }
       }
 
-      return merged;
+      // Merge any Shared Directives from cloud (MASTER_REMEDIAL_DIRECTIVES)
+      try {
+        const globalDirSnap = await getDoc(doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active')).catch(() => null);
+        if (globalDirSnap && globalDirSnap.exists()) {
+          const dData = globalDirSnap.data() || {};
+          const dirMap = dData.directives || {};
+          Object.values(dirMap).forEach((raw: any) => {
+            if (raw && raw.id && !deletedIds.has(raw.id) && !dismissedIds.has(raw.id) && !raw.deletedFromMaster) {
+              map.set(raw.id, raw as AssignedRemedialTest);
+            }
+          });
+        }
+      } catch {}
+
+      const finalMerged = Array.from(map.values()).sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+      localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(finalMerged));
+      saveSharedRemedialDirectivesLocal(finalMerged.filter((d) => d.isSharedDirective && !d.isUnassigned));
+      return finalMerged;
     } else if (!isOfflineLocalOnlyMode() && filteredLocal.length > 0) {
       // If cloud catalog did not exist yet, but local ledger has assignments, push local ledger to cloud!
       if (!auth.currentUser && typeof (auth as any).authStateReady === 'function') {
@@ -1248,6 +1361,13 @@ export async function toggleRemedialAssignmentStatus(
     // 1. Save updated ledger locally
     localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
 
+    // 1b. Update shared directives local store
+    if (item.isSharedDirective) {
+      const sharedList = getSharedRemedialDirectivesLocal().filter((d) => d.id !== assignmentId);
+      if (!newIsUnassigned) sharedList.unshift({ ...item, isUnassigned: false });
+      saveSharedRemedialDirectivesLocal(sharedList);
+    }
+
     // 2. Update local storage across ALL student keys
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -1282,15 +1402,38 @@ export async function toggleRemedialAssignmentStatus(
       }
     } catch {}
 
-    // When re-assigning, ensure student gets the assigned test
-    if (!newIsUnassigned) {
+    // When re-assigning non-shared assignment, ensure student gets the assigned test
+    if (!newIsUnassigned && !item.isSharedDirective) {
       saveAssignedRemedialTestForStudent({ ...item, isUnassigned: false });
     }
 
     // 3. Synchronize status with Firestore
     if (!isOfflineLocalOnlyMode() && auth.currentUser) {
-      try {
-        const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
+      if (item.isSharedDirective) {
+        try {
+          const targetRef = getDirectiveCloudTargetRef(item);
+          const nowIso = new Date().toISOString();
+          await setDoc(
+            targetRef,
+            {
+              directives: {
+                [assignmentId]: sanitizeForFirestore({
+                  ...item,
+                  isUnassigned: newIsUnassigned,
+                  ...(newIsUnassigned ? { unassignedAt: item.unassignedAt } : {}),
+                  updatedAt: nowIso,
+                }),
+              },
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          ).catch(() => {});
+        } catch (err) {
+          console.warn('Cloud sync for shared directive toggle notice:', err);
+        }
+      } else {
+        try {
+          const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
         
         // Fetch current catalog doc to update the assignments map accurately
         const catSnap = await getDoc(catalogDocRef).catch(() => null);
@@ -1363,8 +1506,9 @@ export async function toggleRemedialAssignmentStatus(
             updatedAt: new Date().toISOString(),
           }, { merge: true }).catch(() => {});
         }
-      } catch (err) {
-        console.warn('Cloud sync for toggle remedial status notice:', err);
+        } catch (err) {
+          console.warn('Cloud sync for toggle remedial status notice:', err);
+        }
       }
     }
 
@@ -1450,7 +1594,8 @@ export async function deleteRemedialAssignment(
     // 0. Add to persistent blacklist so it can never be resurrected from cloud or cache
     recordDeletedRemedialId(assignmentId);
 
-    // 2. Remove from student's local storage keys
+    // 2. Remove from shared directives + student local storage keys
+    saveSharedRemedialDirectivesLocal(getSharedRemedialDirectivesLocal().filter((d) => d.id !== assignmentId));
     removeAssignedRemedialTestForStudent(assignmentId, sId);
     if (sEmail) {
       removeAssignedRemedialTestForStudent(assignmentId, sEmail);
@@ -1458,11 +1603,27 @@ export async function deleteRemedialAssignment(
       removeAssignedRemedialTestForStudent(assignmentId, emailSlug);
     }
 
-    // 3. Cloud Firestore deletion
+    // 3. Cloud Firestore deletion (1 write for Shared Directive; legacy fallback otherwise)
     if (!isOfflineLocalOnlyMode() && auth.currentUser) {
-      try {
-        // A. Delete from MASTER_REMEDIAL_CATALOG
-        const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
+      if (targetItem?.isSharedDirective) {
+        try {
+          const targetRef = getDirectiveCloudTargetRef(targetItem);
+          await updateDoc(targetRef, {
+            [`directives.${assignmentId}`]: deleteField(),
+            updatedAt: new Date().toISOString(),
+          }).catch(async () => {
+            const snap = await getDoc(targetRef).catch(() => null);
+            if (snap && snap.exists()) {
+              const cur = { ...(snap.data()?.directives || {}) };
+              delete cur[assignmentId];
+              await setDoc(targetRef, { directives: cur, updatedAt: new Date().toISOString() }).catch(() => {});
+            }
+          });
+        } catch {}
+      } else {
+        try {
+          // A. Delete from MASTER_REMEDIAL_CATALOG
+          const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
         const catSnap = await getDoc(catalogDocRef).catch(() => null);
         if (catSnap && catSnap.exists()) {
           const catData = catSnap.data();
@@ -1515,8 +1676,9 @@ export async function deleteRemedialAssignment(
             await setDoc(emailDocRef, { assignments: sanitizeForFirestore(asgs), updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
           }
         }
-      } catch (err) {
-        console.warn('Cloud deletion of remedial assignment notice:', err);
+        } catch (err) {
+          console.warn('Cloud deletion of remedial assignment notice:', err);
+        }
       }
     }
 
@@ -1577,7 +1739,8 @@ export async function deleteAllRemedialAssignments(
     return { count };
   }
 
-  // scope === 'both': Purge from all student keys
+  // scope === 'both': Purge from all local shared directive + student keys
+  saveSharedRemedialDirectivesLocal([]);
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (k && k.startsWith('elevate_assigned_tests_')) {
@@ -1585,11 +1748,27 @@ export async function deleteAllRemedialAssignments(
     }
   }
 
-  // Clean cloud catalog
+  // Clean cloud directives + legacy catalog
   if (!isOfflineLocalOnlyMode() && auth.currentUser) {
     try {
+      const nowIso = new Date().toISOString();
+      const batchTargets = new Set<string>();
+      ledger.forEach((a) => {
+        const bId = (a.batchId || (a as any).sourceBatchId || '').trim();
+        if (bId) batchTargets.add(bId);
+      });
+      await setDoc(doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active'), {
+        directives: {},
+        updatedAt: nowIso,
+      }).catch(() => {});
+      for (const bId of batchTargets) {
+        await setDoc(doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${bId.replace(/[/.[\]*~#$]/g, '_')}`, 'summary', 'directives'), {
+          directives: {},
+          updatedAt: nowIso,
+        }).catch(() => {});
+      }
       const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-      await setDoc(catalogDocRef, { assignments: {}, updatedAt: new Date().toISOString() });
+      await setDoc(catalogDocRef, { assignments: {}, updatedAt: nowIso }).catch(() => {});
     } catch {}
   }
 
@@ -1602,39 +1781,13 @@ export async function deleteAllRemedialAssignments(
 }
 
 /**
- * Highly resilient attempt-to-test matcher.
- * Matches by exact ID, canonical leaderboard ID, normalized title, or slug.
+ * Strict attempt-to-test matcher for cohort diagnostics & remedial extraction.
+ * Requires matching testId (and paperRevision/paperSignature when present).
+ * Never conflates distinct tests with identical or similar titles.
  */
 export function doesAttemptMatchTest(att: TestAttempt, test: MathTest): boolean {
   if (!att || !test) return false;
-
-  // 1. Direct ID match
-  if (att.testId && test.id && att.testId === test.id) return true;
-
-  // 2. Canonical Leaderboard ID match
-  const testCanonical = getCanonicalLeaderboardId(test.id, test.title);
-  const attCanonical = getCanonicalLeaderboardId(att.testId, att.testTitle);
-  if (testCanonical && (att.testId === testCanonical || attCanonical === testCanonical)) return true;
-
-  // 3. Normalized Title match
-  const normTitleTest = (test.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const normTitleAtt = (att.testTitle || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (normTitleTest && normTitleAtt) {
-    if (normTitleTest === normTitleAtt || normTitleTest.includes(normTitleAtt) || normTitleAtt.includes(normTitleTest)) {
-      return true;
-    }
-  }
-
-  // 4. Normalized ID match
-  const normIdTest = (test.id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const normIdAtt = (att.testId || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (normIdTest && normIdAtt) {
-    if (normIdTest === normIdAtt || normIdTest.includes(normIdAtt) || normIdAtt.includes(normIdTest)) {
-      return true;
-    }
-  }
-
-  return false;
+  return doesAttemptBelongToTestPaper(att, test);
 }
 
 /**
@@ -2060,12 +2213,13 @@ export async function dispatchAdaptiveRemedialTests(params: {
   });
 
   const sourceTestIds = sourceTests.map((t) => t.id);
-  const assignments: AssignedRemedialTest[] = [];
-  let totalPointers = 0;
-
-  const filterLabel = Array.isArray(filterType) 
-    ? filterType.join(' + ').toUpperCase() 
+  const filterLabel = Array.isArray(filterType)
+    ? filterType.join(' + ').toUpperCase()
     : String(filterType).toUpperCase();
+
+  // Compute local cohort metrics without amplifying cloud writes
+  const eligibleStudents: Array<{ studentId: string; pointersCount: number }> = [];
+  let totalPointers = 0;
 
   for (const student of cohort) {
     let studentPointers = student.pointers;
@@ -2076,169 +2230,109 @@ export async function dispatchAdaptiveRemedialTests(params: {
         filterType,
       });
     }
-
     if (!studentPointers || studentPointers.length === 0) continue;
-
-    // Lean normalized pointers for optimal cloud storage with embedded offline fallback
-    const normalizedPointers = studentPointers.map((p) => ({
-      sourceTestId: p.sourceTestId,
-      questionIndex: p.questionIndex,
-      originalQuestionId: p.originalQuestionId || p.questionData?.id,
-      topic: p.topic || p.questionData?.topic || p.questionData?.qtopic,
-      difficulty: p.difficulty || p.questionData?.difficulty,
-      sourceTestTitle: p.sourceTestTitle,
-      questionData: p.questionData,
-    }));
-
-    const isGuest = isGuestUser({ uid: student.studentId, email: student.studentEmail });
-    const sourceBatchIds = Array.from(new Set(sourceTests.map((t) => (t as any).batchId).filter(Boolean))) as string[];
-    const primaryBatchId = sourceBatchIds[0] || (sourceTests[0] as any)?.batchId || undefined;
-
-    const assignmentId = `remedial_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const assignment: AssignedRemedialTest = {
-      id: assignmentId,
-      studentId: student.studentId,
-      studentName: student.studentName,
-      studentEmail: student.studentEmail,
-      title: customTitle || `Adaptive Practice (${filterLabel})`,
-      description: customDescription || `Targeted practice for ${student.studentName} generated by Master Academic Head based on ${sourceTests.length} source test(s).`,
-      sourceTestIds,
-      batchId: primaryBatchId,
-      sourceBatchId: primaryBatchId,
-      filterType: Array.isArray(filterType) ? filterType.join(',') : filterType,
-      categories: Array.isArray(filterType) ? filterType : [filterType],
-      pointers: normalizedPointers,
-      totalQuestions: normalizedPointers.length,
-      timeLimitMinutes: timeLimitMinutes ?? Math.max(10, normalizedPointers.length * 2),
-      createdAt: new Date().toISOString(),
-      dispatchedBy: MASTER_ADMIN_EMAIL,
-      isCompleted: false,
-      isDynamic: Boolean(isDynamic),
-      isGuest,
-    };
-
-    // Save locally strictly under specific student ID & email (never broadcast to all students)
-    saveAssignedRemedialTestForStudent(assignment);
-    if (student.studentEmail) {
-      saveAssignedRemedialTestForStudent({ ...assignment, studentId: student.studentEmail });
-      const emailSlug = student.studentEmail.toLowerCase().replace(/[@.]/g, '_');
-      saveAssignedRemedialTestForStudent({ ...assignment, studentId: emailSlug });
-    }
-
-    assignments.push(assignment);
+    eligibleStudents.push({ studentId: student.studentId, pointersCount: studentPointers.length });
     totalPointers += studentPointers.length;
   }
 
-  // Enterprise Cloud Sync: Direct resilient setDoc writes with authStateReady
-  if (!isOfflineLocalOnlyMode() && assignments.length > 0) {
+  const sourceBatchIds = Array.from(new Set(sourceTests.map((t) => (t as any).batchId).filter(Boolean))) as string[];
+  const primaryBatchId = sourceBatchIds[0] || (sourceTests[0] as any)?.batchId || undefined;
+  const targetStudentIds = Array.from(
+    new Set(
+      eligibleStudents
+        .map((s) => s.studentId)
+        .filter((id) => id && !id.startsWith('guest_'))
+    )
+  );
+
+  const nowIso = new Date().toISOString();
+  const directiveId = `remedial_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const targetScope: 'cohort' | 'batch' | 'selected' = primaryBatchId ? 'batch' : 'cohort';
+  const sharedDirective: AssignedRemedialTest = {
+    id: directiveId,
+    isSharedDirective: true,
+    studentId: '*',
+    studentName: primaryBatchId
+      ? `Batch Directive (${eligibleStudents.length} learner${eligibleStudents.length === 1 ? '' : 's'})`
+      : `Cohort Directive (${eligibleStudents.length} learner${eligibleStudents.length === 1 ? '' : 's'})`,
+    targetScope,
+    targetStudentIds,
+    title: customTitle || `Adaptive Practice (${filterLabel})`,
+    description:
+      customDescription ||
+      `Targeted practice extracted dynamically on each student's device from ${sourceTests.length} source test(s).`,
+    sourceTestIds,
+    batchId: primaryBatchId,
+    sourceBatchId: primaryBatchId,
+    filterType: Array.isArray(filterType) ? filterType.join(',') : filterType,
+    categories: Array.isArray(filterType) ? filterType : [filterType],
+    pointers: [], // Extracted client-side from already-loaded sourceTests + attempts (0 extra Firestore storage)
+    totalQuestions: totalPointers,
+    timeLimitMinutes: timeLimitMinutes ?? 30,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    dispatchedBy: MASTER_ADMIN_EMAIL,
+    isCompleted: false,
+    isDynamic: Boolean(isDynamic),
+    workspaceId: getActiveAppInstituteIdOrPrimary(),
+  };
+
+  // Persist locally in shared directive store & Master Dispatch Ledger
+  const existingShared = getSharedRemedialDirectivesLocal().filter((d) => d.id !== sharedDirective.id);
+  saveSharedRemedialDirectivesLocal([sharedDirective, ...existingShared]);
+
+  // 1-Write Cloud Sync: Write ONE compact directive rule (replaces N+2 per-student writes)
+  if (!isOfflineLocalOnlyMode()) {
     if (!auth.currentUser && typeof (auth as any).authStateReady === 'function') {
       await (auth as any).authStateReady().catch(() => {});
     }
 
     if (auth.currentUser) {
       try {
-        const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-        const catSnap = await getDoc(catalogDocRef).catch(() => null);
-        const catData = catSnap?.exists() ? catSnap.data() : {};
-        const catAssignments = { ...(catData.assignments || {}) };
-
-        // Lean pointers for catalog to avoid 1 MB document overflow
-        const leanAssignments = assignments.map((asg) => ({
-          ...asg,
-          pointers: (asg.pointers || []).map((p) => ({
-            sourceTestId: p.sourceTestId,
-            questionIndex: p.questionIndex,
-            originalQuestionId: p.originalQuestionId,
-            topic: p.topic,
-            difficulty: p.difficulty,
-            sourceTestTitle: p.sourceTestTitle,
-            ...(p.originalQuestionId || p.sourceTestId ? {} : { questionData: p.questionData }),
-          })),
-        }));
-
-        leanAssignments.forEach((asg) => {
-          catAssignments[asg.id] = sanitizeForFirestore(asg);
-        });
-
-        await setDoc(catalogDocRef, {
-          assignments: catAssignments,
-          updatedAt: new Date().toISOString(),
-        }, { merge: true }).catch((err) => {
-          console.warn('Failed to write to MASTER_REMEDIAL_CATALOG:', err);
-        });
-
-        // Individual student inbox documents
-        const handledDocIds = new Set<string>();
-        for (const student of cohort) {
-          const safeStudentId = (student.studentId || '').replace(/[/.[\]*~#$]/g, '_');
-          const emailSlug = (student.studentEmail || '').toLowerCase().replace(/[@.]/g, '_').replace(/[/.[\]*~#$]/g, '_');
-          const targetDocId = safeStudentId || emailSlug;
-          if (targetDocId && !handledDocIds.has(targetDocId)) {
-            handledDocIds.add(targetDocId);
-            const existingAssignments = getAssignedRemedialTestsForStudent(student.studentId);
-            const studentRemedialDocRef = doc(db, 'test_leaderboards', `REMEDIAL_${targetDocId}`, 'summary', 'assignment');
-            await setDoc(studentRemedialDocRef, {
-              studentId: student.studentId,
-              studentName: student.studentName,
-              studentEmail: student.studentEmail,
-              assignments: sanitizeForFirestore(existingAssignments),
-              updatedAt: new Date().toISOString(),
-            }, { merge: true }).catch(() => {});
-          }
-        }
-
-        // Batch-level assignment document for guest & enrolled learners of this batch
-        const sourceBatchIds = Array.from(new Set(sourceTests.map((t) => (t as any).batchId).filter(Boolean))) as string[];
-        const primaryBatchId = sourceBatchIds[0] || (sourceTests[0] as any)?.batchId || undefined;
-        if (primaryBatchId) {
-          const batchRemedialDocRef = doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${primaryBatchId}`, 'summary', 'assignment');
-          const batchSnap = await getDoc(batchRemedialDocRef).catch(() => null);
-          const batchData = batchSnap?.exists() ? batchSnap.data() : {};
-          const existingBatchAsgs = { ...(batchData.assignments || {}) };
-          leanAssignments.forEach((asg) => {
-            existingBatchAsgs[asg.id] = sanitizeForFirestore(asg);
-          });
-          await setDoc(batchRemedialDocRef, {
-            batchId: primaryBatchId,
-            assignments: existingBatchAsgs,
-            updatedAt: new Date().toISOString(),
-          }, { merge: true }).catch(() => {});
-        }
+        const targetRef = getDirectiveCloudTargetRef(sharedDirective);
+        await setDoc(
+          targetRef,
+          {
+            ...(primaryBatchId ? { batchId: primaryBatchId } : {}),
+            directives: {
+              [sharedDirective.id]: sanitizeForFirestore(sharedDirective),
+            },
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
       } catch (err) {
-        console.warn('Could not sync remedial assignments to cloud:', err);
+        console.warn('Could not sync shared remedial directive to cloud:', err);
       }
     }
   }
 
-  // Explicitly update local Master Dispatch Ledger with newly created assignments
+  // Update local Master Dispatch Ledger with the single compact Shared Directive
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       const rawLedger = localStorage.getItem(MASTER_DISPATCH_LEDGER_KEY);
       const ledger: AssignedRemedialTest[] = rawLedger ? JSON.parse(rawLedger) : [];
-      assignments.forEach((assignment) => {
-        const idx = ledger.findIndex((a) => a.id === assignment.id);
-        if (idx >= 0) {
-          ledger[idx] = assignment;
-        } else {
-          ledger.unshift(assignment);
-        }
-      });
+      const idx = ledger.findIndex((a) => a.id === sharedDirective.id);
+      if (idx >= 0) {
+        ledger[idx] = sharedDirective;
+      } else {
+        ledger.unshift(sharedDirective);
+      }
       localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
     } catch (e) {
       console.warn('Failed to update local master dispatch ledger:', e);
     }
   }
 
-  // Notify student and master UI components immediately
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { count: assignments.length } }));
+    window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { count: eligibleStudents.length, directiveId } }));
   }
 
   return {
     success: true,
-    dispatchedCount: assignments.length,
+    dispatchedCount: Math.max(eligibleStudents.length, 1),
     totalPointers,
-    assignments,
+    assignments: [sharedDirective],
   };
 }
 
@@ -2249,7 +2343,9 @@ export async function dispatchAdaptiveRemedialTests(params: {
  */
 export function materializeRemedialTest(
   assignment: AssignedRemedialTest, 
-  testBank: MathTest[]
+  testBank: MathTest[],
+  extraAttempts: TestAttempt[] = [],
+  userProfile?: UserProfile | null
 ): MathTest {
   const testMap = new Map<string, MathTest>();
   testBank.forEach((t) => {
@@ -2259,18 +2355,48 @@ export function materializeRemedialTest(
 
   let pointers = assignment.pointers || [];
 
-  // Local-level dynamic generation: if directive has source test IDs, dynamically extract student's questions locally
+  // Client-side personalized extraction: builds student-specific questions locally from
+  // already-loaded sourceTests + attempts + userProfile.testHistories (0 extra Firestore reads).
   if (pointers.length === 0 && assignment.sourceTestIds && assignment.sourceTestIds.length > 0) {
-    const allLocalAttempts = getAllLocalAttemptsAcrossAccounts().filter(
-      (a) => a.userId === assignment.studentId || (assignment.studentEmail && a.userEmail === assignment.studentEmail)
-    );
+    const attemptById = new Map<string, TestAttempt>();
+    const activeUid = (userProfile?.id || (assignment.studentId !== '*' ? assignment.studentId : '') || '').trim();
+    const activeEmail = (userProfile?.email || assignment.studentEmail || '').trim().toLowerCase();
+
+    const addAttemptIfOwned = (att?: TestAttempt | null) => {
+      if (!att || !att.id || attemptById.has(att.id)) return;
+      if (!activeUid && !activeEmail) {
+        attemptById.set(att.id, att);
+        return;
+      }
+      const ownerMatches =
+        (activeUid && att.userId === activeUid) ||
+        (activeEmail && (att.userEmail || '').toLowerCase() === activeEmail) ||
+        !att.userId ||
+        att.userId === 'guest-user';
+      if (ownerMatches) {
+        attemptById.set(att.id, att);
+      }
+    };
+
+    extraAttempts.forEach(addAttemptIfOwned);
+    if (activeUid) {
+      loadScopedAttempts(activeUid).forEach(addAttemptIfOwned);
+    }
+    if (userProfile?.testHistories) {
+      Object.values(userProfile.testHistories).forEach((entry) => {
+        if (entry?.firstAttempt) addAttemptIfOwned(entry.firstAttempt);
+        if (entry?.lastAttempt) addAttemptIfOwned(entry.lastAttempt);
+      });
+    }
+    getAllLocalAttemptsAcrossAccounts().forEach(addAttemptIfOwned);
+
     const sourceTests = assignment.sourceTestIds
       .map((id) => testMap.get(id) || globalMap[id])
       .filter((t): t is MathTest => Boolean(t));
 
     pointers = extractStudentQuestionPointers({
       sourceTests,
-      studentAttempts: allLocalAttempts,
+      studentAttempts: Array.from(attemptById.values()),
       filterType: (assignment.categories as any) || assignment.filterType || 'wrong',
     });
   }
@@ -2311,24 +2437,33 @@ export function materializeRemedialTest(
 
     if (q) {
       let finalQ = q;
-      // Local dynamic calculation if assignment or question is marked dynamic
-      if ((assignment.isDynamic || q.isDynamic) && isQuestionDynamicEligible(q)) {
-        const seedStr = `${assignment.id}_${ptr.sourceTestId}_${ptr.questionIndex}_${assignment.studentId || ''}`;
+      // Respect assignment.isDynamic strictly:
+      // - When ON (true): generate a fresh randomized instance per student/assignment
+      // - When OFF (false): keep the exact concrete baseline version cleanly without randomizing
+      if (Boolean(assignment.isDynamic) && isQuestionDynamicEligible(q)) {
+        const studentSeedPart = userProfile?.id || (assignment.studentId !== '*' ? assignment.studentId : '') || 'local';
+        const seedStr = `${assignment.id}_${ptr.sourceTestId}_${ptr.questionIndex}_${studentSeedPart}`;
         let hash = 0;
         for (let i = 0; i < seedStr.length; i++) {
           hash = (Math.imul(31, hash) + seedStr.charCodeAt(i)) | 0;
         }
 
-        // Adaptive difficulty determination based on assignment or question difficulty
         const assignedDifficulty: DifficultyLevel =
           (assignment.difficulty as DifficultyLevel) ||
           (q.difficulty as DifficultyLevel) ||
           'Easy';
 
         finalQ = instantiateQuestion(q, {
-          seed: Math.abs(hash) || undefined,
+          seed: Math.abs(hash) || 1,
           difficulty: assignedDifficulty,
+          preferFreshVariation: true,
         });
+      } else {
+        const concrete = interpolateQuestionWithFixedVars(q);
+        finalQ = {
+          ...concrete,
+          isDynamic: false,
+        };
       }
 
       const qKey = finalQ.id || `${ptr.sourceTestId}_${ptr.questionIndex}`;
@@ -2344,17 +2479,42 @@ export function materializeRemedialTest(
     }
   }
 
+  const completedLocal = getLocalCompletedRemedialMap()[assignment.id];
+  const historyAtt = userProfile?.testHistories?.[assignment.id]?.lastAttempt || userProfile?.testHistories?.[assignment.id]?.firstAttempt;
+  const completedFromProfile =
+    userProfile?.completedRemedialIds?.[assignment.id] ||
+    (historyAtt
+      ? {
+          score: historyAtt.score,
+          percentage: historyAtt.percentage || 0,
+          completedAt: historyAtt.completedAt || historyAtt.createdAt || '',
+        }
+      : undefined);
+  const resolvedAssignment: AssignedRemedialTest =
+    completedFromProfile || completedLocal
+      ? {
+          ...assignment,
+          isCompleted: true,
+          completedScore: completedFromProfile?.score ?? completedLocal?.score,
+          completedPercentage: completedFromProfile?.percentage ?? completedLocal?.percentage,
+          completedAt: completedFromProfile?.completedAt ?? completedLocal?.completedAt,
+        }
+      : assignment;
+
   return {
     id: assignment.id,
     title: assignment.title,
     description: assignment.description,
-    topic: 'Targeted Remedial Practice',
+    topic: 'Personalized Test',
     category: 'Remedial',
     difficulty: 'Medium',
     timeLimitMinutes: assignment.timeLimitMinutes || Math.max(10, resolvedQuestions.length * 2),
     questions: resolvedQuestions,
     questionCount: resolvedQuestions.length,
     isDynamic: Boolean(assignment.isDynamic),
+    isPersonalizedRemedial: true,
+    remedialAssignment: resolvedAssignment,
+    batchId: assignment.batchId,
     authorName: 'Academic Head (Master)',
     authorEmail: MASTER_ADMIN_EMAIL,
     isPublic: false,
@@ -2536,119 +2696,150 @@ export function getPerTestCohortAnalytics(
 }
 
 /**
- * Asynchronously fetch assigned remedial tests from the cloud for a student.
- * Single source of truth: MASTER_REMEDIAL_CATALOG.
- * Automatically purges unassigned/revoked tests from the student's local storage.
- * Strictly disallows guest users.
+ * Pull-on-open sync for Shared Remedial Directives (0 background onSnapshot listeners).
+ * Fetches at most 1 compact directive document per enrolled batch + 1 global institute directive doc,
+ * guarded by a 5-minute TTL cooldown unless `forceRefresh` is passed.
  */
-export async function fetchCloudAssignedRemedialTests(
-  studentId?: string | null,
-  studentEmail?: string | null
-): Promise<AssignedRemedialTest[]> {
-  if (!studentId && !studentEmail) {
-    return [];
-  }
-
+export async function syncSharedRemedialDirectivesOnOpen(params: {
+  studentId?: string | null;
+  studentEmail?: string | null;
+  batchIds?: string[];
+  forceRefresh?: boolean;
+}): Promise<AssignedRemedialTest[]> {
+  const { studentId, studentEmail, batchIds, forceRefresh = false } = params;
   const normUid = (studentId || '').trim();
   const normEmail = (studentEmail || '').trim().toLowerCase();
+  const safeUid = normUid.replace(/[/.[\]*~#$]/g, '_');
+  const emailSlug = normEmail.replace(/[@.]/g, '_').replace(/[/.[\]*~#$]/g, '_');
+  const enrolledBatchIds = new Set<string>(
+    Array.isArray(batchIds) && batchIds.length > 0
+      ? batchIds
+      : Array.from(getUserEnrolledBatchIds({ uid: normUid, email: normEmail }, isMasterUser({ email: normEmail })))
+  );
+
+  const localEligible = () => {
+    const shared = getSharedRemedialDirectivesLocal().filter((d) =>
+      isDirectiveEligibleForStudent(d, normUid, normEmail, enrolledBatchIds)
+    );
+    const legacy = normUid ? getAssignedRemedialTestsForStudent(normUid) : [];
+    const byId = new Map<string, AssignedRemedialTest>();
+    [...shared, ...legacy].forEach((a) => {
+      if (a && a.id && !a.isUnassigned) byId.set(a.id, a);
+    });
+    return Array.from(byId.values());
+  };
 
   if (isOfflineLocalOnlyMode()) {
-    return getAssignedRemedialTestsForStudent(normUid);
+    return localEligible();
   }
 
-  const activeForStudentMap = new Map<string, AssignedRemedialTest>();
-  const emailSlug = normEmail.replace(/[@.]/g, '_').replace(/[/.[\]*~#$]/g, '_');
-  const safeUid = normUid.replace(/[/.[\]*~#$]/g, '_');
-  const isMaster = isMasterUser({ email: normEmail });
-  const isGuest = isGuestUser({ uid: normUid, email: normEmail });
+  // Respect 5-minute TTL cooldown to avoid duplicate cloud reads on rapid tab switches
+  const syncMetaKey = `elevate_remedial_sync_ts_${safeUid || emailSlug || 'guest'}`;
+  try {
+    if (!forceRefresh) {
+      const lastSyncRaw = localStorage.getItem(syncMetaKey);
+      const lastSyncTs = lastSyncRaw ? Number(lastSyncRaw) : 0;
+      if (lastSyncTs > 0 && Date.now() - lastSyncTs < REMEDIAL_SYNC_TTL_MS) {
+        return localEligible();
+      }
+    }
+  } catch {}
 
   try {
-    const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-    const catalogSnap = await getDoc(catalogDocRef).catch(() => null);
+    const deletedIds = getDeletedRemedialIds();
+    const collectedDirectives = new Map<string, AssignedRemedialTest>();
 
-    if (catalogSnap && catalogSnap.exists()) {
-      const data = catalogSnap.data();
-      const allAsgs: Record<string, any> = { ...(data.assignments || {}) };
+    // Preserve any existing shared directives from unrelated batches untouched when updating fetched docs
+    const existingShared = getSharedRemedialDirectivesLocal();
+    const fetchedBatchTargets = new Set<string>();
 
-      // Also normalize any dotted top-level keys
-      Object.keys(data).forEach((k) => {
-        if (k.startsWith('assignments.') && typeof data[k] === 'object' && data[k]?.id) {
-          const subKey = k.replace('assignments.', '');
-          if (!allAsgs[subKey]) allAsgs[subKey] = data[k];
-        }
-      });
+    // 1. Read 1 global directive doc (cross-batch / institute-wide dispatches)
+    const globalRef = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_DIRECTIVES', 'summary', 'active');
+    // 2. Read 1 directive doc per enrolled batch
+    const batchTargetRefs = Array.from(enrolledBatchIds).map((bId) => {
+      const safeBId = bId.replace(/[/.[\]*~#$]/g, '_');
+      fetchedBatchTargets.add(bId);
+      return doc(db, 'test_leaderboards', `REMEDIAL_BATCH_${safeBId}`, 'summary', 'directives');
+    });
 
-      const deletedIds = getDeletedRemedialIds();
-      Object.values(allAsgs).forEach((raw: any) => {
+    const snaps = await Promise.all([
+      getDoc(globalRef).catch(() => null),
+      ...batchTargetRefs.map((ref) => getDoc(ref).catch(() => null)),
+    ]);
+
+    const readGlobalOk = Boolean(snaps[0]);
+    snaps.forEach((snap) => {
+      if (!snap || !snap.exists()) return;
+      const dData = snap.data() || {};
+      const dirMap = dData.directives || dData.assignments || {};
+      Object.values(dirMap).forEach((raw: any) => {
         if (!raw || !raw.id || deletedIds.has(raw.id)) return;
-        const asg = raw as AssignedRemedialTest;
-        const targetId = (asg.studentId || '').trim();
-        const targetEmail = (asg.studentEmail || '').trim().toLowerCase();
-
-        const isMatch =
-          isMaster ||
-          (normUid && (targetId === normUid || targetId === safeUid)) ||
-          (normEmail && (targetId === normEmail || targetEmail === normEmail || targetId === emailSlug)) ||
-          (isGuest && asg.isGuest && Boolean(asg.batchId));
-
-        if (!isMatch) return;
-
-        if (asg.isUnassigned) {
-          removeAssignedRemedialTestForStudent(asg.id, normUid);
-          if (normEmail) removeAssignedRemedialTestForStudent(asg.id, normEmail);
-        } else {
-          activeForStudentMap.set(asg.id, asg);
+        if (!raw.isUnassigned) {
+          collectedDirectives.set(raw.id, raw as AssignedRemedialTest);
         }
       });
-    }
+    });
 
-    // Discrete student inbox fallback if not master
-    if (!isMaster && activeForStudentMap.size === 0 && (safeUid || emailSlug)) {
+    // Keep cached directives from batches not queried in this call if any, while replacing fetched scopes authoritatively
+    existingShared.forEach((prev) => {
+      const prevBatch = (prev.batchId || (prev as any).sourceBatchId || '').trim();
+      const wasFetched = prevBatch ? fetchedBatchTargets.has(prevBatch) : readGlobalOk;
+      if (!wasFetched && !deletedIds.has(prev.id) && !prev.isUnassigned && !collectedDirectives.has(prev.id)) {
+        collectedDirectives.set(prev.id, prev);
+      }
+    });
+
+    const allShared = Array.from(collectedDirectives.values());
+    saveSharedRemedialDirectivesLocal(allShared);
+
+    // One-time legacy inbox fallback ONLY if zero shared directives found and user has no legacy local entries
+    if (allShared.length === 0 && normUid && getAssignedRemedialTestsForStudent(normUid).length === 0 && (safeUid || emailSlug)) {
       const indDocRef = doc(db, 'test_leaderboards', `REMEDIAL_${safeUid || emailSlug}`, 'summary', 'assignment');
       const indSnap = await getDoc(indDocRef).catch(() => null);
       if (indSnap && indSnap.exists()) {
-        const indData = indSnap.data();
-        const indAsgs = indData.assignments || [];
+        const indAsgs = indSnap.data()?.assignments || [];
         const asgList = Array.isArray(indAsgs) ? indAsgs : Object.values(indAsgs);
         asgList.forEach((raw: any) => {
-          if (raw && raw.id && !raw.isUnassigned) {
-            activeForStudentMap.set(raw.id, raw as AssignedRemedialTest);
+          if (raw && raw.id && !raw.isUnassigned && !deletedIds.has(raw.id)) {
+            saveAssignedRemedialTestForStudent({ ...(raw as AssignedRemedialTest), studentId: normUid });
           }
         });
       }
     }
 
-    // Purge any local student tests that are no longer assigned in the cloud or were deleted
-    const deletedIds = getDeletedRemedialIds();
-    const existingLocal = getAssignedRemedialTestsForStudent(normUid);
-    existingLocal.forEach((loc) => {
-      if (!activeForStudentMap.has(loc.id) || deletedIds.has(loc.id)) {
-        removeAssignedRemedialTestForStudent(loc.id, normUid);
-        if (normEmail) removeAssignedRemedialTestForStudent(loc.id, normEmail);
-      }
-    });
+    try {
+      localStorage.setItem(syncMetaKey, String(Date.now()));
+    } catch {}
 
-    const activeList = Array.from(activeForStudentMap.values());
-    activeList.forEach((asg) => {
-      if (normUid) saveAssignedRemedialTestForStudent({ ...asg, studentId: normUid });
-      if (normEmail) saveAssignedRemedialTestForStudent({ ...asg, studentId: normEmail });
-    });
-
-    if (isMaster && activeList.length > 0) {
-      localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(activeList));
+    const eligible = localEligible();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { count: eligible.length } }));
     }
-
-    return activeList;
+    return eligible;
   } catch (err) {
-    console.warn('Could not fetch cloud assigned remedial tests:', err);
-    return getAssignedRemedialTestsForStudent(normUid);
+    console.warn('Shared remedial pull-on-open notice:', err);
+    return localEligible();
   }
 }
 
 /**
- * Subscribe to cloud remedial assignments dispatched to a specific student.
- * Single source of truth: MASTER_REMEDIAL_CATALOG.
- * Automatically purges unassigned/revoked tests and notifies UI only on real changes.
+ * Asynchronously fetch assigned remedial tests for a student (Pull-on-Open + TTL).
+ */
+export async function fetchCloudAssignedRemedialTests(
+  studentId?: string | null,
+  studentEmail?: string | null,
+  forceRefresh = false
+): Promise<AssignedRemedialTest[]> {
+  return syncSharedRemedialDirectivesOnOpen({
+    studentId,
+    studentEmail,
+    forceRefresh,
+  });
+}
+
+/**
+ * Legacy compatibility shim: triggers at most ONE pull-on-open check (honoring TTL cooldown)
+ * with ZERO persistent onSnapshot background listeners across student devices.
  */
 export function subscribeToAssignedRemedialTests(
   studentId?: string | null,
@@ -2673,127 +2864,17 @@ export function subscribeToAssignedRemedialTests(
     return () => {};
   }
 
-  const normUid = (studentId || '').trim();
-  const normEmail = (studentEmail || '').trim().toLowerCase();
-
-  const emailSlug = normEmail.replace(/[@.]/g, '_').replace(/[/.[\]*~#$]/g, '_');
-  const safeUid = normUid.replace(/[/.[\]*~#$]/g, '_');
-  let lastActiveHash = '';
-
-  const handleSnap = (snap: any) => {
-    if (!snap || !snap.exists()) return;
-    const data = snap.data();
-    const allAsgs: Record<string, any> = { ...(data.assignments || {}) };
-
-    Object.keys(data).forEach((k) => {
-      if (k.startsWith('assignments.') && typeof data[k] === 'object' && data[k]?.id) {
-        const subKey = k.replace('assignments.', '');
-        if (!allAsgs[subKey]) allAsgs[subKey] = data[k];
-      }
-    });
-
-    const activeMap = new Map<string, AssignedRemedialTest>();
-    const deletedIds = getDeletedRemedialIds();
-
-    const isMaster = isMasterUser({ email: normEmail });
-    const isGuest = isGuestUser({ uid: normUid, email: normEmail });
-
-    Object.values(allAsgs).forEach((raw: any) => {
-      if (!raw || !raw.id || deletedIds.has(raw.id)) return;
-      const asg = raw as AssignedRemedialTest;
-      const targetId = (asg.studentId || '').trim();
-      const targetEmail = (asg.studentEmail || '').trim().toLowerCase();
-
-      const isMatch =
-        isMaster ||
-        (normUid && (targetId === normUid || targetId === safeUid)) ||
-        (normEmail && (targetId === normEmail || targetEmail === normEmail || targetId === emailSlug)) ||
-        (isGuest && asg.isGuest && Boolean(asg.batchId));
-
-      if (!isMatch) return;
-
-      if (asg.isUnassigned) {
-        removeAssignedRemedialTestForStudent(asg.id, normUid);
-        if (normEmail) removeAssignedRemedialTestForStudent(asg.id, normEmail);
-      } else {
-        activeMap.set(asg.id, asg);
-      }
-    });
-
-    // Clean up local student storage: purge any test that is no longer assigned or was deleted
-    const existingLocal = getAssignedRemedialTestsForStudent(normUid);
-    existingLocal.forEach((loc) => {
-      if (!activeMap.has(loc.id) || deletedIds.has(loc.id)) {
-        removeAssignedRemedialTestForStudent(loc.id, normUid);
-        if (normEmail) removeAssignedRemedialTestForStudent(loc.id, normEmail);
-      }
-    });
-
-    const list = Array.from(activeMap.values());
-    list.forEach((asg) => {
-      if (normUid) saveAssignedRemedialTestForStudent({ ...asg, studentId: normUid });
-      if (normEmail) saveAssignedRemedialTestForStudent({ ...asg, studentId: normEmail });
-    });
-
-    if (isMaster && list.length > 0) {
-      localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(list));
-    }
-
-    // Notify UI ONLY when actual assignments change
-    const currentHash = list.map((a) => `${a.id}_${a.isCompleted ? '1' : '0'}`).sort().join(',');
-    if (currentHash !== lastActiveHash) {
-      lastActiveHash = currentHash;
+  syncSharedRemedialDirectivesOnOpen({
+    studentId,
+    studentEmail,
+    forceRefresh: false,
+  })
+    .then((list) => {
       onUpdate?.(list);
-      window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { count: list.length } }));
-    }
-  };
+    })
+    .catch(() => {});
 
-  try {
-    const isMaster = isMasterUser({ email: normEmail });
-
-    // Always listen to MASTER_REMEDIAL_CATALOG so all learners and master receive dispatch updates in real time
-    const docRefToListen = doc(db, 'test_leaderboards', 'MASTER_REMEDIAL_CATALOG', 'summary', 'assignments');
-
-    const handleStudentInboxSnap = (snap: any) => {
-      if (!snap || !snap.exists()) {
-        const localList = getAssignedRemedialTestsForStudent(normUid);
-        onUpdate?.(localList);
-        return;
-      }
-      const data = snap.data();
-      const rawAssignments = data.assignments || [];
-      const asgList: AssignedRemedialTest[] = Array.isArray(rawAssignments) 
-        ? rawAssignments 
-        : Object.values(rawAssignments);
-
-      const deletedIds = getDeletedRemedialIds();
-      const activeList = asgList.filter((a) => a && a.id && !deletedIds.has(a.id) && !a.isUnassigned);
-
-      // Save locally
-      activeList.forEach((asg) => {
-        if (normUid) saveAssignedRemedialTestForStudent({ ...asg, studentId: normUid });
-        if (normEmail) saveAssignedRemedialTestForStudent({ ...asg, studentId: normEmail });
-      });
-
-      const currentHash = activeList.map((a) => `${a.id}_${a.isCompleted ? '1' : '0'}`).sort().join(',');
-      if (currentHash !== lastActiveHash) {
-        lastActiveHash = currentHash;
-        onUpdate?.(activeList);
-        window.dispatchEvent(new CustomEvent('remedial-tests-updated', { detail: { count: activeList.length } }));
-      }
-    };
-
-    const unsub = listenerManager.subscribeDocument(
-      docRefToListen.path,
-      () => docRefToListen,
-      handleSnap,
-      (err) => console.warn('Remedial subscription notice:', err)
-    );
-    return unsub;
-  } catch (err) {
-    console.warn('Could not subscribe to student remedial tests:', err);
-    return () => {};
-  }
+  return () => {};
 }
 
 /**

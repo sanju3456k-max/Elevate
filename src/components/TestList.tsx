@@ -41,7 +41,12 @@ import {
 } from 'lucide-react';
 import type { MathTest, TestAttempt, ActiveTestSession, UserProfile, TestHistoryEntry, AssignedRemedialTest } from '../types';
 import { getAllAvailableTopics } from '../utils/topics';
-import { isAttemptOmrMode, pruneAttemptsToFirstAndLast } from '../lib/storage';
+import {
+  doesAttemptBelongToTestPaper,
+  getStrictLeaderboardId,
+  resolveAttemptsForTest,
+} from '../utils/testIdentity';
+import { isAttemptOmrMode } from '../lib/storage';
 import { searchCloudTests, getLocalLeaderboardEntries, getCachedFullTest, getSynchronousCachedLeaderboard } from '../lib/firebase';
 import { createShareUrlAsync, formatTestShareMessage } from '../utils/shareUtils';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
@@ -64,6 +69,8 @@ import { TestDetailModal } from './TestDetailModal';
 import { TestLeaderboardModal } from './TestLeaderboardModal';
 import { 
   getAssignedRemedialTestsForStudent, 
+  getSharedRemedialDirectivesLocal,
+  isDirectiveEligibleForStudent,
   materializeRemedialTest, 
   fetchCloudAssignedRemedialTests,
   fetchMasterDispatchLedgerFromCloud,
@@ -365,12 +372,20 @@ export const TestList: React.FC<TestListProps> = ({
       ...(emailSlug ? getAssignedRemedialTestsForStudent(emailSlug) : []),
     ];
 
-    const availableBatchIds = new Set(tests.map((t) => t.batchId).filter(Boolean));
+    const availableBatchIds = new Set(tests.map((t) => t.batchId).filter(Boolean) as string[]);
+
+    // 1b. Shared 1-write directives (resolved locally via student's attempts & source tests)
+    const sharedDirectives = getSharedRemedialDirectivesLocal().filter((dir) =>
+      isDirectiveEligibleForStudent(dir, activeUid, activeEmail, availableBatchIds)
+    );
 
     // 2. Lookup matches in Master Dispatch Ledger specifically targeted to this student
     const ledgerMatches = ledger.filter((item) => {
       if (!item || item.isUnassigned || unassignedSet.has(item.id)) return false;
       if (isMaster) return true;
+      if (item.isSharedDirective) {
+        return isDirectiveEligibleForStudent(item, activeUid, activeEmail, availableBatchIds);
+      }
       const targetId = (item.studentId || '').trim();
       const targetEmail = (item.studentEmail || '').trim().toLowerCase();
       if (activeUid && targetId === activeUid) return true;
@@ -381,7 +396,7 @@ export const TestList: React.FC<TestListProps> = ({
 
     const seen = new Set<string>();
     const uniqueList: AssignedRemedialTest[] = [];
-    [...directSources, ...ledgerMatches].forEach((item) => {
+    [...sharedDirectives, ...directSources, ...ledgerMatches].forEach((item) => {
       if (item && item.id && !seen.has(item.id) && !item.isUnassigned && !unassignedSet.has(item.id)) {
         seen.add(item.id);
         uniqueList.push(item);
@@ -391,26 +406,30 @@ export const TestList: React.FC<TestListProps> = ({
     return uniqueList;
   }, [currentUser, tests, remedialUpdateCounter]);
 
-  // Materialize assigned personalized tests into full MathTests for display in the main library grid
+  // Materialize assigned personalized tests into full MathTests locally (0 extra Firestore reads)
   const materializedRemedialTests: MathTest[] = useMemo(() => {
-    return assignedRemedialTests.map((assigned) => {
-      const mat = materializeRemedialTest(assigned, tests);
-      return {
+    const list: MathTest[] = [];
+    for (const assigned of assignedRemedialTests) {
+      const mat = materializeRemedialTest(assigned, tests, attempts, userProfile);
+      if (assigned.isSharedDirective && (!mat.questions || mat.questions.length === 0)) {
+        continue;
+      }
+      list.push({
         ...mat,
         topic: 'Personalized Test',
         isPersonalizedRemedial: true,
-        remedialAssignment: assigned,
-      };
-    });
-  }, [assignedRemedialTests, tests, currentUser]);
+      });
+    }
+    return list;
+  }, [assignedRemedialTests, tests, attempts, userProfile, currentUser]);
 
   const handleLaunchAssignedTest = (assigned: AssignedRemedialTest, mode: 'timed' | 'practice' = 'timed') => {
-    const materialized = materializeRemedialTest(assigned, tests);
+    const materialized = materializeRemedialTest(assigned, tests, attempts, userProfile);
     onStartTest(materialized, mode);
   };
 
   const handleLaunchAssignedOmr = (assigned: AssignedRemedialTest) => {
-    const materialized = materializeRemedialTest(assigned, tests);
+    const materialized = materializeRemedialTest(assigned, tests, attempts, userProfile);
     if (onStartOmrTest) {
       onStartOmrTest(materialized);
     } else {
@@ -419,13 +438,18 @@ export const TestList: React.FC<TestListProps> = ({
   };
 
   // Synchronously resolve leaderboard rank for detailed test from local/cached storage (Strictly 0 cloud reads)
-  // Cloud leaderboard is only read when the user explicitly clicks the Leaderboard Trophy button.
+  // Scoped strictly by testId + paperRevision (never by title).
   useEffect(() => {
     if (!detailedTest || isRemedialTest(detailedTest)) return;
-    const key = `${detailedTest.id || ''}:::${detailedTest.title || ''}`;
+    const key = getStrictLeaderboardId(detailedTest.id, detailedTest.paperRevision);
 
     try {
-      const summary = getSynchronousCachedLeaderboard(detailedTest.id, detailedTest.title, currentUser?.uid);
+      const summary = getSynchronousCachedLeaderboard(
+        detailedTest.id,
+        detailedTest.title,
+        currentUser?.uid,
+        detailedTest.paperRevision
+      );
       if (!summary) return;
 
       let rank = summary.currentUserRank || summary.currentUserEntry?.rank;
@@ -455,11 +479,11 @@ export const TestList: React.FC<TestListProps> = ({
 
   // Helper to resolve verified leaderboard rank for an attempt card
   const getAttemptRank = (testItem: MathTest, attemptItem: TestAttempt) => {
-    const key = `${testItem.id || ''}:::${testItem.title || ''}`;
+    const key = getStrictLeaderboardId(testItem.id, testItem.paperRevision);
     if (testRanks[key]) {
       return testRanks[key];
     }
-    const entries = getLocalLeaderboardEntries(testItem.id, testItem.title);
+    const entries = getLocalLeaderboardEntries(testItem.id, testItem.title, testItem.paperRevision);
     const uid = attemptItem.userId || currentUser?.uid;
     const uname = attemptItem.userName || currentUser?.displayName;
     let list = [...entries];
@@ -517,95 +541,9 @@ export const TestList: React.FC<TestListProps> = ({
   }, [detailedTest]);
 
   // Group attempts by testId, normalized test identifier, and test title
-  const attemptsByTestId = useMemo(() => {
-    const map = new Map<string, TestAttempt[]>();
-    attempts.forEach((att) => {
-      if (!att) return;
-      if (att.testId) {
-        const list = map.get(att.testId) || [];
-        list.push(att);
-        map.set(att.testId, list);
-
-        const normId = att.testId.replace(/[-_]/g, '').toLowerCase();
-        if (normId !== att.testId) {
-          const normList = map.get(normId) || [];
-          normList.push(att);
-          map.set(normId, normList);
-        }
-      }
-      if (att.testTitle) {
-        const titleKey = `title:${att.testTitle.trim().toLowerCase()}`;
-        const titleList = map.get(titleKey) || [];
-        titleList.push(att);
-        map.set(titleKey, titleList);
-      }
-    });
-
-    map.forEach((list) => {
-      list.sort((a, b) => new Date(a.completedAt || a.createdAt || 0).getTime() - new Date(b.completedAt || b.createdAt || 0).getTime());
-    });
-    return map;
-  }, [attempts]);
-
-  // Comprehensive resolver for a test's attempts ensuring local and cloud sources sync immediately
+  // Comprehensive strict resolver for a test's attempts (testId + paperRevision, never conflated by title)
   const getTestAttempts = (test: MathTest | null): TestAttempt[] => {
-    if (!test) return [];
-
-    // 1. Primary Cross-Device Source: userProfile.testHistories
-    let cloudHistoryEntry: TestHistoryEntry | null = null;
-    if (userProfile?.testHistories) {
-      const safeKey = (test.id || '').replace(/[./[\]*~#$]/g, '_');
-      if (userProfile.testHistories[safeKey]) {
-        cloudHistoryEntry = userProfile.testHistories[safeKey];
-      } else if (userProfile.testHistories[test.id]) {
-        cloudHistoryEntry = userProfile.testHistories[test.id];
-      } else {
-        const historiesList = (Object.values(userProfile.testHistories) as (TestHistoryEntry | undefined)[]) || [];
-        const found = historiesList.find((e): e is TestHistoryEntry => {
-          if (!e) return false;
-          if (e.testId === test.id) return true;
-          if (e.testTitle && test.title && e.testTitle.trim().toLowerCase() === test.title.trim().toLowerCase()) return true;
-          return false;
-        });
-        if (found) cloudHistoryEntry = found;
-      }
-    }
-
-    // 2. Query pre-indexed maps
-    const directMatches = attemptsByTestId.get(test.id) || [];
-    const normId = test.id ? test.id.replace(/[-_]/g, '').toLowerCase() : '';
-    const normMatches = normId ? attemptsByTestId.get(normId) || [] : [];
-    const titleKey = test.title ? `title:${test.title.trim().toLowerCase()}` : '';
-    const titleMatches = titleKey ? attemptsByTestId.get(titleKey) || [] : [];
-
-    const fallbackMatches = (attempts || []).filter((att) => {
-      if (!att) return false;
-      const attId = (att.testId || '').trim();
-      const attNormId = attId.replace(/[-_]/g, '').toLowerCase();
-      if (attId && test.id && (attId === test.id || attNormId === normId)) return true;
-      if (att.testTitle && test.title && att.testTitle.trim().toLowerCase() === test.title.trim().toLowerCase()) return true;
-      return false;
-    });
-
-    // Combine and deduplicate
-    const combinedMap = new Map<string, TestAttempt>();
-    if (cloudHistoryEntry?.firstAttempt?.id) {
-      combinedMap.set(cloudHistoryEntry.firstAttempt.id, cloudHistoryEntry.firstAttempt);
-    }
-    if (cloudHistoryEntry?.lastAttempt?.id) {
-      combinedMap.set(cloudHistoryEntry.lastAttempt.id, cloudHistoryEntry.lastAttempt);
-    }
-
-    [...directMatches, ...normMatches, ...titleMatches, ...fallbackMatches].forEach((att) => {
-      if (att && att.id && !combinedMap.has(att.id)) {
-        combinedMap.set(att.id, att);
-      }
-    });
-
-    const list = Array.from(combinedMap.values());
-    const { pruned } = pruneAttemptsToFirstAndLast(list);
-    pruned.sort((a, b) => new Date(a.completedAt || a.createdAt || 0).getTime() - new Date(b.completedAt || b.createdAt || 0).getTime());
-    return pruned;
+    return resolveAttemptsForTest(test, attempts, userProfile).attempts;
   };
 
   // Check if test was created within the last 2 days (48 hours) and has not been attempted yet
@@ -679,7 +617,13 @@ export const TestList: React.FC<TestListProps> = ({
   }, [materializedRemedialTests, tests, cloudSearchResults, searchQuery, selectedTopic, currentUser]);
 
   if (selectedReportAttempt) {
-    const targetTest = tests.find((t) => (t && t.id && t.id === selectedReportAttempt.testId) || (t && t.title && t.title === selectedReportAttempt.testTitle)) || detailedTest || undefined;
+    const targetTest =
+      (detailedTest && doesAttemptBelongToTestPaper(selectedReportAttempt, detailedTest) ? detailedTest : undefined) ||
+      (selectedReportAttempt as any)?.test ||
+      tests.find((t) => doesAttemptBelongToTestPaper(selectedReportAttempt, t)) ||
+      tests.find((t) => t && t.id && t.id === selectedReportAttempt.testId) ||
+      detailedTest ||
+      undefined;
     const testAtts = targetTest ? getTestAttempts(targetTest) : [];
     const sortedAtts = [...testAtts].sort((a, b) => {
       const timeA = new Date(a.completedAt || a.createdAt || 0).getTime();

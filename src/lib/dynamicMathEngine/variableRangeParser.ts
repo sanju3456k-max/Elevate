@@ -20,7 +20,31 @@ export type ParsedRangeSpec =
     }
   | { kind: 'set'; items: (number | string)[] };
 
-export const INLINE_VAR_DEF_REGEX = /(?:\{|\[)(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^}\]]+)(?:\}|\])/g;
+export const INLINE_VAR_DEF_REGEX = /\{(#?)([a-zA-Z_][a-zA-Z0-9_]*)(?:\s*[:=]\s*|\s+(?=in\s*\[))([^}]+)\}|\[(#?)([a-zA-Z_][a-zA-Z0-9_]*)\s*[:=]\s*([^\]]+)\]/g;
+
+export interface InlineVarDefMatch {
+  fullMatch: string;
+  silent: string;
+  key: string;
+  valStr: string;
+}
+
+export function extractInlineVarDefMatches(content: string): InlineVarDefMatch[] {
+  const results: InlineVarDefMatch[] = [];
+  if (!content || typeof content !== 'string') return results;
+  INLINE_VAR_DEF_REGEX.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = INLINE_VAR_DEF_REGEX.exec(content)) !== null) {
+    const isBrace = m[2] !== undefined;
+    results.push({
+      fullMatch: m[0],
+      silent: isBrace ? (m[1] || '') : (m[4] || ''),
+      key: (isBrace ? m[2] : m[5]).trim(),
+      valStr: (isBrace ? m[3] : m[6]).trim(),
+    });
+  }
+  return results;
+}
 
 const NUMERIC_LITERAL_REGEX = /^-?\d+(?:\.\d+)?$/;
 const MAX_RANGE_CANDIDATES = 500;
@@ -457,11 +481,7 @@ export function scanInlineVarDefinitions(fields: (string | undefined)[]): {
 
   for (const field of fields) {
     if (typeof field !== 'string' || !field) continue;
-    INLINE_VAR_DEF_REGEX.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = INLINE_VAR_DEF_REGEX.exec(field)) !== null) {
-      const key = m[2].trim();
-      const valStr = m[3].trim();
+    for (const { key, valStr } of extractInlineVarDefMatches(field)) {
       if (!valStr) continue;
 
       if (isRangeOrSetSpec(valStr) || isFormulaOrRangeSpec(valStr)) {

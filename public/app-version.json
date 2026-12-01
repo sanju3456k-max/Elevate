@@ -2,30 +2,30 @@
   "primary": {
     "packageName": "com.elevate.app",
     "appName": "Elevate",
-    "versionName": "1.2",
-    "versionCode": 3,
+    "versionName": "1.2.1",
+    "versionCode": 4,
     "apkUrl": "https://labselevate.vercel.app/elevate.apk",
     "sizeLabel": "13.0 MB",
-    "updatedAt": "2026-12-01T07:19:01.597Z"
+    "updatedAt": "2026-12-01T09:25:55.555Z"
   },
   "tenants": {
     "com.elevate.apexacademy": {
       "packageName": "com.elevate.apexacademy",
       "appName": "Apex Academy",
       "versionName": "1.0",
-      "versionCode": 3,
+      "versionCode": 4,
       "apkUrl": "https://labselevate.vercel.app/apex-academy.apk",
       "sizeLabel": "13.8 MB",
-      "updatedAt": "2026-12-01T07:19:01.595Z"
+      "updatedAt": "2026-12-01T09:25:55.554Z"
     },
     "com.elevate.radix": {
       "packageName": "com.elevate.radix",
       "appName": "Radix",
       "versionName": "1.0",
-      "versionCode": 3,
+      "versionCode": 4,
       "apkUrl": "https://labselevate.vercel.app/radix.apk",
       "sizeLabel": "14.4 MB",
-      "updatedAt": "2026-12-01T07:19:01.596Z"
+      "updatedAt": "2026-12-01T09:25:55.555Z"
     }
   }
 }

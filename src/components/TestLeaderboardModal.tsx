@@ -107,8 +107,8 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
   // 1. Immediately hydrate initial summary synchronously to prevent layout shifts & loading flashes on open
   const initialCache = useMemo(() => {
     if (!isOpen || isRemedial || (!test?.id && !test?.title)) return null;
-    return getSynchronousCachedLeaderboard(test.id || '', test.title, effectiveUid);
-  }, [isOpen, isRemedial, test?.id, test?.title, effectiveUid]);
+    return getSynchronousCachedLeaderboard(test.id || '', test.title, effectiveUid, test.paperRevision);
+  }, [isOpen, isRemedial, test?.id, test?.title, test?.paperRevision, effectiveUid]);
 
   const [summary, setSummary] = useState<TestLeaderboardSummary | null>(initialCache);
   const [isLoading, setIsLoading] = useState<boolean>(!initialCache);
@@ -129,8 +129,8 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
     setIsPurgingGuests(true);
     setPurgeError('');
     try {
-      const res = await purgeGuestLeaderboardEntries(test.id || '', test.title);
-      const data = await fetchTestLeaderboard(test.id || '', test.title, true);
+      const res = await purgeGuestLeaderboardEntries(test.id || '', test.title, test.paperRevision);
+      const data = await fetchTestLeaderboard(test.id || '', test.title, true, test.paperRevision);
       setSummary(data);
       if (res.errors.length > 0 && res.deletedCount === 0) {
         setPurgeError(res.errors[0]);
@@ -152,9 +152,9 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
     try {
       const syncUid = currentUser?.uid || effectiveUid;
       if (syncUid) {
-        await syncAllUserAttemptsToLeaderboard(syncUid, test.id).catch(() => {});
+        await syncAllUserAttemptsToLeaderboard(syncUid, test.id, test.paperRevision).catch(() => {});
       }
-      const data = await fetchTestLeaderboard(test.id || '', test.title, true);
+      const data = await fetchTestLeaderboard(test.id || '', test.title, true, test.paperRevision);
       setSummary(data);
       setJustRefreshed(true);
       setTimeout(() => setJustRefreshed(false), 2500);
@@ -163,7 +163,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
     } finally {
       setIsRefreshing(false);
     }
-  }, [test?.id, test?.title, currentUser?.uid]);
+  }, [test?.id, test?.title, test?.paperRevision, currentUser?.uid, effectiveUid]);
 
   // Real-time active listener: strictly 1 listener on 1 single document while modal is open!
   // Cost: Exactly 1 document read on modal open.
@@ -175,7 +175,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
     }
 
     // 1. Instant 0ms cached display
-    const syncData = getSynchronousCachedLeaderboard(test.id || '', test.title, effectiveUid);
+    const syncData = getSynchronousCachedLeaderboard(test.id || '', test.title, effectiveUid, test.paperRevision);
     if (syncData) {
       setSummary(syncData);
       setIsLoading(false);
@@ -189,9 +189,9 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
       try {
         const syncUid = currentUser?.uid || effectiveUid;
         if (syncUid) {
-          await syncAllUserAttemptsToLeaderboard(syncUid, test.id).catch(() => {});
+          await syncAllUserAttemptsToLeaderboard(syncUid, test.id, test.paperRevision).catch(() => {});
         }
-        const liveSummary = await fetchTestLeaderboard(test.id || '', test.title, true);
+        const liveSummary = await fetchTestLeaderboard(test.id || '', test.title, true, test.paperRevision);
         if (!isCancelled && liveSummary && Array.isArray(liveSummary.entries)) {
           setSummary(liveSummary);
           setIsLoading(false);
@@ -205,7 +205,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [isOpen, test?.id, test?.title, effectiveUid]);
+  }, [isOpen, test?.id, test?.title, test?.paperRevision, effectiveUid]);
 
   // Synchronize status bar theme-color to match leaderboard page body (#ffffff light / #0c0e12 dark)
   useEffect(() => {
