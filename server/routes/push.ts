@@ -222,6 +222,7 @@ router.post("/send", async (req: Request, res: Response) => {
                   notification: {
                     channel_id: "elevate_updates",
                     sound: "default",
+                    ...(stringData.tagId ? { tag: `elevate-${stringData.tagId}` } : {}),
                   },
                 },
                 webpush: {
@@ -233,6 +234,7 @@ router.post("/send", async (req: Request, res: Response) => {
                     body: cleanBody,
                     icon: "/icon-192.png",
                     badge: "/icon-192.png",
+                    ...(stringData.tagId ? { tag: `elevate-${stringData.tagId}` } : {}),
                   },
                   fcm_options: {
                     link: webLink,

@@ -4,7 +4,8 @@ import {
   type AppNotification,
   getReadNotificationIds,
 } from '../lib/notifications';
-import { sendDeviceNotification } from '../lib/deviceNotificationService';
+import { sendDeviceNotification, isNativeAndroid } from '../lib/deviceNotificationService';
+import { getCachedWebFcmToken } from '../lib/pushNotificationBridge';
 import { secureStorage } from '../lib/secureStorage';
 import type { Batch, Chapter, Lecture, Announcement, BatchTestCard } from '../lms/types';
 import type { MathTest } from '../types';
@@ -121,8 +122,18 @@ export function useNotificationWatcher({
       unreadUnseen.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       const notifsToPop = unreadUnseen.slice(0, 2);
 
+      // When Web Push (FCM + Service Worker) is registered and granted on Web, sw.js already delivers
+      // the single push popup cleanly; skip duplicate client-side Web popup so the browser never shows two.
+      const isWebPushOwningDelivery =
+        !isNativeAndroid() &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        Boolean(getCachedWebFcmToken());
+
       notifsToPop.forEach((notif) => {
         seenSet.add(notif.id);
+        if (isWebPushOwningDelivery) return;
         sendDeviceNotification({
           id: notif.id,
           title: notif.title,

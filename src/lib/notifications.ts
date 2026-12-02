@@ -257,6 +257,7 @@ export function deriveRealBatchNotifications(params: {
   });
 
   // 2. REAL BATCH ANNOUNCEMENTS & MASTER BROADCAST POSTS (Welcome post & new broadcasts)
+  let hasIncludedWelcomePost = false;
   announcements.forEach((ann) => {
     // Auto-expiry check: skip if banner/post duration has elapsed
     if (ann.expiresAt && typeof ann.expiresAt === 'number' && Date.now() > ann.expiresAt) return;
@@ -265,6 +266,17 @@ export function deriveRealBatchNotifications(params: {
     // Filter out old historical announcements unless it's the official Welcome announcement or marked important
     const isWelcomeOrImportant = ann.id === 'ann_welcome_1' || ann.id === 'ann_test_1' || ann.isImportant;
     if (!isWelcomeOrImportant && !isAfterInstall(ann.date || ann.createdAt)) return;
+
+    const rawTitleLower = (ann.title || '').trim().toLowerCase();
+    const isWelcomeCandidate =
+      ann.id === 'ann_welcome_1' ||
+      ann.id === 'ann_test_1' ||
+      rawTitleLower.includes('testing environment active') ||
+      /welcome to (act )?elevate/.test(rawTitleLower);
+    if (isWelcomeCandidate) {
+      if (hasIncludedWelcomePost) return;
+      hasIncludedWelcomePost = true;
+    }
 
     const notifId = `notif-ann-${ann.id}`;
     if (seenIds.has(notifId) || dismissedSet.has(notifId)) return;

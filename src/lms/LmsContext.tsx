@@ -220,6 +220,46 @@ export function addLocalDeletedAnnouncementId(id: string): void {
   } catch {}
 }
 
+function isWelcomeAnnouncementItem(a: any): boolean {
+  if (!a) return false;
+  const id = String(a.id || '');
+  const title = String(a.title || '').toLowerCase();
+  return (
+    id === 'ann_welcome_1' ||
+    id === 'ann_test_1' ||
+    title.includes('testing environment active') ||
+    /welcome to (act )?elevate/.test(title)
+  );
+}
+
+function normalizeAndDeduplicateAnnouncements(
+  list: Announcement[],
+  deletedIds?: Set<string>
+): Announcement[] {
+  const map = new Map<string, Announcement>();
+  let hasWelcome = false;
+  for (const raw of list) {
+    if (!raw || !raw.id) continue;
+    const rawId = String(raw.id);
+    if (deletedIds?.has(rawId)) continue;
+    if (isWelcomeAnnouncementItem(raw)) {
+      if (deletedIds?.has('ann_welcome_1') || deletedIds?.has('ann_test_1')) continue;
+      if (hasWelcome) continue;
+      hasWelcome = true;
+      const canonical =
+        rawId === 'ann_test_1' || String(raw.title || '').includes('Testing Environment Active')
+          ? INITIAL_ANNOUNCEMENTS[0]
+          : { ...raw, id: 'ann_welcome_1' };
+      map.set('ann_welcome_1', canonical);
+      continue;
+    }
+    if (!map.has(rawId)) {
+      map.set(rawId, raw);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeAppInstituteId, setActiveAppInstituteId] = useState<string>(
     () => getActiveAppInstituteIdOrPrimary()
@@ -335,15 +375,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          const sanitized = parsed.map((a: any) => {
-            if (a.id === 'ann_test_1' || (a.title && String(a.title).includes('Testing Environment Active'))) {
-              return INITIAL_ANNOUNCEMENTS[0];
-            }
-            return a;
-          });
-          const filtered = sanitized.filter((a: any) => a?.id && !deletedSet.has(String(a.id)));
-          if (filtered.length === 0) return INITIAL_ANNOUNCEMENTS;
-          return filtered;
+          const deduped = normalizeAndDeduplicateAnnouncements(parsed, deletedSet);
+          if (deduped.length === 0) return INITIAL_ANNOUNCEMENTS.filter((a) => !deletedSet.has(String(a.id)));
+          return deduped;
         }
       }
     } catch {}
@@ -558,16 +592,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             (boot.announcements.deletedIds || []).forEach((d) => {
               if (d) addLocalDeletedAnnouncementId(String(d));
             });
-            setAnnouncements((prev) => {
-              const map = new Map<string, Announcement>();
-              boot.announcements.list.forEach((item: Announcement) => {
-                if (item?.id && !deletedSet.has(String(item.id))) map.set(item.id, item);
-              });
-              prev.forEach((item) => {
-                if (item?.id && !deletedSet.has(String(item.id)) && !map.has(item.id)) map.set(item.id, item);
-              });
-              return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-            });
+            setAnnouncements((prev) =>
+              normalizeAndDeduplicateAnnouncements(
+                [...boot.announcements.list, ...prev],
+                deletedSet
+              )
+            );
           }
 
           const cfg = boot.config;
@@ -753,8 +783,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               });
 
-              const merged = Array.from(map.values()).sort(
-                (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+              const merged = normalizeAndDeduplicateAnnouncements(
+                Array.from(map.values()),
+                allDeletedIds
               );
               try {
                 secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(merged));
@@ -1491,7 +1522,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           title: 'New Video Lecture',
           body: newLecture.title,
           batchId: newLecture.batchId,
-          data: { actionTab: 'batches', batchId: newLecture.batchId },
+          data: {
+            actionTab: 'batches',
+            batchId: newLecture.batchId,
+            lectureId: newLecture.id,
+            tagId: `notif-lec-${newLecture.id}`,
+          },
         }).catch(() => {});
       })
       .catch((err: any) => {
@@ -1860,42 +1896,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       date: annData.date || new Date().toISOString(),
     };
     const newAnn: Announcement = sanitizeForFirestore(rawAnn);
+    let computedNext: Announcement[] = [];
     setAnnouncements((prev) => {
-      // Prepend new announcement and preserve all previous announcements cleanly
-      const map = new Map<string, Announcement>();
-      map.set(newAnn.id, newAnn);
-      prev.forEach((a) => {
-        if (a.id && !map.has(a.id)) {
-          map.set(a.id, a);
-        }
-      });
-      const next = Array.from(map.values()).sort(
-        (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
-      );
+      const next = normalizeAndDeduplicateAnnouncements([newAnn, ...prev]);
+      computedNext = next;
       try {
         secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
       } catch {}
-      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-        cfSaveAnnouncements({ list: next, deletedIds: Array.from(getLocalDeletedAnnouncementIds()) }).catch(() => {});
-      }
-      setDoc(
-        doc(db, 'master_catalog', 'lms_announcements'),
-        sanitizeForFirestore({ list: next, updatedAt: new Date().toISOString() }),
-        { merge: true }
-      )
-        .then(() => {
-          triggerAdminPushBroadcast({
-            title: newAnn.title || 'New Announcement',
-            body: newAnn.message || 'Tap to view update',
-            batchId: newAnn.batchId,
-            data: { actionTab: 'notifications' },
-          }).catch(() => {});
-        })
-        .catch((err) => {
-          console.warn('Failed to sync announcement to Firestore:', err);
-        });
       return next;
     });
+    const listToPersist =
+      computedNext.length > 0 ? computedNext : normalizeAndDeduplicateAnnouncements([newAnn, ...announcements]);
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      cfSaveAnnouncements({ list: listToPersist, deletedIds: Array.from(getLocalDeletedAnnouncementIds()) }).catch(() => {});
+    }
+    setDoc(
+      doc(db, 'master_catalog', 'lms_announcements'),
+      sanitizeForFirestore({ list: listToPersist, updatedAt: new Date().toISOString() }),
+      { merge: true }
+    )
+      .then(() => {
+        triggerAdminPushBroadcast({
+          title: newAnn.title || 'New Announcement',
+          body: newAnn.message || 'Tap to view update',
+          batchId: newAnn.batchId,
+          data: {
+            actionTab: 'notifications',
+            tagId: `notif-ann-${newAnn.id}`,
+            ...(newAnn.batchId ? { batchId: newAnn.batchId } : {}),
+          },
+        }).catch(() => {});
+      })
+      .catch((err) => {
+        console.warn('Failed to sync announcement to Firestore:', err);
+      });
     showSecurityToast('Broadcast post published');
   };
 
@@ -2540,7 +2574,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           title: 'New Mock Test Published',
           body: newTestCard.title,
           batchId,
-          data: { actionTab: 'batches', batchId, testId: cleanTestId },
+          data: {
+            actionTab: 'batches',
+            batchId,
+            testId: cleanTestId,
+            tagId: `notif-btest-${cleanTestId}`,
+          },
         }).catch(() => {});
       })
       .catch(() => {});
@@ -2870,12 +2909,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       await refreshLiveClasses();
       const targetBatches = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds : undefined;
+      const liveId = data?.liveClass?.id;
       triggerAdminPushBroadcast({
         title: `🔴 LIVE NOW: ${params.title}`,
         body: params.description || `${params.instructorName || 'Faculty'} started a live class.`,
         batchId: targetBatches?.[0],
         batchIds: targetBatches,
-        data: { actionTab: 'live-classes', ...(targetBatches?.[0] ? { batchId: targetBatches[0] } : {}) },
+        data: {
+          actionTab: 'live-classes',
+          ...(targetBatches?.[0] ? { batchId: targetBatches[0] } : {}),
+          ...(liveId ? { tagId: `notif-ann-live_ann_${liveId}` } : {}),
+        },
       }).catch(() => {});
       return { success: true, liveClass: data.liveClass as LiveClassSession };
     } catch {

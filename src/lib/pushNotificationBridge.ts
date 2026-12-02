@@ -29,6 +29,19 @@ function getApiBase(): string {
   return Capacitor.isNativePlatform() ? PRODUCTION_API_ORIGIN : '';
 }
 
+function recordSeenPopupTagId(tagId?: string): void {
+  if (!tagId || typeof window === 'undefined') return;
+  try {
+    const raw = secureStorage.getItem('elevate_seen_popup_ids_v2');
+    const arr: string[] = raw ? JSON.parse(raw) : [];
+    const set = new Set<string>(Array.isArray(arr) ? arr : []);
+    if (!set.has(tagId)) {
+      set.add(tagId);
+      secureStorage.setItem('elevate_seen_popup_ids_v2', JSON.stringify(Array.from(set).slice(-200)));
+    }
+  } catch {}
+}
+
 function buildTopicsForBatches(enrolledBatchIds: string[] = []): string[] {
   return Array.from(
     new Set([
@@ -169,6 +182,8 @@ export async function initNativePushNotifications(
 
         PushNotifications.addListener('pushNotificationReceived', (notification) => {
           try {
+            const tagId = notification?.data?.tagId;
+            if (tagId) recordSeenPopupTagId(String(tagId));
             window.dispatchEvent(new CustomEvent('elevate-fcm-foreground', { detail: notification }));
           } catch {}
         });
@@ -231,6 +246,8 @@ export async function initWebPushNotifications(
     navigator.serviceWorker.addEventListener('message', (event) => {
       if (event.data?.type === 'NAVIGATE_NOTIFICATION' && latestWebTapCallback) {
         latestWebTapCallback(event.data.payload || {});
+      } else if (event.data?.type === 'ELEVATE_PUSH_SEEN' && event.data?.payload?.tagId) {
+        recordSeenPopupTagId(String(event.data.payload.tagId));
       }
     });
   }
@@ -265,6 +282,8 @@ export async function initWebPushNotifications(
 
       messagingMod.onMessage(messaging, (payload) => {
         try {
+          const tagId = (payload as any)?.data?.tagId;
+          if (tagId) recordSeenPopupTagId(String(tagId));
           window.dispatchEvent(new CustomEvent('elevate-fcm-foreground', { detail: payload }));
         } catch {}
       });

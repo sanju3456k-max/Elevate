@@ -802,7 +802,7 @@ export async function publishMasterTest(test: MathTest): Promise<{ success: bool
       triggerAdminPushBroadcast({
         title: 'New Mock Test Available',
         body: masterTest.title || 'A new practice test is ready in Test Library.',
-        data: { actionTab: 'tests', testId: masterTest.id },
+        data: { actionTab: 'tests', testId: masterTest.id, tagId: `notif-test-${masterTest.id}` },
       }).catch(() => {});
     } catch (err) {
       console.warn('Could not sync published test paper to cloud:', err);

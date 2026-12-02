@@ -230,6 +230,7 @@ export async function sendDeviceNotification(params: InAppNotificationPayload): 
               icon,
               badge: icon,
               tag: `elevate-${id || Date.now()}`,
+              renotify: false,
               data: {
                 id,
                 targetBatchId: params.targetBatchId,

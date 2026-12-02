@@ -1,5 +1,5 @@
 // Service Worker for Elevate Math Practice PWA (WebAPK Compliant)
-const CACHE_NAME = 'elevate-pwa-v19';
+const CACHE_NAME = 'elevate-pwa-v20';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -200,16 +200,36 @@ self.addEventListener('push', (event) => {
     const body = fcmNotif.body || raw.body || customData.body || '';
     const link = (raw.fcmOptions && raw.fcmOptions.link) || fcmNotif.click_action || customData.url || '/';
     const mergedData = { ...customData, url: link };
+    const stableTag = customData.tagId
+      ? `elevate-${customData.tagId}`
+      : (fcmNotif.tag || raw.fcmMessageId || raw.tag || `elevate-${Date.now()}`);
 
     const options = {
       body,
       icon: fcmNotif.icon || raw.icon || '/icon-192.png',
       badge: fcmNotif.badge || raw.badge || '/icon-192.png',
-      tag: raw.fcmMessageId || raw.tag || `elevate-${Date.now()}`,
+      tag: stableTag,
+      renotify: false,
       data: mergedData,
       vibrate: [200, 100, 200],
     };
-    event.waitUntil(self.registration.showNotification(title, options));
+
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+        // Inform open windows so client-side watcher skips showing a second duplicate notification
+        if (customData.tagId) {
+          for (const client of clientList) {
+            try {
+              client.postMessage({
+                type: 'ELEVATE_PUSH_SEEN',
+                payload: { tagId: String(customData.tagId), tag: stableTag },
+              });
+            } catch {}
+          }
+        }
+        return self.registration.showNotification(title, options);
+      })
+    );
   } catch (err) {
     console.warn('[SW] Push parse error:', err);
   }
