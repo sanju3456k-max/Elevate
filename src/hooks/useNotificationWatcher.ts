@@ -5,6 +5,7 @@ import {
   getReadNotificationIds,
 } from '../lib/notifications';
 import { sendDeviceNotification } from '../lib/deviceNotificationService';
+import { secureStorage } from '../lib/secureStorage';
 import type { Batch, Chapter, Lecture, Announcement, BatchTestCard } from '../lms/types';
 import type { MathTest } from '../types';
 
@@ -12,7 +13,7 @@ const SEEN_POPUP_IDS_KEY = 'elevate_seen_popup_ids_v2';
 
 function getSeenPopupIds(): Set<string> {
   try {
-    const raw = localStorage.getItem(SEEN_POPUP_IDS_KEY);
+    const raw = secureStorage.getItem(SEEN_POPUP_IDS_KEY);
     if (!raw) return new Set();
     const arr = JSON.parse(raw);
     return new Set(Array.isArray(arr) ? arr : []);
@@ -23,9 +24,8 @@ function getSeenPopupIds(): Set<string> {
 
 function saveSeenPopupIds(set: Set<string>): void {
   try {
-    // Keep max 200 IDs to avoid unbounded storage growth
     const arr = Array.from(set).slice(-200);
-    localStorage.setItem(SEEN_POPUP_IDS_KEY, JSON.stringify(arr));
+    secureStorage.setItem(SEEN_POPUP_IDS_KEY, JSON.stringify(arr));
   } catch {}
 }
 

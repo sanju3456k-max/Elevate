@@ -5,6 +5,8 @@
  * core application logic. Add a new flag here whenever introducing a
  * major creative feature so it stays isolated from existing workflows.
  */
+import { secureStorage } from '../lib/secureStorage';
+
 export const FEATURE_SWITCHES = {
   /** Dynamic math generation inside Custom Test Builder */
   CUSTOM_TEST_DYNAMIC_MODE: true,
@@ -28,8 +30,8 @@ export type FeatureSwitchKey = keyof typeof FEATURE_SWITCHES;
  */
 export function isFeatureEnabled(key: FeatureSwitchKey): boolean {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const override = window.localStorage.getItem(`mcb_override_${key}`);
+    if (typeof window !== 'undefined') {
+      const override = secureStorage.getItem(`mcb_override_${key}`);
       if (override === 'true') return true;
       if (override === 'false') return false;
     }

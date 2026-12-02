@@ -1,5 +1,6 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db as activeDb, sanitizeForFirestore } from './firebase';
+import { secureStorage } from './secureStorage';
 import { getInstituteFirebaseServices } from './tenantFirebase';
 import type { StaticInstituteEntry, StorePageConfig } from '../config/institutesRegistry';
 import { isFeatureEnabled } from '../config/featureSwitches';
@@ -23,7 +24,7 @@ const LOCAL_STOREFRONT_CACHE_PREFIX = 'elevate_storefront_override_v1_';
 function readLocalStorefrontCache(instituteId: string): StorefrontOverrideData | null {
   if (typeof window === 'undefined' || !instituteId) return null;
   try {
-    const raw = localStorage.getItem(`${LOCAL_STOREFRONT_CACHE_PREFIX}${instituteId}`);
+    const raw = secureStorage.getItem(`${LOCAL_STOREFRONT_CACHE_PREFIX}${instituteId}`);
     if (!raw) return null;
     return JSON.parse(raw) as StorefrontOverrideData;
   } catch {
@@ -34,10 +35,8 @@ function readLocalStorefrontCache(instituteId: string): StorefrontOverrideData |
 function writeLocalStorefrontCache(instituteId: string, data: StorefrontOverrideData): void {
   if (typeof window === 'undefined' || !instituteId) return;
   try {
-    localStorage.setItem(`${LOCAL_STOREFRONT_CACHE_PREFIX}${instituteId}`, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota errors
-  }
+    secureStorage.setItem(`${LOCAL_STOREFRONT_CACHE_PREFIX}${instituteId}`, JSON.stringify(data));
+  } catch {}
 }
 
 /**

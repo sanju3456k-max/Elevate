@@ -10,6 +10,7 @@ import { HtmlNotesStudio } from '../htmlNotes/HtmlNotesStudio';
 import { HtmlNotesErrorBoundary } from '../htmlNotes/components/HtmlNotesErrorBoundary';
 import { UnifiedFileViewerModal, type PreviewableFile } from '../UnifiedFileViewerModal';
 import { setAppThemeColor } from '../../lib/appThemeColor';
+import { secureStorage } from '../../lib/secureStorage';
 import {
   getAllNotesFromIDB,
   saveAllNotesToIDB,
@@ -62,7 +63,7 @@ export const NotesStudio: React.FC<NotesStudioProps> = ({
     if (initialMode === 'html') return 'html';
     if (initialMode === 'repository') return 'repository';
     try {
-      const saved = localStorage.getItem(NOTES_STUDIO_MODE_STORAGE_KEY) as NotesStudioMode | null;
+      const saved = secureStorage.getItem(NOTES_STUDIO_MODE_STORAGE_KEY) as NotesStudioMode | null;
       if (saved === 'repository' || saved === 'html') {
         return saved;
       }
@@ -73,7 +74,7 @@ export const NotesStudio: React.FC<NotesStudioProps> = ({
   const handleModeChange = useCallback((mode: NotesStudioMode) => {
     setActiveMode(mode);
     try {
-      localStorage.setItem(NOTES_STUDIO_MODE_STORAGE_KEY, mode);
+      secureStorage.setItem(NOTES_STUDIO_MODE_STORAGE_KEY, mode);
     } catch (e) {}
   }, []);
 
@@ -522,10 +523,10 @@ export const NotesStudio: React.FC<NotesStudioProps> = ({
       const currentDark = root.classList.contains('dark');
       if (currentDark) {
         root.classList.remove('dark');
-        localStorage.setItem('math_mock_theme_v1', 'light');
+        secureStorage.setItem('math_mock_theme_v1', 'light');
       } else {
         root.classList.add('dark');
-        localStorage.setItem('math_mock_theme_v1', 'dark');
+        secureStorage.setItem('math_mock_theme_v1', 'dark');
       }
       window.dispatchEvent(new Event('theme-changed'));
     }

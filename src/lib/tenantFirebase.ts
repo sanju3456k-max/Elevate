@@ -23,6 +23,7 @@ import {
   type MasterWorkspace,
 } from './masterWorkspace';
 import { STATIC_INSTITUTES_REGISTRY } from '../config/institutesRegistry';
+import { secureStorage } from './secureStorage';
 
 const ACTIVE_INSTITUTE_STORAGE_KEY = 'elevate_active_institute_id_v1';
 
@@ -96,15 +97,13 @@ export async function backfillEmailDirectoryForCurrentInstitute(
   if (!targetWorkspaceId) return 0;
 
   const storageKey = `${EMAIL_DIR_BACKFILL_PREFIX}${targetWorkspaceId}`;
-  if (!force && typeof localStorage !== 'undefined') {
+  if (!force) {
     try {
-      const lastRun = Number(localStorage.getItem(storageKey) || '0');
+      const lastRun = Number(secureStorage.getItem(storageKey) || '0');
       if (lastRun > 0 && Date.now() - lastRun < EMAIL_DIR_BACKFILL_TTL_MS) {
         return 0;
       }
-    } catch {
-      // Ignore storage read errors
-    }
+    } catch {}
   }
 
   const emails = new Set<string>();
@@ -144,13 +143,9 @@ export async function backfillEmailDirectoryForCurrentInstitute(
     );
   }
 
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(storageKey, String(Date.now()));
-    } catch {
-      // Ignore storage write errors
-    }
-  }
+  try {
+    secureStorage.setItem(storageKey, String(Date.now()));
+  } catch {}
 
   return list.length;
 }
@@ -306,7 +301,7 @@ export function getInstituteFirebaseServices(workspace: MasterWorkspace): {
 
 export function setSelectedInstituteId(workspaceId: string): void {
   try {
-    localStorage.setItem(ACTIVE_INSTITUTE_STORAGE_KEY, workspaceId);
+    secureStorage.setItem(ACTIVE_INSTITUTE_STORAGE_KEY, workspaceId);
   } catch {
     // Ignore storage quota errors
   }
@@ -314,7 +309,7 @@ export function setSelectedInstituteId(workspaceId: string): void {
 
 export function getSelectedInstituteId(): string | null {
   try {
-    return localStorage.getItem(ACTIVE_INSTITUTE_STORAGE_KEY);
+    return secureStorage.getItem(ACTIVE_INSTITUTE_STORAGE_KEY);
   } catch {
     return null;
   }

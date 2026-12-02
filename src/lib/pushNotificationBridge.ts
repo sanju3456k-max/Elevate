@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { auth } from './firebase';
+import { secureStorage } from './secureStorage';
 
 const PRODUCTION_API_ORIGIN = 'https://labselevate.vercel.app';
 const FCM_TOKEN_STORAGE_KEY = 'elevate_fcm_device_token_v1';
@@ -14,7 +15,7 @@ function getApiBase(): string {
 
 export function getCachedFcmToken(): string | null {
   try {
-    return localStorage.getItem(FCM_TOKEN_STORAGE_KEY);
+    return secureStorage.getItem(FCM_TOKEN_STORAGE_KEY);
   } catch {
     return null;
   }
@@ -27,7 +28,7 @@ export async function subscribeDeviceToTopics(topics: string[], explicitToken?: 
   const sortedTopics = Array.from(new Set(topics)).sort();
   const signature = `${token}::${sortedTopics.join(',')}`;
   try {
-    if (localStorage.getItem(FCM_SUBSCRIBED_SIG_KEY) === signature) {
+    if (secureStorage.getItem(FCM_SUBSCRIBED_SIG_KEY) === signature) {
       return;
     }
   } catch {}
@@ -42,7 +43,7 @@ export async function subscribeDeviceToTopics(topics: string[], explicitToken?: 
       const json = await res.json().catch(() => null);
       if (json?.ok === true) {
         try {
-          localStorage.setItem(FCM_SUBSCRIBED_SIG_KEY, signature);
+          secureStorage.setItem(FCM_SUBSCRIBED_SIG_KEY, signature);
         } catch {}
       }
     }
@@ -92,7 +93,7 @@ export async function initNativePushNotifications(
       const token = tokenData?.value;
       if (!token) return;
       try {
-        localStorage.setItem(FCM_TOKEN_STORAGE_KEY, token);
+        secureStorage.setItem(FCM_TOKEN_STORAGE_KEY, token);
       } catch {}
       subscribeDeviceToTopics(topics, token).catch(() => {});
     });

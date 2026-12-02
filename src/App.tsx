@@ -79,6 +79,7 @@ import {
   getActiveAppInstituteIdOrPrimary,
 } from './lib/masterWorkspace';
 import { syncBatchTestToFirestore, touchBatchCatalogBeacon, fetchBatchesFromFirestore, fetchBatchTestsFromFirestore } from './lib/batchCloudSync';
+import { dispatchSharedYouTubePayload, getPendingStudioDraft } from './lms/youtubeStudioBridge';
 import { listenerManager } from './lib/listenerManager';
 import { initNativeHardwareIntegration, syncNativeStatusBarTheme, getIsNativePlaybackPlaying, enterNativePip, exitNativeApp, isNativeAndroid } from './lib/nativeHardwareBridge';
 import { triggerBack } from './hooks/useBackNavigation';
@@ -542,6 +543,56 @@ export default function App() {
   const isInsideBatchRef = useRef(isInsideBatch);
   isInsideBatchRef.current = isInsideBatch;
 
+  // Handle YouTube Studio / App incoming links from Android Share Sheet or PWA share_target
+  useEffect(() => {
+    const routeSharedText = (rawText: string, subject?: string) => {
+      const activeAccount = auth.currentUser || getCachedAuthUser();
+      const canUseStudioShare = isMasterUser(activeAccount) || isMasterWorkspaceMember(activeAccount?.email);
+      if (!canUseStudioShare) return false;
+      const payload = dispatchSharedYouTubePayload(rawText, subject);
+      if (!payload) return false;
+      const pendingDraft = getPendingStudioDraft();
+      if (pendingDraft?.mode === 'lecture' || activeTabRef.current === 'batch-admin') {
+        setActiveTab('batch-admin');
+      } else {
+        setActiveTab('live-classes');
+      }
+      return true;
+    };
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const sharedUrl = params.get('share_url') || params.get('share_text') || '';
+      const sharedTitle = params.get('share_title') || '';
+      if (sharedUrl && routeSharedText(sharedUrl, sharedTitle)) {
+        params.delete('share');
+        params.delete('share_url');
+        params.delete('share_text');
+        params.delete('share_title');
+        const nextQuery = params.toString();
+        const cleanUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch {}
+
+    const pendingNative = (window as any).__elevatePendingAndroidShare;
+    if (pendingNative?.text) {
+      routeSharedText(pendingNative.text, pendingNative.subject);
+      delete (window as any).__elevatePendingAndroidShare;
+    }
+
+    const onAndroidShare = (e: Event) => {
+      const detail = (e as CustomEvent<{ text?: string; subject?: string }>).detail;
+      if (detail?.text) {
+        routeSharedText(detail.text, detail.subject);
+        delete (window as any).__elevatePendingAndroidShare;
+      }
+    };
+
+    window.addEventListener('elevate-android-share-raw', onAndroidShare);
+    return () => window.removeEventListener('elevate-android-share-raw', onAndroidShare);
+  }, []);
+
   // Track whether Chapter Full Screen or Subtopic Questions view is active (to hide mobile app header & bottom nav)
   const [isChapterFullScreenActive, setIsChapterFullScreenActive] = useState<boolean>(() => {
     if (typeof document !== 'undefined') {
@@ -777,7 +828,7 @@ export default function App() {
     try {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('auditOmrPaper') === '1') {
-        const rawAudit = localStorage.getItem('elevate_audit_omr_paper_test');
+        const rawAudit = secureStorage.getItem('elevate_audit_omr_paper_test');
         if (rawAudit) {
           const parsedAudit = JSON.parse(rawAudit);
           if (parsedAudit && Array.isArray(parsedAudit.questions)) {
@@ -866,7 +917,7 @@ export default function App() {
   // Theme state (Dark / Light)
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
-      const savedTheme = localStorage.getItem(LOCAL_STORAGE_THEME_KEY);
+      const savedTheme = secureStorage.getItem(LOCAL_STORAGE_THEME_KEY);
       if (savedTheme) return savedTheme === 'dark';
       return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     } catch {
@@ -878,10 +929,10 @@ export default function App() {
     try {
       if (isDarkMode) {
         document.documentElement.classList.add('dark');
-        localStorage.setItem(LOCAL_STORAGE_THEME_KEY, 'dark');
+        secureStorage.setItem(LOCAL_STORAGE_THEME_KEY, 'dark');
       } else {
         document.documentElement.classList.remove('dark');
-        localStorage.setItem(LOCAL_STORAGE_THEME_KEY, 'light');
+        secureStorage.setItem(LOCAL_STORAGE_THEME_KEY, 'light');
       }
       window.dispatchEvent(new Event('theme-changed'));
 
@@ -902,11 +953,11 @@ export default function App() {
         statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (activeTab === 'master-console') {
         statusBarColor = isDarkMode ? '#16181f' : '#ffffff';
-      } else if (activeTab === 'notifications' || (activeTab === 'batches' && isInsideBatch)) {
+      } else if (activeTab === 'notifications' || activeTab === 'live-classes' || (activeTab === 'batches' && isInsideBatch)) {
         statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (activeTab === 'chatbot') {
         statusBarColor = isDarkMode ? '#131314' : '#ffffff';
-      } else if (activeTab === 'html-notes' || activeTab === 'notes-repository' || activeTab === 'live-classes') {
+      } else if (activeTab === 'html-notes' || activeTab === 'notes-repository') {
         statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
       } else {
         statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
@@ -941,7 +992,7 @@ export default function App() {
   useEffect(() => {
     const handleThemeChanged = () => {
       try {
-        const saved = localStorage.getItem(LOCAL_STORAGE_THEME_KEY);
+        const saved = secureStorage.getItem(LOCAL_STORAGE_THEME_KEY);
         if (saved === 'dark') setIsDarkMode(true);
         else if (saved === 'light') setIsDarkMode(false);
         else if (typeof document !== 'undefined') {
@@ -1352,8 +1403,8 @@ export default function App() {
 
           // Feature C: Prompt for atomic guest data migration if unmigrated progress exists
           try {
-            const isDismissed = typeof localStorage !== 'undefined' && localStorage.getItem(`mockmc_guest_migration_dismissed_${user.uid}`);
-            const isAlreadyMigrated = typeof localStorage !== 'undefined' && localStorage.getItem(`mockmc_guest_migrated_to_${user.uid}`);
+            const isDismissed = secureStorage.getItem(`mockmc_guest_migration_dismissed_${user.uid}`);
+            const isAlreadyMigrated = secureStorage.getItem(`mockmc_guest_migrated_to_${user.uid}`);
             if (!isDismissed && !isAlreadyMigrated) {
               getGuestDataSummary().then((summary) => {
                 if (summary.hasData) {
@@ -2366,7 +2417,7 @@ export default function App() {
 
       const rawBatchTests =
         secureStorage.getItem('elevatelabs_batch_tests_v2') ||
-        localStorage.getItem('math_mock_lms_batch_tests');
+        secureStorage.getItem('math_mock_lms_batch_tests');
       if (rawBatchTests) {
         const batchTestsList = JSON.parse(rawBatchTests);
         if (Array.isArray(batchTestsList)) {
@@ -3094,13 +3145,14 @@ export default function App() {
        activeTab !== 'bulk-print' &&
        activeTab !== 'notes-repository' &&
        activeTab !== 'html-notes' &&
+       activeTab !== 'live-classes' &&
        (!isFullVideoPlayerActive || !isNativeAndroid()) &&
        !isReportAnalysisActive &&
        !isChapterFullScreenActive && (
         <div
           id="app-navbar-wrapper"
           className={`sticky top-0 z-50 transition-all duration-200 shrink-0 ${
-            ((activeTab === 'notifications' || (activeTab === 'batches' && isInsideBatch)) && !isFullVideoPlayerActive)
+            ((activeTab === 'notifications' || activeTab === 'live-classes' || (activeTab === 'batches' && isInsideBatch)) && !isFullVideoPlayerActive)
               ? 'bg-white dark:bg-[#0b0c10]'
               : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
           } ${
@@ -3601,13 +3653,15 @@ export default function App() {
             />
           )}
 
-      {/* Dedicated Full-Page Live Classes Management View (Moved to Navigation Drawer) */}
+      {/* Dedicated Full-Page Live Classes Management View (Plain White Formal Canvas) */}
       {activeTab === 'live-classes' && isMasterUser(currentUser || cachedUser) && (
-        <div className="w-full min-h-[100dvh] md:min-h-0 max-w-7xl mx-auto md:px-6 md:py-5">
-          <LiveClassManagerPanel
-            onBack={() => goBack()}
-            onOpenLiveRoom={() => setActiveTab('home')}
-          />
+        <div className="w-full flex-1 min-h-[100dvh] bg-white dark:bg-[#0b0c10]">
+          <div className="w-full max-w-6xl mx-auto md:px-6 md:py-5">
+            <LiveClassManagerPanel
+              onBack={() => goBack()}
+              onOpenLiveRoom={() => setActiveTab('home')}
+            />
+          </div>
         </div>
       )}
 

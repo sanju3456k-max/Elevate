@@ -111,21 +111,91 @@ export function extractYouTubeId(urlOrId: string): string | null {
   return match && match[1] ? match[1] : null;
 }
 
+export const DOC_OBFUSCATION_PREFIX = 'enc_doc_v1:';
+
+function xorEncodeWithSalt(plainText: string): string {
+  const encoded = encodeURIComponent(plainText);
+  let output = '';
+  for (let i = 0; i < encoded.length; i++) {
+    const charCode = encoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
+    output += String.fromCharCode(charCode);
+  }
+  return btoa(output);
+}
+
+function xorDecodeWithSalt(base64Token: string): string | null {
+  try {
+    const decoded = atob(base64Token);
+    let output = '';
+    for (let i = 0; i < decoded.length; i++) {
+      const charCode = decoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
+      output += String.fromCharCode(charCode);
+    }
+    return decodeURIComponent(output).trim();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Obfuscate video ID so it's not plain-text in localStorage or network JSON payloads.
  */
 export function obfuscateVideoKey(rawId: string): string {
   try {
-    const encoded = encodeURIComponent(rawId);
-    let output = '';
-    for (let i = 0; i < encoded.length; i++) {
-      const charCode = encoded.charCodeAt(i) ^ OBFUSCATION_SALT.charCodeAt(i % OBFUSCATION_SALT.length);
-      output += String.fromCharCode(charCode);
-    }
-    return btoa(output);
+    return xorEncodeWithSalt(rawId);
   } catch {
     return btoa(rawId);
   }
+}
+
+/**
+ * Obfuscate batch PDF / Google Drive source URL or ID so raw links never sit plaintext in batch JSON or caches.
+ * Leaves placeholder '#' or already-encrypted tokens untouched.
+ */
+export function obfuscateDocumentSource(rawSource: string | undefined | null): string {
+  const trimmed = (rawSource || '').trim();
+  if (!trimmed || trimmed === '#') return trimmed;
+  if (trimmed.startsWith(DOC_OBFUSCATION_PREFIX) || trimmed.startsWith('enc_v2:')) {
+    return trimmed;
+  }
+  try {
+    return `${DOC_OBFUSCATION_PREFIX}${xorEncodeWithSalt(trimmed)}`;
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * De-obfuscate batch PDF / Google Drive source URL or ID in memory right before fetching or editing.
+ * Transparently passes through legacy plaintext URLs/IDs.
+ */
+export function deobfuscateDocumentSource(tokenOrRaw: string | undefined | null): string {
+  const trimmed = (tokenOrRaw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith(DOC_OBFUSCATION_PREFIX)) {
+    const decoded = xorDecodeWithSalt(trimmed.slice(DOC_OBFUSCATION_PREFIX.length));
+    return decoded ?? trimmed;
+  }
+  return trimmed;
+}
+
+/**
+ * Obfuscates URL/Drive fields inside batch PdfNote lists without mutating callers.
+ */
+export function obfuscateBatchPdfNotes<
+  T extends { url?: string; fileUrl?: string; driveFileId?: string; drivePreviewUrl?: string }
+>(notes: T[] | undefined | null): T[] {
+  if (!Array.isArray(notes)) return [];
+  return notes.map((note) => {
+    if (!note || typeof note !== 'object') return note;
+    return {
+      ...note,
+      ...(typeof note.url === 'string' ? { url: obfuscateDocumentSource(note.url) } : {}),
+      ...(typeof note.fileUrl === 'string' ? { fileUrl: obfuscateDocumentSource(note.fileUrl) } : {}),
+      ...(typeof note.driveFileId === 'string' ? { driveFileId: obfuscateDocumentSource(note.driveFileId) } : {}),
+      ...(typeof note.drivePreviewUrl === 'string' ? { drivePreviewUrl: obfuscateDocumentSource(note.drivePreviewUrl) } : {}),
+    };
+  });
 }
 
 /**

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { secureStorage } from '../lib/secureStorage';
 import {
   FileText,
   ExternalLink,
@@ -105,7 +106,7 @@ export const GoogleDocsNoteViewer: React.FC<GoogleDocsNoteViewerProps> = ({
     if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
       return 'dark-canvas';
     }
-    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('math_mock_theme_v1') : null;
+    const saved = secureStorage.getItem('math_mock_theme_v1');
     if (saved === 'dark') return 'dark-canvas';
     if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       return 'dark-canvas';

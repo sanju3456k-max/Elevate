@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { secureStorage } from '../lib/secureStorage';
 import {
   FileText,
   Paperclip,
@@ -186,7 +187,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
   // Live Google Workspace Sync States
   const [googleToken, setGoogleToken] = useState<string | null>(getCachedGoogleAccessToken());
   const [isTokenExpired, setIsTokenExpired] = useState<boolean>(() => {
-    return !getCachedGoogleAccessToken() && (localStorage.getItem('mockmc_had_google_auth') === 'true');
+    return !getCachedGoogleAccessToken() && (secureStorage.getItem('mockmc_had_google_auth') === 'true');
   });
   const [driveFiles, setDriveFiles] = useState<GoogleDriveFile[]>([]);
   const [isDriveLoading, setIsDriveLoading] = useState<boolean>(false);

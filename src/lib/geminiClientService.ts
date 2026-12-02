@@ -23,6 +23,7 @@
 
 import { Capacitor } from '@capacitor/core';
 import { buildCanonicalAiAuthoringPrompt } from './dynamicMathEngine/engineContract';
+import { secureStorage } from './secureStorage';
 
 // Candidate models in priority order
 export const GEMINI_CLIENT_CANDIDATE_MODELS = [
@@ -50,9 +51,9 @@ export function isNativeAndroid(): boolean {
  * Retrieves the active Gemini API key from environment, localStorage, or fallback
  */
 export function getActiveGeminiApiKey(): string {
-  // 1. User-configured custom key in localStorage
+  // 1. User-configured custom key in Encrypted Vault
   try {
-    const userKey = localStorage.getItem('elevate_gemini_api_key') || localStorage.getItem('gemini_api_key');
+    const userKey = secureStorage.getItem('elevate_gemini_api_key') || secureStorage.getItem('gemini_api_key');
     if (userKey && userKey.trim().length > 10) {
       return userKey.trim();
     }

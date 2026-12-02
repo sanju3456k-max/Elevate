@@ -2,6 +2,7 @@ import { type ActiveTab, type MathTest } from '../types';
 import type { Batch, Chapter, Lecture, Announcement, BatchTestCard } from '../lms/types';
 import { APP_BRAND } from '../config/appBrand';
 import { belongsToInstitute, getActiveAppInstituteIdOrPrimary } from './masterWorkspace';
+import { secureStorage } from './secureStorage';
 
 export interface AppNotification {
   id: string;
@@ -59,13 +60,13 @@ export const NOTIFICATIONS_EVENT = 'elevate-notifications-updated';
 
 export function getAppInstallTimestamp(): number {
   try {
-    const stored = localStorage.getItem(APP_INSTALL_TIMESTAMP_KEY);
+    const stored = secureStorage.getItem(APP_INSTALL_TIMESTAMP_KEY);
     if (stored) {
       const num = parseInt(stored, 10);
       if (!isNaN(num) && num > 0) return num;
     }
     const now = Date.now();
-    localStorage.setItem(APP_INSTALL_TIMESTAMP_KEY, now.toString());
+    secureStorage.setItem(APP_INSTALL_TIMESTAMP_KEY, now.toString());
     return now;
   } catch {
     return Date.now();
@@ -74,7 +75,7 @@ export function getAppInstallTimestamp(): number {
 
 function getStoredIdSet(key: string): Set<string> {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = secureStorage.getItem(key);
     if (!raw) return new Set();
     const arr = JSON.parse(raw);
     return new Set(Array.isArray(arr) ? arr : []);
@@ -85,7 +86,7 @@ function getStoredIdSet(key: string): Set<string> {
 
 function saveStoredIdSet(key: string, set: Set<string>): void {
   try {
-    localStorage.setItem(key, JSON.stringify(Array.from(set)));
+    secureStorage.setItem(key, JSON.stringify(Array.from(set)));
     window.dispatchEvent(new CustomEvent(NOTIFICATIONS_EVENT));
   } catch (err) {
     console.warn('Failed to persist notification state:', err);
@@ -126,8 +127,8 @@ export function clearAllNotificationIds(ids: string[]): void {
 
 export function resetDismissedNotifications(): void {
   try {
-    localStorage.removeItem(DISMISSED_STORAGE_KEY);
-    localStorage.removeItem(READ_STORAGE_KEY);
+    secureStorage.removeItem(DISMISSED_STORAGE_KEY);
+    secureStorage.removeItem(READ_STORAGE_KEY);
     window.dispatchEvent(new CustomEvent(NOTIFICATIONS_EVENT));
   } catch {}
 }

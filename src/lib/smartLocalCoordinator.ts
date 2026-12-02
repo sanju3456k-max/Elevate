@@ -61,6 +61,7 @@ import {
   putAllAttemptsToIndexedDB,
   putAllTestsToIndexedDB
 } from './indexedDbStorage';
+import { secureStorage } from './secureStorage';
 import {
   mergeAttemptLogs,
   reconcileMutableEntity,
@@ -404,9 +405,8 @@ export class SmartLocalCoordinator {
   }
 
   private initFingerprintsFromStorage(): void {
-    if (typeof localStorage === 'undefined') return;
     try {
-      const raw = localStorage.getItem(`${this.storagePrefix}synced_fingerprints`);
+      const raw = secureStorage.getItem(`${this.storagePrefix}synced_fingerprints`);
       if (raw) {
         const parsed = JSON.parse(raw);
         Object.entries(parsed).forEach(([k, v]) => {
@@ -415,7 +415,7 @@ export class SmartLocalCoordinator {
           }
         });
       }
-      const rawTime = localStorage.getItem(`${this.storagePrefix}sync_timestamps`);
+      const rawTime = secureStorage.getItem(`${this.storagePrefix}sync_timestamps`);
       if (rawTime) {
         const parsedTimes = JSON.parse(rawTime);
         Object.entries(parsedTimes).forEach(([k, v]) => {
@@ -424,7 +424,7 @@ export class SmartLocalCoordinator {
           }
         });
       }
-      const rawRevs = localStorage.getItem(`${this.storagePrefix}sync_revisions`);
+      const rawRevs = secureStorage.getItem(`${this.storagePrefix}sync_revisions`);
       if (rawRevs) {
         const parsedRevs = JSON.parse(rawRevs);
         Object.entries(parsedRevs).forEach(([uid, revs]) => {
@@ -437,25 +437,24 @@ export class SmartLocalCoordinator {
   }
 
   private persistFingerprintsToStorage(): void {
-    if (typeof localStorage === 'undefined') return;
     try {
       const obj: Record<string, string> = {};
       this.syncedFingerprints.forEach((v, k) => {
         obj[k] = v;
       });
-      localStorage.setItem(`${this.storagePrefix}synced_fingerprints`, JSON.stringify(obj));
+      secureStorage.setItem(`${this.storagePrefix}synced_fingerprints`, JSON.stringify(obj));
 
       const timeObj: Record<string, number> = {};
       this.syncTimestamps.forEach((v, k) => {
         timeObj[k] = v;
       });
-      localStorage.setItem(`${this.storagePrefix}sync_timestamps`, JSON.stringify(timeObj));
+      secureStorage.setItem(`${this.storagePrefix}sync_timestamps`, JSON.stringify(timeObj));
 
       const revsObj: Record<string, DomainRevisions> = {};
       this.syncRevisions.forEach((v, k) => {
         revsObj[k] = v;
       });
-      localStorage.setItem(`${this.storagePrefix}sync_revisions`, JSON.stringify(revsObj));
+      secureStorage.setItem(`${this.storagePrefix}sync_revisions`, JSON.stringify(revsObj));
       putGenericItem(`${this.storagePrefix}sync_revisions`, revsObj).catch(() => {});
     } catch {}
   }
@@ -538,14 +537,12 @@ export class SmartLocalCoordinator {
     }
     this.persistFingerprintsToStorage();
     this.persistWriteQueueToL2();
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.removeItem(`${this.storagePrefix}synced_fingerprints`);
-        localStorage.removeItem(`${this.storagePrefix}sync_timestamps`);
-        localStorage.removeItem(`${this.storagePrefix}sync_revisions`);
-        localStorage.removeItem(`${this.storagePrefix}write_queue`);
-      } catch {}
-    }
+    try {
+      secureStorage.removeItem(`${this.storagePrefix}synced_fingerprints`);
+      secureStorage.removeItem(`${this.storagePrefix}sync_timestamps`);
+      secureStorage.removeItem(`${this.storagePrefix}sync_revisions`);
+      secureStorage.removeItem(`${this.storagePrefix}write_queue`);
+    } catch {}
   }
 
   private setupLifecycleFlushListeners(): void {
@@ -744,9 +741,9 @@ export class SmartLocalCoordinator {
       return colMap.get(id) as CacheEntry<T>;
     }
 
-    // 2. Fallback to L2 Local Storage
+    // 2. Fallback to L2 Encrypted Vault (IndexedDB)
     try {
-      const raw = localStorage.getItem(`${this.storagePrefix}${col}_${id}`);
+      const raw = secureStorage.getItem(`${this.storagePrefix}${col}_${id}`);
       if (raw) {
         const entry: CacheEntry<T> = JSON.parse(raw);
         // Hydrate L1
@@ -767,9 +764,9 @@ export class SmartLocalCoordinator {
     const entry: CacheEntry<T> = { data, timestamp: Date.now() };
     this.l1Cache.get(col)!.set(id, entry);
 
-    // Sync to L2 Async/Storage
+    // Sync to L2 Encrypted Vault (IndexedDB)
     try {
-      localStorage.setItem(`${this.storagePrefix}${col}_${id}`, JSON.stringify(entry));
+      secureStorage.setItem(`${this.storagePrefix}${col}_${id}`, JSON.stringify(entry));
     } catch (e) {}
   }
 
@@ -779,7 +776,7 @@ export class SmartLocalCoordinator {
       colMap.delete(id);
     }
     try {
-      localStorage.removeItem(`${this.storagePrefix}${col}_${id}`);
+      secureStorage.removeItem(`${this.storagePrefix}${col}_${id}`);
     } catch (e) {}
   }
 
@@ -2248,9 +2245,8 @@ export class SmartLocalCoordinator {
       if (Array.isArray(idbQueue) && idbQueue.length > 0) {
         processQueue(idbQueue);
       } else {
-        // 2. Fallback to localStorage bootstrap cache
         try {
-          const rawQueue = localStorage.getItem(`${this.storagePrefix}write_queue`);
+          const rawQueue = secureStorage.getItem(`${this.storagePrefix}write_queue`);
           if (rawQueue) {
             processQueue(JSON.parse(rawQueue));
           }
@@ -2260,7 +2256,7 @@ export class SmartLocalCoordinator {
       }
     }).catch(() => {
       try {
-        const rawQueue = localStorage.getItem(`${this.storagePrefix}write_queue`);
+        const rawQueue = secureStorage.getItem(`${this.storagePrefix}write_queue`);
         if (rawQueue) {
           processQueue(JSON.parse(rawQueue));
         }
@@ -2271,17 +2267,13 @@ export class SmartLocalCoordinator {
   }
 
   private persistWriteQueueToL2(): void {
-    // 1. High-capacity IndexedDB storage (handles unlimited batch queue entries safely)
+    // 1. High-capacity Encrypted IndexedDB storage (handles unlimited batch queue entries safely)
     putGenericItem(`${this.storagePrefix}write_queue`, this.writeQueue).catch(() => {});
 
-    // 2. Best-effort mirror to localStorage (trimmed if needed)
+    // 2. Mirror into Encrypted Vault
     try {
-      localStorage.setItem(`${this.storagePrefix}write_queue`, JSON.stringify(this.writeQueue.slice(0, 50)));
-    } catch (e) {
-      try {
-        localStorage.removeItem(`${this.storagePrefix}write_queue`);
-      } catch {}
-    }
+      secureStorage.setItem(`${this.storagePrefix}write_queue`, JSON.stringify(this.writeQueue));
+    } catch {}
   }
 
   private setupOfflineOnlineListeners(): void {

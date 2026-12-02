@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { APP_BRAND } from '../../../config/appBrand';
+import { secureStorage } from '../../../lib/secureStorage';
 import {
   Play,
   Pause,
@@ -219,7 +220,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   const [optionsView, setOptionsView] = useState<'main' | 'speed' | 'quality'>('main');
   const [currentQuality, setCurrentQuality] = useState<string>(() => {
     try {
-      return localStorage.getItem('elevate_video_quality') || '1080p HD';
+      return secureStorage.getItem('elevate_video_quality') || '1080p HD';
     } catch {
       return '1080p HD';
     }
@@ -875,10 +876,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 // In Live Mode, show recovery Play button if paused, while also attempting auto-resume
                 if (isLive) {
                   setIsLiveStopped(true);
-                  if (typeof document !== 'undefined' && !document.hidden && globalActivePlayerId === playerContainerId.current) {
+                  if (typeof document !== 'undefined' && !document.hidden && currentActivePlayerInstanceId === playerContainerId.current) {
                     setTimeout(() => {
                       try {
-                        if (!document.hidden && globalActivePlayerId === playerContainerId.current) {
+                        if (!document.hidden && currentActivePlayerInstanceId === playerContainerId.current) {
                           const dur = event.target.getDuration ? (event.target.getDuration() || 0) : 0;
                           const curr = event.target.getCurrentTime ? (event.target.getCurrentTime() || 0) : 0;
                           if (dur > 0 && curr < dur - 8) {
@@ -1339,7 +1340,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
     const forceLiveEdgeReload = () => {
       if (!isLive || (typeof document !== 'undefined' && document.hidden)) return;
-      if (globalActivePlayerId && globalActivePlayerId !== playerContainerId.current) return;
+      if (currentActivePlayerInstanceId && currentActivePlayerInstanceId !== playerContainerId.current) return;
       claimGlobalActivePlayer(playerContainerId.current);
       safeCallPlayer((p) => {
         try {
@@ -1365,7 +1366,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
     const resumeLivePlayback = (jumpToLiveEdge = false) => {
       if (!isLive || (typeof document !== 'undefined' && document.hidden)) return;
-      if (globalActivePlayerId && globalActivePlayerId !== playerContainerId.current) return;
+      if (currentActivePlayerInstanceId && currentActivePlayerInstanceId !== playerContainerId.current) return;
       claimGlobalActivePlayer(playerContainerId.current);
       safeCallPlayer((p) => {
         try {
@@ -1484,7 +1485,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     const liveWatchdog = isLive
       ? setInterval(() => {
           if (document.hidden) return;
-          if (globalActivePlayerId && globalActivePlayerId !== playerContainerId.current) return;
+          if (currentActivePlayerInstanceId && currentActivePlayerInstanceId !== playerContainerId.current) return;
           safeCallPlayer((p) => {
             try {
               const state = p.getPlayerState ? p.getPlayerState() : -1;
@@ -1670,7 +1671,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     setCurrentQuality(q.label);
     selectedQualityRef.current = q.label;
     try {
-      localStorage.setItem('elevate_video_quality', q.label);
+      secureStorage.setItem('elevate_video_quality', q.label);
     } catch {}
 
     safeCallPlayer((p) => {

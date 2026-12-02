@@ -4,6 +4,8 @@
  * robust markdown table cell splitting preserving LaTeX math, and responsive styling.
  */
 
+import { secureStorage } from './secureStorage';
+
 export type TableFontSize = 'large' | 'xlarge';
 
 export interface FontSizeClasses {
@@ -43,7 +45,7 @@ const CHANGE_EVENT = 'table-font-size-changed';
 export function getPreferredTableFontSize(): TableFontSize {
   if (typeof window === 'undefined') return 'large';
   try {
-    const saved = localStorage.getItem(STORAGE_KEY) as string | null;
+    const saved = secureStorage.getItem(STORAGE_KEY) as string | null;
     if (saved === 'xlarge') {
       return 'xlarge';
     }
@@ -56,7 +58,7 @@ export function getPreferredTableFontSize(): TableFontSize {
 export function setPreferredTableFontSize(size: TableFontSize): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(STORAGE_KEY, size);
+    secureStorage.setItem(STORAGE_KEY, size);
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: { size } }));
   } catch {
     // ignore

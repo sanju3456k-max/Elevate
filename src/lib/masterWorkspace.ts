@@ -1,4 +1,5 @@
 import { db, sanitizeForFirestore } from './firebase';
+import { secureStorage } from './secureStorage';
 import { APP_BRAND } from '../config/appBrand';
 import { STATIC_INSTITUTES_REGISTRY } from '../config/institutesRegistry';
 import {
@@ -39,8 +40,6 @@ export interface MasterWorkspace {
   createdAt: string;
   updatedAt: string;
 }
-
-import { APP_BRAND } from '../config/appBrand';
 
 export const PRIMARY_WORKSPACE_ID = APP_BRAND.instituteId || 'ws_primary';
 export const MASTER_WORKSPACES_CACHE_KEY = 'elevate_master_workspaces_v1';
@@ -156,7 +155,7 @@ function mergeWithStaticWorkspaces(list: MasterWorkspace[]): MasterWorkspace[] {
 
 export function getCachedMasterWorkspaces(): MasterWorkspace[] {
   try {
-    const raw = localStorage.getItem(MASTER_WORKSPACES_CACHE_KEY);
+    const raw = secureStorage.getItem(MASTER_WORKSPACES_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -170,7 +169,7 @@ export function getCachedMasterWorkspaces(): MasterWorkspace[] {
 export function saveCachedMasterWorkspaces(workspaces: MasterWorkspace[]): void {
   try {
     const normalized = workspaces.map(normalizeWorkspace);
-    localStorage.setItem(MASTER_WORKSPACES_CACHE_KEY, JSON.stringify(normalized));
+    secureStorage.setItem(MASTER_WORKSPACES_CACHE_KEY, JSON.stringify(normalized));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('master-workspaces-updated', { detail: { workspaces: normalized } }));
     }
@@ -210,7 +209,7 @@ export function getActiveWorkspaceForUser(
   }
 
   try {
-    const savedPref = localStorage.getItem(ACTIVE_WORKSPACE_PREF_KEY);
+    const savedPref = secureStorage.getItem(ACTIVE_WORKSPACE_PREF_KEY);
     if (savedPref) {
       const match = accessible.find((w) => w.id === savedPref);
       if (match) return match;
@@ -224,7 +223,7 @@ export function getActiveWorkspaceForUser(
 
 export function setPreferredWorkspaceId(workspaceId: string): void {
   try {
-    localStorage.setItem(ACTIVE_WORKSPACE_PREF_KEY, workspaceId);
+    secureStorage.setItem(ACTIVE_WORKSPACE_PREF_KEY, workspaceId);
   } catch {}
 }
 
@@ -547,21 +546,17 @@ export async function syncWorkspaceTestToCloud(workspaceId: string, test: any): 
     await setDoc(doc(db, 'master_workspaces', workspaceId, 'tests', test.id), cleanTest, { merge: true });
     try {
       const localKey = `elevate_ws_tests_${workspaceId}`;
-      const existing = JSON.parse(localStorage.getItem(localKey) || '[]');
+      const existing = JSON.parse(secureStorage.getItem(localKey) || '[]');
       const next = Array.isArray(existing)
         ? existing.filter((t: any) => t.id !== test.id).concat(cleanTest)
         : [cleanTest];
-      localStorage.setItem(localKey, JSON.stringify(next));
+      secureStorage.setItem(localKey, JSON.stringify(next));
     } catch {}
   } catch (err) {
     console.warn('Could not sync workspace test to cloud:', err);
   }
 }
 
-/**
- * Fetch all tests shared within the user's accessible Master Workspaces.
- * Returns [] for regular students so workspace draft tests never leak to non-members.
- */
 export async function fetchWorkspaceTestsForUser(email?: string | null): Promise<any[]> {
   const accessible = getWorkspacesForUser(email);
   if (accessible.length === 0) return [];
@@ -579,11 +574,11 @@ export async function fetchWorkspaceTestsForUser(email?: string | null): Promise
         }
       });
       try {
-        localStorage.setItem(`elevate_ws_tests_${ws.id}`, JSON.stringify(wsList));
+        secureStorage.setItem(`elevate_ws_tests_${ws.id}`, JSON.stringify(wsList));
       } catch {}
     } catch {
       try {
-        const cached = JSON.parse(localStorage.getItem(`elevate_ws_tests_${ws.id}`) || '[]');
+        const cached = JSON.parse(secureStorage.getItem(`elevate_ws_tests_${ws.id}`) || '[]');
         if (Array.isArray(cached)) {
           cached.forEach((t: any) => t?.id && allTestsMap.set(t.id, t));
         }
@@ -614,10 +609,10 @@ export function getSelectedAppInstituteId(): string | null {
   try {
     const fromUrl = getUrlInstituteParam();
     if (fromUrl) {
-      localStorage.setItem(APP_INSTITUTE_PREF_KEY, fromUrl);
+      secureStorage.setItem(APP_INSTITUTE_PREF_KEY, fromUrl);
       return fromUrl;
     }
-    const saved = localStorage.getItem(APP_INSTITUTE_PREF_KEY);
+    const saved = secureStorage.getItem(APP_INSTITUTE_PREF_KEY);
     return saved && saved.trim() ? saved.trim() : null;
   } catch {
     return null;
@@ -629,11 +624,11 @@ export function setSelectedAppInstituteId(workspaceId: string | null): void {
   try {
     if (workspaceId && workspaceId.trim()) {
       const clean = workspaceId.trim();
-      localStorage.setItem(APP_INSTITUTE_PREF_KEY, clean);
+      secureStorage.setItem(APP_INSTITUTE_PREF_KEY, clean);
       setPreferredWorkspaceId(clean);
     } else {
-      localStorage.removeItem(APP_INSTITUTE_PREF_KEY);
-      localStorage.removeItem(APP_INSTITUTE_GUEST_PREF_KEY);
+      secureStorage.removeItem(APP_INSTITUTE_PREF_KEY);
+      secureStorage.removeItem(APP_INSTITUTE_GUEST_PREF_KEY);
     }
     window.dispatchEvent(new CustomEvent(APP_INSTITUTE_CHANGED_EVENT, { detail: { workspaceId: workspaceId || null } }));
   } catch {}
@@ -642,7 +637,7 @@ export function setSelectedAppInstituteId(workspaceId: string | null): void {
 export function getAppInstituteGuestMode(): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    return localStorage.getItem(APP_INSTITUTE_GUEST_PREF_KEY) === 'true';
+    return secureStorage.getItem(APP_INSTITUTE_GUEST_PREF_KEY) === 'true';
   } catch {
     return false;
   }
@@ -652,9 +647,9 @@ export function setAppInstituteGuestMode(enabled: boolean): void {
   if (typeof window === 'undefined') return;
   try {
     if (enabled) {
-      localStorage.setItem(APP_INSTITUTE_GUEST_PREF_KEY, 'true');
+      secureStorage.setItem(APP_INSTITUTE_GUEST_PREF_KEY, 'true');
     } else {
-      localStorage.removeItem(APP_INSTITUTE_GUEST_PREF_KEY);
+      secureStorage.removeItem(APP_INSTITUTE_GUEST_PREF_KEY);
     }
     window.dispatchEvent(new CustomEvent(APP_INSTITUTE_CHANGED_EVENT, { detail: { guestMode: enabled } }));
   } catch {}

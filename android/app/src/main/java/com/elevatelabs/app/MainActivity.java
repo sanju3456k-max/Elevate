@@ -82,6 +82,8 @@ public class MainActivity extends BridgeActivity {
             }
         } catch (Exception ignored) {}
 
+        handleIncomingShareIntent(getIntent());
+
         // Predictive back & hardware back key bridge: guarantees 1-to-1 event delivery to webview
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -546,6 +548,48 @@ public class MainActivity extends BridgeActivity {
                     );
                 });
             }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingShareIntent(intent);
+    }
+
+    private void handleIncomingShareIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        String type = intent.getType();
+        if (!Intent.ACTION_SEND.equals(action) || type == null || !type.startsWith("text/")) {
+            return;
+        }
+        String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (sharedText == null || sharedText.trim().isEmpty()) return;
+        String sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+
+        try {
+            org.json.JSONObject payload = new org.json.JSONObject();
+            payload.put("text", sharedText.trim());
+            payload.put("subject", sharedSubject != null ? sharedSubject.trim() : "");
+            final String jsonLiteral = payload.toString();
+            final String script =
+                "(function(){" +
+                "var d=" + jsonLiteral + ";" +
+                "window.__elevatePendingAndroidShare=d;" +
+                "window.dispatchEvent(new CustomEvent('elevate-android-share-raw',{detail:d}));" +
+                "})();";
+
+            Runnable dispatchTask = () -> {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().post(() ->
+                        getBridge().getWebView().evaluateJavascript(script, null)
+                    );
+                }
+            };
+            dispatchTask.run();
+            new Handler(Looper.getMainLooper()).postDelayed(dispatchTask, 1200);
         } catch (Exception ignored) {}
     }
 }

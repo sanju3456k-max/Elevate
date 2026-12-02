@@ -101,7 +101,7 @@ function getDirectiveCloudTargetRef(directive: Partial<AssignedRemedialTest>) {
 
 export function getSharedRemedialDirectivesLocal(): AssignedRemedialTest[] {
   try {
-    const raw = localStorage.getItem(SHARED_REMEDIAL_DIRECTIVES_KEY);
+    const raw = secureStorage.getItem(SHARED_REMEDIAL_DIRECTIVES_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     const list: AssignedRemedialTest[] = Array.isArray(parsed) ? parsed : Object.values(parsed || {});
@@ -119,7 +119,7 @@ export function saveSharedRemedialDirectivesLocal(directives: AssignedRemedialTe
     directives.forEach((d) => {
       if (d && d.id && !deletedIds.has(d.id)) byId.set(d.id, d);
     });
-    localStorage.setItem(SHARED_REMEDIAL_DIRECTIVES_KEY, JSON.stringify(Array.from(byId.values())));
+    secureStorage.setItem(SHARED_REMEDIAL_DIRECTIVES_KEY, JSON.stringify(Array.from(byId.values())));
   } catch {}
 }
 
@@ -180,17 +180,13 @@ export function isDirectiveEligibleForStudent(
 
 export function getLocalCompletedRemedialMap(): Record<string, { score: number; percentage: number; completedAt: string }> {
   try {
-    const raw = localStorage.getItem(REMEDIAL_COMPLETED_MAP_KEY);
+    const raw = secureStorage.getItem(REMEDIAL_COMPLETED_MAP_KEY);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
   }
 }
 
-/**
- * Scientific Part-Chunking & Automated Backup Rules
- * 700 KB safe ceiling (70% of 1,048,576 bytes Firestore hard document limit)
- */
 export const CHUNK_SAFE_THRESHOLD_BYTES = 716800; // 700 KB safe ceiling
 
 export function estimateByteSize(data: any): number {
@@ -210,7 +206,7 @@ export type RemedialDeleteScope = 'both' | 'master_only';
 
 export function getMasterDismissedLedgerIds(): Set<string> {
   try {
-    const raw = localStorage.getItem(ELEVATE_MASTER_DISMISSED_LEDGER_IDS_KEY);
+    const raw = secureStorage.getItem(ELEVATE_MASTER_DISMISSED_LEDGER_IDS_KEY);
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) return new Set(arr);
@@ -223,25 +219,19 @@ export function recordMasterDismissedLedgerId(id: string): void {
   try {
     const set = getMasterDismissedLedgerIds();
     set.add(id);
-    localStorage.setItem(ELEVATE_MASTER_DISMISSED_LEDGER_IDS_KEY, JSON.stringify(Array.from(set)));
+    secureStorage.setItem(ELEVATE_MASTER_DISMISSED_LEDGER_IDS_KEY, JSON.stringify(Array.from(set)));
   } catch {}
 }
 
-/**
- * Retrieve the set of test IDs that have been explicitly deleted from the ledger.
- */
 export function getDeletedRemedialIds(): Set<string> {
   try {
-    const raw = localStorage.getItem(ELEVATE_DELETED_REMEDIAL_IDS_KEY);
+    const raw = secureStorage.getItem(ELEVATE_DELETED_REMEDIAL_IDS_KEY);
     return raw ? new Set(JSON.parse(raw)) : new Set();
   } catch {
     return new Set();
   }
 }
 
-/**
- * Record a deleted remedial test ID into the local persistent blacklist.
- */
 export function recordDeletedRemedialId(id: string): void {
   recordDeletedRemedialIds([id]);
 }
@@ -257,10 +247,9 @@ export function recordDeletedRemedialIds(ids: Iterable<string>): void {
       }
     }
     if (changed) {
-      // Cap local blacklist cleanly while retaining most recent entries
       const arr = Array.from(set);
       const trimmed = arr.length > 500 ? arr.slice(arr.length - 500) : arr;
-      localStorage.setItem(ELEVATE_DELETED_REMEDIAL_IDS_KEY, JSON.stringify(trimmed));
+      secureStorage.setItem(ELEVATE_DELETED_REMEDIAL_IDS_KEY, JSON.stringify(trimmed));
     }
   } catch {}
 }
@@ -645,12 +634,12 @@ export const isDeprecatedTest = (t: any): boolean => {
  */
 export function getMasterPublishedTestIds(): string[] {
   try {
-    const raw = localStorage.getItem(MASTER_PUBLISHED_TESTS_KEY);
+    const raw = secureStorage.getItem(MASTER_PUBLISHED_TESTS_KEY);
     if (!raw) return [];
     const parsed: string[] = JSON.parse(raw);
     const cleaned = parsed.filter(id => !DEPRECATED_TEST_IDS.has(id));
     if (cleaned.length !== parsed.length) {
-      localStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(cleaned));
+      secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(cleaned));
     }
     return cleaned;
   } catch {
@@ -658,12 +647,9 @@ export function getMasterPublishedTestIds(): string[] {
   }
 }
 
-/**
- * Get map of all published tests stored globally on this device.
- */
 export function getGlobalPublishedTestsMap(): Record<string, MathTest> {
   try {
-    const raw = localStorage.getItem(GLOBAL_PUBLISHED_TESTS_KEY);
+    const raw = secureStorage.getItem(GLOBAL_PUBLISHED_TESTS_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     const cleaned: Record<string, MathTest> = {};
@@ -677,7 +663,7 @@ export function getGlobalPublishedTestsMap(): Record<string, MathTest> {
       }
     }
     if (changed) {
-      localStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(cleaned));
+      secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(cleaned));
     }
     return cleaned;
   } catch {
@@ -730,20 +716,20 @@ export async function publishMasterTest(test: MathTest): Promise<{ success: bool
   (masterTest as any).isOfficial = true;
   (masterTest as any).publishedToStudents = true;
 
-  // 1. Update Master published IDs registry in local storage
+  // 1. Update Master published IDs registry in Encrypted Vault
   try {
     const ids = getMasterPublishedTestIds();
     if (!ids.includes(masterTest.id)) {
       ids.push(masterTest.id);
-      localStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
+      secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
     }
 
-    // 2. Save full test paper into global shared storage so any student account sees it immediately
+    // 2. Save full test paper into global shared Encrypted Vault
     const globalMap = getGlobalPublishedTestsMap();
     globalMap[masterTest.id] = masterTest;
-    localStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(globalMap));
+    secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(globalMap));
   } catch (err) {
-    console.warn('Failed to save master published test to localStorage:', err);
+    console.warn('Failed to save master published test to Encrypted Vault:', err);
   }
 
   // 3. Persist to Firestore:
@@ -830,13 +816,13 @@ export async function publishMasterTest(test: MathTest): Promise<{ success: bool
 export async function unpublishMasterTest(testId: string): Promise<void> {
   try {
     const ids = getMasterPublishedTestIds().filter((id) => id !== testId);
-    localStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
+    secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
 
     const globalMap = getGlobalPublishedTestsMap();
     delete globalMap[testId];
-    localStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(globalMap));
+    secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(globalMap));
   } catch (err) {
-    console.warn('Failed to unpublish test from localStorage:', err);
+    console.warn('Failed to unpublish test from Encrypted Vault:', err);
   }
 
   // In Firestore: cleanly remove from all cloud channels
@@ -985,8 +971,8 @@ export async function fetchPublishedMasterTestsFromCloud(): Promise<MathTest[]> 
 
       // Update local cache
       try {
-        localStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(mergedMap));
-        localStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
+        secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(mergedMap));
+        secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
       } catch {}
 
       return list;
@@ -1049,8 +1035,8 @@ export function subscribeToPublishedMasterTests(
               }
             });
             try {
-              localStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(mergedMap));
-              localStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
+              secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(mergedMap));
+              secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
             } catch {}
             onUpdate(list);
             window.dispatchEvent(new CustomEvent('tests-published-updated', { detail: { count: list.length } }));
@@ -1094,9 +1080,9 @@ export function getUserEnrolledBatchIds(currentUser?: any, isUserMaster?: boolea
   const set = new Set<string>();
   if (isUserMaster) return set; // Master has universal access
 
-  // 1. Check user state in secureStorage / localStorage
+  // 1. Check user state in Encrypted Vault
   try {
-    const rawUser = secureStorage.getItem('elevatelabs_user_v2') || (typeof localStorage !== 'undefined' ? localStorage.getItem('elevatelabs_user_v2') : null);
+    const rawUser = secureStorage.getItem('elevatelabs_user_v2');
     if (rawUser) {
       const u = JSON.parse(rawUser);
       if (Array.isArray(u?.enrolledBatchIds)) {
@@ -1118,7 +1104,7 @@ export function getUserEnrolledBatchIds(currentUser?: any, isUserMaster?: boolea
 
   // 3. Check enrollments list in storage
   try {
-    const rawEnr = secureStorage.getItem('elevatelabs_enrollments_v2') || (typeof localStorage !== 'undefined' ? localStorage.getItem('elevatelabs_enrollments_v2') : null);
+    const rawEnr = secureStorage.getItem('elevatelabs_enrollments_v2');
     if (rawEnr) {
       const enrollments = JSON.parse(rawEnr);
       if (Array.isArray(enrollments)) {
@@ -1151,7 +1137,7 @@ export function getUserEnrolledBatchIds(currentUser?: any, isUserMaster?: boolea
 
   // 4. Batches allowing open guest access
   try {
-    const rawBatches = secureStorage.getItem('elevatelabs_batches_v2') || (typeof localStorage !== 'undefined' ? (localStorage.getItem('elevatelabs_batches_v2') || localStorage.getItem('elevatelabs_cloud_batches_cache')) : null);
+    const rawBatches = secureStorage.getItem('elevatelabs_batches_v2') || secureStorage.getItem('elevatelabs_cloud_batches_cache');
     const guestMode = secureStorage.getItem('elevatelabs_guest_access_mode_v2');
     if (rawBatches) {
       const batches = JSON.parse(rawBatches);
@@ -1187,10 +1173,10 @@ export function mergePublishedMasterTests(
   const enrolledBatchIds = getUserEnrolledBatchIds(currentUser, isUserMaster);
   const deletedIds = getAllDeletedTestIds(currentUser?.uid || null);
 
-  // Read available batch tests from secure storage or localStorage
+  // Read available batch tests from Encrypted Vault
   let rawBatchTests: any[] = [];
   try {
-    const savedBatchTests = secureStorage.getItem('elevatelabs_batch_tests_v2') || (typeof localStorage !== 'undefined' ? localStorage.getItem('elevatelabs_batch_tests_v2') : null);
+    const savedBatchTests = secureStorage.getItem('elevatelabs_batch_tests_v2');
     if (savedBatchTests) {
       const parsed = JSON.parse(savedBatchTests);
       if (Array.isArray(parsed)) {
@@ -1201,7 +1187,7 @@ export function mergePublishedMasterTests(
 
   let rawBatches: any[] = [];
   try {
-    const savedBatches = secureStorage.getItem('elevatelabs_batches_v2') || (typeof localStorage !== 'undefined' ? (localStorage.getItem('elevatelabs_batches_v2') || localStorage.getItem('elevatelabs_cloud_batches_cache')) : null);
+    const savedBatches = secureStorage.getItem('elevatelabs_batches_v2') || secureStorage.getItem('elevatelabs_cloud_batches_cache');
     if (savedBatches) {
       rawBatches = JSON.parse(savedBatches);
     }
@@ -1234,9 +1220,9 @@ export function mergePublishedMasterTests(
       let cachedQuestions: any[] = [];
       if (Array.isArray(bt.questions) && bt.questions.length > 0) {
         cachedQuestions = bt.questions;
-      } else if (typeof localStorage !== 'undefined') {
+      } else {
         try {
-          const rawCached = localStorage.getItem(`batch_${bt.batchId}_test_${tid}`);
+          const rawCached = secureStorage.getItem(`batch_${bt.batchId}_test_${tid}`);
           if (rawCached) {
             const parsedCached = JSON.parse(rawCached);
             if (Array.isArray(parsedCached?.questions)) {
@@ -1357,7 +1343,7 @@ export function getAssignedRemedialTestsForStudent(studentId: string): AssignedR
   if (!studentId || !studentId.trim()) return [];
   try {
     const key = getStudentAssignedKey(studentId);
-    const raw = localStorage.getItem(key);
+    const raw = secureStorage.getItem(key);
     if (!raw) return [];
     const list: AssignedRemedialTest[] = JSON.parse(raw);
     if (!Array.isArray(list)) return [];
@@ -1367,47 +1353,36 @@ export function getAssignedRemedialTestsForStudent(studentId: string): AssignedR
   }
 }
 
-/**
- * Remove an assigned remedial test completely from a student's local storage.
- * Purges across specific key AND all elevate_assigned_tests_* keys.
- */
 export function removeAssignedRemedialTestForStudent(assignmentId: string, studentId?: string): void {
   try {
     if (studentId) {
       const key = getStudentAssignedKey(studentId);
-      const raw = localStorage.getItem(key);
+      const raw = secureStorage.getItem(key);
       if (raw) {
         const current: AssignedRemedialTest[] = JSON.parse(raw);
         if (Array.isArray(current)) {
           const updated = current.filter((a) => a.id !== assignmentId);
-          localStorage.setItem(key, JSON.stringify(updated));
+          secureStorage.setItem(key, JSON.stringify(updated));
         }
       }
     }
 
     // Also scan all elevate_assigned_tests_* keys and purge completely
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('elevate_assigned_tests_')) {
-        try {
-          const raw = localStorage.getItem(k);
-          if (raw) {
-            const current: AssignedRemedialTest[] = JSON.parse(raw);
-            if (Array.isArray(current)) {
-              const updated = current.filter((a) => a.id !== assignmentId);
-              localStorage.setItem(k, JSON.stringify(updated));
-            }
+    for (const k of secureStorage.keys('elevate_assigned_tests_')) {
+      try {
+        const raw = secureStorage.getItem(k);
+        if (raw) {
+          const current: AssignedRemedialTest[] = JSON.parse(raw);
+          if (Array.isArray(current)) {
+            const updated = current.filter((a) => a.id !== assignmentId);
+            secureStorage.setItem(k, JSON.stringify(updated));
           }
-        } catch {}
-      }
+        }
+      } catch {}
     }
   } catch {}
 }
 
-/**
- * Save or update an assigned remedial test for a student.
- * Guarded: NEVER saves unassigned/revoked tests, and NEVER saves for guest users!
- */
 export function saveAssignedRemedialTestForStudent(assignment: AssignedRemedialTest): void {
   try {
     if (!assignment || !assignment.studentId) {
@@ -1417,7 +1392,6 @@ export function saveAssignedRemedialTestForStudent(assignment: AssignedRemedialT
     const ledger = getMasterDispatchLedger();
     const ledgerItem = ledger.find((a) => a.id === assignment.id);
     if ((ledgerItem && ledgerItem.isUnassigned) || assignment.isUnassigned) {
-      // Revoked/unassigned by Master: do NOT save and ensure it is removed
       removeAssignedRemedialTestForStudent(assignment.id, assignment.studentId);
       return;
     }
@@ -1430,16 +1404,12 @@ export function saveAssignedRemedialTestForStudent(assignment: AssignedRemedialT
     } else {
       current.unshift(assignment);
     }
-    localStorage.setItem(key, JSON.stringify(current));
+    secureStorage.setItem(key, JSON.stringify(current));
   } catch (err) {
     console.warn('Failed to save assigned remedial test:', err);
   }
 }
 
-/**
- * Mark an assigned remedial test as completed by a student.
- * Syncs the completion score and percentage back to Master Console catalog.
- */
 export async function markRemedialTestCompleted(
   assignmentId: string, 
   studentId: string, 
@@ -1452,7 +1422,7 @@ export async function markRemedialTestCompleted(
   try {
     const completedMap = getLocalCompletedRemedialMap();
     completedMap[assignmentId] = { score, percentage, completedAt };
-    localStorage.setItem(REMEDIAL_COMPLETED_MAP_KEY, JSON.stringify(completedMap));
+    secureStorage.setItem(REMEDIAL_COMPLETED_MAP_KEY, JSON.stringify(completedMap));
   } catch {}
 
   const assigned = getAssignedRemedialTestsForStudent(studentId);
@@ -1470,12 +1440,9 @@ export async function markRemedialTestCompleted(
   }
 }
 
-/**
- * Read the entire Master Dispatch Ledger (all remedial tests sent by Master).
- */
 export function getMasterDispatchLedger(): AssignedRemedialTest[] {
   try {
-    const raw = localStorage.getItem(MASTER_DISPATCH_LEDGER_KEY);
+    const raw = secureStorage.getItem(MASTER_DISPATCH_LEDGER_KEY);
     const parsed: AssignedRemedialTest[] = raw ? JSON.parse(raw) : [];
     const deletedIds = getDeletedRemedialIds();
     const dismissedIds = getMasterDismissedLedgerIds();
@@ -1487,12 +1454,6 @@ export function getMasterDispatchLedger(): AssignedRemedialTest[] {
   }
 }
 
-/**
- * Asynchronously fetch the authoritative Master Dispatch Ledger from Cloud Firestore:
- * - Reads MASTER_REMEDIAL_CATALOG, MASTER_REMEDIAL_DIRECTIVES, AND all REMEDIAL_BATCH_<id> docs.
- * - Applies cloud deletion tombstones (deletedIds + purgedBeforeAt) & newest-timestamp precedence so
- *   unassigns/deletions on another Master device immediately take effect with zero duplication/resurrection.
- */
 export async function fetchMasterDispatchLedgerFromCloud(
   workspaceBatchIds?: string[]
 ): Promise<AssignedRemedialTest[]> {
@@ -1504,7 +1465,7 @@ export async function fetchMasterDispatchLedgerFromCloud(
   );
 
   if (filteredLocal.length !== local.length) {
-    localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(filteredLocal));
+    secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(filteredLocal));
   }
 
   if (isOfflineLocalOnlyMode()) return filteredLocal;
@@ -1566,7 +1527,7 @@ export async function fetchMasterDispatchLedgerFromCloud(
             recordDeletedRemedialIds(reconciledD1.newlyDeletedIds);
             reconciledD1.newlyDeletedIds.forEach((delId) => removeAssignedRemedialTestForStudent(delId));
           }
-          localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(reconciledD1.mergedLedger));
+          secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(reconciledD1.mergedLedger));
           saveSharedRemedialDirectivesLocal(
             reconciledD1.mergedLedger.filter((d) => d.isSharedDirective && !d.isUnassigned)
           );
@@ -1661,7 +1622,7 @@ export async function fetchMasterDispatchLedgerFromCloud(
       reconciled.newlyDeletedIds.forEach((delId) => removeAssignedRemedialTestForStudent(delId));
     }
 
-    localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(reconciled.mergedLedger));
+    secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(reconciled.mergedLedger));
     saveSharedRemedialDirectivesLocal(
       reconciled.mergedLedger.filter((d) => d.isSharedDirective && !d.isUnassigned)
     );
@@ -1707,7 +1668,7 @@ export async function toggleRemedialAssignmentStatus(
     item.updatedAt = nowIso;
 
     // 1. Save updated ledger locally
-    localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
+    secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
 
     // 1b. Update shared directives local store
     if (item.isSharedDirective) {
@@ -1716,37 +1677,33 @@ export async function toggleRemedialAssignmentStatus(
       saveSharedRemedialDirectivesLocal(sharedList);
     }
 
-    // 2. Update local storage across ALL student keys
+    // 2. Update Encrypted Vault across ALL student keys
     try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith('elevate_assigned_tests_')) {
-          try {
-            const raw = localStorage.getItem(k);
-            if (raw) {
-              const list: AssignedRemedialTest[] = JSON.parse(raw);
-              if (Array.isArray(list)) {
-                if (newIsUnassigned) {
-                  // Completely delete/revoke from student view
-                  const filtered = list.filter((a) => a.id !== assignmentId);
-                  localStorage.setItem(k, JSON.stringify(filtered));
-                } else {
-                  const idx = list.findIndex((a) => a.id === assignmentId);
-                  if (idx >= 0) {
-                    list[idx].isUnassigned = false;
-                    delete list[idx].unassignedAt;
-                  } else if (
-                    k.includes(item.studentId) ||
-                    (item.studentEmail && k.includes(item.studentEmail.toLowerCase().replace(/[@.]/g, '_')))
-                  ) {
-                    list.unshift({ ...item, isUnassigned: false });
-                  }
-                  localStorage.setItem(k, JSON.stringify(list));
+      for (const k of secureStorage.keys('elevate_assigned_tests_')) {
+        try {
+          const raw = secureStorage.getItem(k);
+          if (raw) {
+            const list: AssignedRemedialTest[] = JSON.parse(raw);
+            if (Array.isArray(list)) {
+              if (newIsUnassigned) {
+                const filtered = list.filter((a) => a.id !== assignmentId);
+                secureStorage.setItem(k, JSON.stringify(filtered));
+              } else {
+                const idx = list.findIndex((a) => a.id === assignmentId);
+                if (idx >= 0) {
+                  list[idx].isUnassigned = false;
+                  delete list[idx].unassignedAt;
+                } else if (
+                  k.includes(item.studentId) ||
+                  (item.studentEmail && k.includes(item.studentEmail.toLowerCase().replace(/[@.]/g, '_')))
+                ) {
+                  list.unshift({ ...item, isUnassigned: false });
                 }
+                secureStorage.setItem(k, JSON.stringify(list));
               }
             }
-          } catch {}
-        }
+          }
+        } catch {}
       }
     } catch {}
 
@@ -1907,7 +1864,7 @@ export async function unassignAllRemedialTests(targetIds?: string[]): Promise<vo
     }
   }
 
-  localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
+  secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
 
   // Sync shared directives local cache
   if (modifiedShared.length > 0) {
@@ -1919,19 +1876,16 @@ export async function unassignAllRemedialTests(targetIds?: string[]): Promise<vo
   const allModifiedIds = new Set([...modifiedShared, ...modifiedLegacy].map((d) => d.id));
   if (allModifiedIds.size > 0) {
     try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith('elevate_assigned_tests_')) {
-          try {
-            const raw = localStorage.getItem(k);
-            if (raw) {
-              const list: AssignedRemedialTest[] = JSON.parse(raw);
-              if (Array.isArray(list)) {
-                localStorage.setItem(k, JSON.stringify(list.filter((a) => a && !allModifiedIds.has(a.id))));
-              }
+      for (const k of secureStorage.keys('elevate_assigned_tests_')) {
+        try {
+          const raw = secureStorage.getItem(k);
+          if (raw) {
+            const list: AssignedRemedialTest[] = JSON.parse(raw);
+            if (Array.isArray(list)) {
+              secureStorage.setItem(k, JSON.stringify(list.filter((a) => a && !allModifiedIds.has(a.id))));
             }
-          } catch {}
-        }
+          }
+        } catch {}
       }
     } catch {}
   }
@@ -2009,7 +1963,7 @@ export async function deleteRemedialAssignment(
     const ledger = getMasterDispatchLedger();
     const targetItem = ledger.find((a) => a.id === assignmentId);
     const updatedLedger = ledger.filter((a) => a.id !== assignmentId);
-    localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(updatedLedger));
+    secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(updatedLedger));
 
     const sId = studentId || targetItem?.studentId;
     const sEmail = studentEmail || targetItem?.studentEmail;
@@ -2222,7 +2176,7 @@ export async function deleteAllRemedialAssignments(
     recordDeletedRemedialIds(targetIds);
   }
 
-  localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(remainingItems));
+  secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(remainingItems));
   const nowIso = new Date().toISOString();
 
   if (scope === 'master_only') {
@@ -2271,11 +2225,8 @@ export async function deleteAllRemedialAssignments(
     targetIds.forEach((id) => removeAssignedRemedialTestForStudent(id));
   } else {
     saveSharedRemedialDirectivesLocal([]);
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('elevate_assigned_tests_')) {
-        localStorage.setItem(k, JSON.stringify([]));
-      }
+    for (const k of secureStorage.keys('elevate_assigned_tests_')) {
+      secureStorage.setItem(k, JSON.stringify([]));
     }
   }
 
@@ -2901,20 +2852,18 @@ export async function dispatchAdaptiveRemedialTests(params: {
   }
 
   // Update local Master Dispatch Ledger with the single compact Shared Directive
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      const rawLedger = localStorage.getItem(MASTER_DISPATCH_LEDGER_KEY);
-      const ledger: AssignedRemedialTest[] = rawLedger ? JSON.parse(rawLedger) : [];
-      const idx = ledger.findIndex((a) => a.id === sharedDirective.id);
-      if (idx >= 0) {
-        ledger[idx] = sharedDirective;
-      } else {
-        ledger.unshift(sharedDirective);
-      }
-      localStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
-    } catch (e) {
-      console.warn('Failed to update local master dispatch ledger:', e);
+  try {
+    const rawLedger = secureStorage.getItem(MASTER_DISPATCH_LEDGER_KEY);
+    const ledger: AssignedRemedialTest[] = rawLedger ? JSON.parse(rawLedger) : [];
+    const idx = ledger.findIndex((a) => a.id === sharedDirective.id);
+    if (idx >= 0) {
+      ledger[idx] = sharedDirective;
+    } else {
+      ledger.unshift(sharedDirective);
     }
+    secureStorage.setItem(MASTER_DISPATCH_LEDGER_KEY, JSON.stringify(ledger));
+  } catch (e) {
+    console.warn('Failed to update local master dispatch ledger:', e);
   }
 
   if (typeof window !== 'undefined') {
@@ -3330,7 +3279,7 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
   const syncMetaKey = `elevate_remedial_sync_ts_${safeUid || emailSlug || 'guest'}`;
   try {
     if (!forceRefresh) {
-      const lastSyncRaw = localStorage.getItem(syncMetaKey);
+      const lastSyncRaw = secureStorage.getItem(syncMetaKey);
       const lastSyncTs = lastSyncRaw ? Number(lastSyncRaw) : 0;
       if (lastSyncTs > 0 && Date.now() - lastSyncTs < REMEDIAL_SYNC_TTL_MS) {
         return localEligible();
@@ -3381,7 +3330,7 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
           });
           saveSharedRemedialDirectivesLocal(Array.from(collectedDirectives.values()));
           try {
-            localStorage.setItem(syncMetaKey, String(Date.now()));
+            secureStorage.setItem(syncMetaKey, String(Date.now()));
           } catch {}
           return localEligible();
         }
@@ -3483,7 +3432,7 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
     }
 
     try {
-      localStorage.setItem(syncMetaKey, String(Date.now()));
+      secureStorage.setItem(syncMetaKey, String(Date.now()));
     } catch {}
 
     const eligible = localEligible();
@@ -3557,24 +3506,18 @@ export function subscribeToAssignedRemedialTests(
  * Strictly excludes guest sessions and guest attempts.
  */
 export function getAllLocalAttemptsAcrossAccounts(): TestAttempt[] {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
-
   const results: TestAttempt[] = [];
   const seenAttemptIds = new Set<string>();
 
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key) continue;
-
-      // Strictly only scan authenticated account keys, ignoring guest local storage
+    for (const key of secureStorage.keys()) {
       if (
         key.startsWith('math_mock_attempts_account_') ||
         key.startsWith('math_mock_attempts_') ||
         key.startsWith('elevate_attempts_')
       ) {
         try {
-          const raw = localStorage.getItem(key);
+          const raw = secureStorage.getItem(key);
           if (raw) {
             const parsed = JSON.parse(raw);
             if (Array.isArray(parsed)) {
@@ -4364,10 +4307,10 @@ export async function publishTestToBatchCatalog(
       }).catch(() => {});
     }
 
-    // Update local cache
+    // Update Encrypted Vault cache
     try {
-      localStorage.setItem(`batch_${cleanBatchId}_manifest`, JSON.stringify(updatedCards));
-      localStorage.setItem(`batch_${cleanBatchId}_test_${test.id}`, JSON.stringify(sanitizedTest));
+      secureStorage.setItem(`batch_${cleanBatchId}_manifest`, JSON.stringify(updatedCards));
+      secureStorage.setItem(`batch_${cleanBatchId}_test_${test.id}`, JSON.stringify(sanitizedTest));
     } catch {}
 
     return { success: true, chunkId: targetChunkId, chunkIndex: targetIndex };
@@ -4377,10 +4320,6 @@ export async function publishTestToBatchCatalog(
   }
 }
 
-/**
- * 1-Read Hydration: Fetch all published test cards for a batch.
- * Checks local storage first (0 Reads); fetches strictly 1 document from Firestore on cache miss.
- */
 export async function fetchBatchTestCatalogManifest(
   batchId: string,
   forceFresh = false
@@ -4388,10 +4327,10 @@ export async function fetchBatchTestCatalogManifest(
   const cleanBatchId = batchId.trim() || 'batch_testing_01';
   const localKey = `batch_${cleanBatchId}_manifest`;
 
-  // 1. Check local storage if not forced
+  // 1. Check Encrypted Vault if not forced
   if (!forceFresh) {
     try {
-      const cached = localStorage.getItem(localKey);
+      const cached = secureStorage.getItem(localKey);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -4404,9 +4343,9 @@ export async function fetchBatchTestCatalogManifest(
   // 1b. Check Cloudflare D1 + Edge Cache (0 Firestore reads)
   if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
     const cfManifest = await cfFetchBatchManifest(cleanBatchId).catch(() => null);
-    if (cfManifest && Array.isArray(cfManifest.tests) && cfManifest.tests.length > 0) {
+    if (cfManifest && Array.isArray(cfManifest.tests)) {
       try {
-        localStorage.setItem(localKey, JSON.stringify(cfManifest.tests));
+        secureStorage.setItem(localKey, JSON.stringify(cfManifest.tests));
       } catch {}
       return cfManifest.tests as BatchTestCard[];
     }
@@ -4420,7 +4359,7 @@ export async function fetchBatchTestCatalogManifest(
       const data = snap.data();
       const cards: BatchTestCard[] = Array.isArray(data.tests) ? data.tests : [];
       try {
-        localStorage.setItem(localKey, JSON.stringify(cards));
+        secureStorage.setItem(localKey, JSON.stringify(cards));
       } catch {}
       return cards;
     }
@@ -4431,11 +4370,6 @@ export async function fetchBatchTestCatalogManifest(
   return [];
 }
 
-/**
- * Lazy-load full test questions on-demand from bin-packed catalog chunk.
- * If test is already in local storage -> serves at local level with 0 Reads!
- * If not -> fetches target chunk (1 Read), caching all tests in that chunk.
- */
 export async function fetchBatchTestFromCatalogChunk(
   batchId: string,
   testId: string,
@@ -4445,9 +4379,9 @@ export async function fetchBatchTestFromCatalogChunk(
   const cleanBatchId = batchId.trim() || 'batch_testing_01';
   const localTestKey = `batch_${cleanBatchId}_test_${testId}`;
 
-  // 1. Check local level first (0 Reads) unless cloud manifest has a newer updatedAt
+  // 1. Check Encrypted Vault first (0 Reads) unless cloud manifest has a newer updatedAt
   try {
-    const cached = localStorage.getItem(localTestKey);
+    const cached = secureStorage.getItem(localTestKey);
     if (cached) {
       const parsed = JSON.parse(cached);
       const isStale =
@@ -4464,7 +4398,7 @@ export async function fetchBatchTestFromCatalogChunk(
     const cfTest = await cfFetchCatalogTest<MathTest>(testId).catch(() => null);
     if (cfTest && Array.isArray(cfTest.questions) && cfTest.questions.length > 0) {
       try {
-        localStorage.setItem(localTestKey, JSON.stringify(cfTest));
+        secureStorage.setItem(localTestKey, JSON.stringify(cfTest));
       } catch {}
       return cfTest;
     }
@@ -4478,10 +4412,10 @@ export async function fetchBatchTestFromCatalogChunk(
       const chunkData = snap.data();
       const testsMap = chunkData.tests || {};
 
-      // Coincidental Prefetch: Cache ALL tests in this chunk into local level
+      // Coincidental Prefetch: Cache ALL tests in this chunk into Encrypted Vault
       Object.keys(testsMap).forEach((tId) => {
         try {
-          localStorage.setItem(`batch_${cleanBatchId}_test_${tId}`, JSON.stringify(testsMap[tId]));
+          secureStorage.setItem(`batch_${cleanBatchId}_test_${tId}`, JSON.stringify(testsMap[tId]));
         } catch {}
       });
 

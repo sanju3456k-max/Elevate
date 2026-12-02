@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
+import { secureStorage } from '../lib/secureStorage';
 
 export type UiScale = 'compact' | 'standard' | 'comfortable' | '85%' | '100%' | '115%' | '130%' | '145%';
 
@@ -37,7 +38,7 @@ export function useUIScale() {
   const [scale, setScaleState] = useState<'compact' | 'standard' | 'comfortable'>(() => {
     try {
       if (typeof window === 'undefined') return 'standard';
-      const saved = localStorage.getItem(LOCAL_STORAGE_UI_DENSITY_KEY) || localStorage.getItem(LOCAL_STORAGE_UI_SCALE_KEY);
+      const saved = secureStorage.getItem(LOCAL_STORAGE_UI_DENSITY_KEY) || secureStorage.getItem(LOCAL_STORAGE_UI_SCALE_KEY);
       return normalizeDensity(saved);
     } catch {
       return 'standard';
@@ -67,9 +68,9 @@ export function useUIScale() {
         root.style.fontSize = `${(factor * 100).toFixed(1)}%`;
       }
 
-      // Persist in localStorage
-      localStorage.setItem(LOCAL_STORAGE_UI_DENSITY_KEY, scale);
-      localStorage.setItem(LOCAL_STORAGE_UI_SCALE_KEY, scale);
+      // Persist in Encrypted Vault
+      secureStorage.setItem(LOCAL_STORAGE_UI_DENSITY_KEY, scale);
+      secureStorage.setItem(LOCAL_STORAGE_UI_SCALE_KEY, scale);
 
       // Dispatch custom event for any listening subcomponents
       window.dispatchEvent(new CustomEvent('ui-scale-changed', { detail: { scale, factor } }));

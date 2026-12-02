@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { motion, AnimatePresence } from 'motion/react';
-import { encryptLiveVideoPayload } from '../../../lms/security';
+import {
+  encryptLiveVideoPayload,
+  extractGoogleDriveId,
+  extractYouTubeId,
+  deobfuscateDocumentSource,
+} from '../../../lms/security';
 import { getLiveApiBaseUrl } from '../../../lms/liveApiConfig';
 import {
   ArrowLeft,
@@ -27,7 +32,6 @@ import {
   ExternalLink,
   MoveHorizontal,
 } from 'lucide-react';
-import { extractGoogleDriveId, extractYouTubeId } from '../../../lms/security';
 import { getDriveEmbedPreviewUrl } from '../../../lib/filePreviewUtils';
 import { getCachedGoogleAccessToken, ensureValidGoogleDriveToken } from '../../../lib/firebase';
 import { useApp } from '../../../lms/LmsContext';
@@ -592,10 +596,14 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
   // Fullscreen state
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
-  // Clean URLs & IDs
-  const rawUrl = (currentItem?.fileUrl || currentItem?.url || '').trim();
+  // Clean URLs & IDs (de-obfuscate batch enc_doc_v1 tokens in memory right before loading)
+  const rawUrl = useMemo(
+    () => deobfuscateDocumentSource(currentItem?.fileUrl || currentItem?.url || ''),
+    [currentItem]
+  );
   const driveId = useMemo(() => {
-    if (currentItem?.driveFileId) return currentItem.driveFileId;
+    const decodedDriveId = deobfuscateDocumentSource(currentItem?.driveFileId || '');
+    if (decodedDriveId) return decodedDriveId;
     return extractGoogleDriveId(rawUrl);
   }, [currentItem, rawUrl]);
 
@@ -682,9 +690,10 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
     }
 
     try {
-      // 1. Try local IndexedDB cache first (<10ms instant load offline), strictly validating magic bytes
+      // 1. Try local IndexedDB cache first (<10ms instant load offline), strictly validating magic bytes.
+      // Batch notes (`publicOnly`) are stored AES-256-GCM encrypted with salted SHA-256 keys; user Notes Studio docs remain unencrypted.
       if (cacheKey) {
-        const cached = await getCachedDocument(cacheKey);
+        const cached = await getCachedDocument(cacheKey, { encrypted: publicOnly });
         if (isStale()) return;
         if (cached && cached.data) {
           const magic = inspectMagicBytes(cached.data);
@@ -778,7 +787,22 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
         throw new Error('Failed to load document natively on device.');
       }
 
-      // 4. Web stream proxy URL
+      // 4. Web stream proxy URL (for batch notes, prefer encrypted Cloudflare Worker proxy so Drive ID stays hidden)
+      if (publicOnly && driveId) {
+        try {
+          const encToken = await encryptLiveVideoPayload(driveId);
+          const proxyUrl = `${getLiveApiBaseUrl()}/api/live/doc?t=${encodeURIComponent(encToken)}`;
+          const proxyRes = await fetch(proxyUrl);
+          if (proxyRes.ok) {
+            const pBuf = await proxyRes.arrayBuffer();
+            if (inspectMagicBytes(pBuf) !== 'unknown') {
+              handleLoadedData(pBuf, proxyRes.headers.get('content-type') || 'application/pdf');
+              return;
+            }
+          }
+        } catch {}
+      }
+
       let targetUrl = '';
       if (driveId) {
         const tokenQuery = driveToken ? `?token=${encodeURIComponent(driveToken)}` : '';
@@ -885,14 +909,14 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
       const bUrl = URL.createObjectURL(blob);
       commitBlobUrl(bUrl);
 
-      // Save only validated PDF/image bytes to IndexedDB cache
+      // Save only validated PDF/image bytes to IndexedDB cache (AES-256-GCM encrypted when publicOnly/batch note)
       if (cacheKey) {
-        saveCachedDocument(cacheKey, arrayBuffer, resolvedType).catch(() => {});
+        saveCachedDocument(cacheKey, arrayBuffer, resolvedType, undefined, { encrypted: publicOnly }).catch(() => {});
       }
 
       setLoading(false);
     },
-    [cacheKey, currentItem, embedFallbackUrl, rawUrl, driveId, commitBlobUrl]
+    [cacheKey, currentItem, embedFallbackUrl, rawUrl, driveId, publicOnly, commitBlobUrl]
   );
 
   // Trigger load on index/item change

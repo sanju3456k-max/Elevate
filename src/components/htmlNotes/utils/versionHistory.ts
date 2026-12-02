@@ -1,3 +1,5 @@
+import { secureStorage } from '../../../lib/secureStorage';
+
 export interface NoteVersion {
   id: string;
   versionNumber: number; // 1 or 2
@@ -53,7 +55,7 @@ export function formatVersionDateTime(ts: number): { dateTimeStr: string; timeAg
 export function getFileVersionHistory(projectId: string, fileId: string): NoteVersion[] {
   if (!projectId || !fileId || typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${projectId}_${fileId}`);
+    const raw = secureStorage.getItem(`${STORAGE_KEY_PREFIX}${projectId}_${fileId}`);
     if (!raw) return [];
     const parsed: NoteVersion[] = JSON.parse(raw);
     
@@ -123,7 +125,7 @@ export function saveFileVersionSnapshot(
   }));
 
   try {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}${projectId}_${fileId}`, JSON.stringify(updatedList));
+    secureStorage.setItem(`${STORAGE_KEY_PREFIX}${projectId}_${fileId}`, JSON.stringify(updatedList));
   } catch (err) {
     console.warn('Failed to save version history snapshot:', err);
   }
@@ -131,12 +133,9 @@ export function saveFileVersionSnapshot(
   return updatedList;
 }
 
-/**
- * Clear version history for a deleted file
- */
 export function clearFileVersionHistory(projectId: string, fileId: string): void {
   if (!projectId || !fileId || typeof window === 'undefined') return;
   try {
-    localStorage.removeItem(`${STORAGE_KEY_PREFIX}${projectId}_${fileId}`);
+    secureStorage.removeItem(`${STORAGE_KEY_PREFIX}${projectId}_${fileId}`);
   } catch (err) {}
 }

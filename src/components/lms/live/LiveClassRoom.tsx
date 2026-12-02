@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { secureStorage } from '../../../lib/secureStorage';
 import {
   Radio,
   Send,
@@ -406,10 +407,10 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     }
     try {
       const key = 'elevate_live_guest_id_v1';
-      let gid = localStorage.getItem(key);
+      let gid = secureStorage.getItem(key);
       if (!gid) {
         gid = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        localStorage.setItem(key, gid);
+        secureStorage.setItem(key, gid);
       }
       return gid;
     } catch {

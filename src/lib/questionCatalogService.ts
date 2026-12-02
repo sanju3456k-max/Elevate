@@ -4,6 +4,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
 import { isDeprecatedTest } from './masterAccount';
 import { putTestToIndexedDB, getTestFromIndexedDB } from './indexedDbStorage';
+import { secureStorage } from './secureStorage';
 import { isFeatureEnabled } from '../config/featureSwitches';
 import {
   isCloudflareApiConfigured,
@@ -300,12 +301,12 @@ export async function fetchTestFromAllCatalogs(
   }
   const minTime = options?.minUpdatedAt ? new Date(options.minUpdatedAt).getTime() : 0;
 
-  // 1. Check local storage test caches (if not bypassed)
-  if (!options?.bypassLocalCache && typeof localStorage !== 'undefined') {
+  // 1. Check Encrypted Vault (IndexedDB L1) test caches (if not bypassed)
+  if (!options?.bypassLocalCache) {
     try {
       if (batchId) {
         const batchKey = `batch_${batchId.trim()}_test_${cleanTestId}`;
-        const raw = localStorage.getItem(batchKey);
+        const raw = secureStorage.getItem(batchKey);
         if (raw) {
           const parsed = JSON.parse(raw);
           const parsedTime = parsed?.updatedAt ? new Date(parsed.updatedAt).getTime() : 0;
@@ -315,7 +316,7 @@ export async function fetchTestFromAllCatalogs(
         }
       }
       const genericKey = `math_mock_test_cache_${cleanTestId}`;
-      const genericRaw = localStorage.getItem(genericKey);
+      const genericRaw = secureStorage.getItem(genericKey);
       if (genericRaw) {
         const parsed = JSON.parse(genericRaw);
         const parsedTime = parsed?.updatedAt ? new Date(parsed.updatedAt).getTime() : 0;
@@ -345,13 +346,13 @@ export async function fetchTestFromAllCatalogs(
     }
   }
 
-  // Auto-detect batchId from localStorage if not passed
+  // Auto-detect batchId from Encrypted Vault if not passed
   let resolvedBatchId = batchId?.trim() || null;
   let resolvedChunkId = chunkId?.trim() || null;
 
-  if (!resolvedBatchId && typeof localStorage !== 'undefined') {
+  if (!resolvedBatchId) {
     try {
-      const rawBt = localStorage.getItem('math_mock_lms_batch_tests');
+      const rawBt = secureStorage.getItem('math_mock_lms_batch_tests');
       if (rawBt) {
         const list = JSON.parse(rawBt);
         if (Array.isArray(list)) {
@@ -363,7 +364,7 @@ export async function fetchTestFromAllCatalogs(
         }
       }
       if (!resolvedBatchId) {
-        resolvedBatchId = localStorage.getItem('math_mock_selected_batch_id');
+        resolvedBatchId = secureStorage.getItem('math_mock_selected_batch_id');
       }
     } catch {}
   }
@@ -509,15 +510,13 @@ export async function fetchTestFromAllCatalogs(
   if (!foundTest) {
     // Check if test metadata exists in batchTests list
     let batchCard: any = null;
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const rawBt = localStorage.getItem('math_mock_lms_batch_tests');
-        if (rawBt) {
-          const list = JSON.parse(rawBt);
-          batchCard = Array.isArray(list) ? list.find((b: any) => (b.testId || b.id) === cleanTestId) : null;
-        }
-      } catch {}
-    }
+    try {
+      const rawBt = secureStorage.getItem('math_mock_lms_batch_tests');
+      if (rawBt) {
+        const list = JSON.parse(rawBt);
+        batchCard = Array.isArray(list) ? list.find((b: any) => (b.testId || b.id) === cleanTestId) : null;
+      }
+    } catch {}
 
     const title = batchCard?.title || 'Curriculum Chapter Assessment';
     const topic = batchCard?.topic || 'General Mathematics';
@@ -549,13 +548,13 @@ export async function fetchTestFromAllCatalogs(
     }
   }
 
-  // Cache in local storage and IndexedDB
+  // Cache in Encrypted Vault and IndexedDB
   if (foundTest && foundTest.questions && foundTest.questions.length > 0) {
     try {
       if (resolvedBatchId) {
-        localStorage.setItem(`batch_${resolvedBatchId}_test_${cleanTestId}`, JSON.stringify(foundTest));
+        secureStorage.setItem(`batch_${resolvedBatchId}_test_${cleanTestId}`, JSON.stringify(foundTest));
       }
-      localStorage.setItem(`math_mock_test_cache_${cleanTestId}`, JSON.stringify(foundTest));
+      secureStorage.setItem(`math_mock_test_cache_${cleanTestId}`, JSON.stringify(foundTest));
       putTestToIndexedDB(null, foundTest).catch(() => {});
     } catch {}
   }

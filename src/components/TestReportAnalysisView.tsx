@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { setAppThemeColor } from '../lib/appThemeColor';
+import { secureStorage } from '../lib/secureStorage';
 import {
   ArrowLeft,
   Award,
@@ -541,46 +542,44 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
       } as MathTest;
     }
 
-    // 3. Search storage across all scoped keys
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        const scopedKeys = Object.keys(localStorage).filter((k) => k.startsWith('math_tests_scoped_'));
-        for (const k of scopedKeys) {
-          try {
-            const raw = localStorage.getItem(k);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (Array.isArray(parsed)) {
-                const match = parsed.find(
-                  (t: any) => (t && t.id === attempt.testId) || (t && t.title && t.title === attempt.testTitle)
-                );
-                if (match && Array.isArray(match.questions) && match.questions.length > 0) {
-                  return match;
-                }
+    // 3. Search Encrypted Vault across all scoped keys
+    try {
+      const scopedKeys = secureStorage.keys('math_tests_scoped_');
+      for (const k of scopedKeys) {
+        try {
+          const raw = secureStorage.getItem(k);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              const match = parsed.find(
+                (t: any) => (t && t.id === attempt.testId) || (t && t.title && t.title === attempt.testTitle)
+              );
+              if (match && Array.isArray(match.questions) && match.questions.length > 0) {
+                return match;
               }
             }
-          } catch {}
-        }
+          }
+        } catch {}
+      }
 
-        const extraKeys = ['math_tests_custom', 'custom_tests', 'math_practice_tests', 'saved_tests'];
-        for (const k of extraKeys) {
-          try {
-            const raw = localStorage.getItem(k);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (Array.isArray(parsed)) {
-                const match = parsed.find(
-                  (t: any) => (t && t.id === attempt.testId) || (t && t.title && t.title === attempt.testTitle)
-                );
-                if (match && Array.isArray(match.questions) && match.questions.length > 0) {
-                  return match;
-                }
+      const extraKeys = ['math_tests_custom', 'custom_tests', 'math_practice_tests', 'saved_tests'];
+      for (const k of extraKeys) {
+        try {
+          const raw = secureStorage.getItem(k);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              const match = parsed.find(
+                (t: any) => (t && t.id === attempt.testId) || (t && t.title && t.title === attempt.testTitle)
+              );
+              if (match && Array.isArray(match.questions) && match.questions.length > 0) {
+                return match;
               }
             }
-          } catch {}
-        }
-      } catch {}
-    }
+          }
+        } catch {}
+      }
+    } catch {}
 
     return test || foundInProps || null;
   }, [test, allTests, attempt, asyncHydratedTest]);
@@ -1251,7 +1250,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
       onGenerateThetaCourse(promptText);
     } else if (onNavigateTab) {
       try {
-        localStorage.setItem('theta_initial_prompt_pending', promptText);
+        secureStorage.setItem('theta_initial_prompt_pending', promptText);
       } catch {}
       onNavigateTab('chatbot');
     }

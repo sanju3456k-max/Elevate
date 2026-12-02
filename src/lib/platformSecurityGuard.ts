@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { secureStorage } from './secureStorage';
 
 // Secret bypass key for authorized web users, testers, and educators
 export const WEB_BYPASS_KEY_PARAM = 'web_access';
@@ -83,10 +84,10 @@ export function checkPlatformAccess(isMasterAccount: boolean = false): PlatformG
   const isIosStandalone = previewMode === 'ios_pwa' || (previewMode !== 'ios_safari' && detectIosStandalonePwa());
 
   // Production Web Rule: ONLY an authenticated Master Account may unlock desktop/Android web.
-  // Clear any stale localStorage bypass flag if the active session is not the Master Account.
+  // Clear any stale bypass flag if the active session is not the Master Account.
   if (!isMasterAccount && typeof window !== 'undefined' && !isNativeAndroid && !isLocalDevelopment) {
     try {
-      localStorage.removeItem(STORAGE_WEB_AUTHORIZED_KEY);
+      secureStorage.removeItem(STORAGE_WEB_AUTHORIZED_KEY);
     } catch {}
   }
 
@@ -240,7 +241,7 @@ export function checkPlatformAccess(isMasterAccount: boolean = false): PlatformG
 export function unlockWebAccess(passkey: string): boolean {
   if (passkey.trim() === WEB_BYPASS_SECRET_VALUE || passkey.trim() === 'elevate_web') {
     try {
-      localStorage.setItem(STORAGE_WEB_AUTHORIZED_KEY, 'true');
+      secureStorage.setItem(STORAGE_WEB_AUTHORIZED_KEY, 'true');
       return true;
     } catch {}
   }
@@ -253,9 +254,9 @@ export function unlockWebAccess(passkey: string): boolean {
 export function setRuntimeGuardEnforcement(enabled: boolean): void {
   try {
     if (enabled) {
-      localStorage.setItem('elevate_test_enforce_android_guard', 'true');
+      secureStorage.setItem('elevate_test_enforce_android_guard', 'true');
     } else {
-      localStorage.removeItem('elevate_test_enforce_android_guard');
+      secureStorage.removeItem('elevate_test_enforce_android_guard');
     }
   } catch {}
 }

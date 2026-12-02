@@ -23,6 +23,7 @@ import {
   isGoogleDriveTokenExpired,
   signInWithGoogle,
 } from './firebase';
+import { secureStorage } from './secureStorage';
 
 export type DriveTaskType = 'upload' | 'delete_file' | 'delete_project';
 
@@ -52,14 +53,14 @@ let cachedDB: IDBDatabase | null = null;
 let isOpening = false;
 let openWaiters: Array<(db: IDBDatabase | null) => void> = [];
 
-// Stable persistent Device ID per browser profile
+// Stable persistent Device ID per browser profile (stored in Encrypted Vault)
 export function getDeviceId(): string {
   if (typeof window === 'undefined') return 'device_server';
   try {
-    let id = localStorage.getItem('mockmc_device_id_v1');
+    let id = secureStorage.getItem('mockmc_device_id_v1');
     if (!id) {
       id = `dev_${Math.random().toString(36).substring(2, 9)}_${Date.now().toString(36)}`;
-      localStorage.setItem('mockmc_device_id_v1', id);
+      secureStorage.setItem('mockmc_device_id_v1', id);
     }
     return id;
   } catch {
@@ -114,8 +115,7 @@ function openDB(): Promise<IDBDatabase | null> {
 
 function getBackupTasks(): DriveOutboxTask[] {
   try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(BACKUP_STORAGE_KEY);
+    const raw = secureStorage.getItem(BACKUP_STORAGE_KEY);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -124,9 +124,7 @@ function getBackupTasks(): DriveOutboxTask[] {
 
 function saveBackupTasks(tasks: DriveOutboxTask[]): void {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(tasks));
-    }
+    secureStorage.setItem(BACKUP_STORAGE_KEY, JSON.stringify(tasks));
   } catch {}
 }
 

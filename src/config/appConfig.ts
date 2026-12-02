@@ -5,6 +5,8 @@
  * caching/sync tuning parameters, and backward-compatible storage helpers.
  */
 
+import { secureStorage } from '../lib/secureStorage';
+
 export const FIRESTORE_COLLECTIONS = {
   ATTEMPTS: 'attempts',
   BATCH_ENROLLMENTS: 'batch_enrollments',
@@ -93,24 +95,19 @@ export function safeReadStorageWithFallback(
   legacyKeys: readonly string[] = []
 ): string | null {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const primary = window.localStorage.getItem(primaryKey);
+    const primary = secureStorage.getItem(primaryKey);
     if (primary !== null) return primary;
 
     for (const legacyKey of legacyKeys) {
-      const legacyVal = window.localStorage.getItem(legacyKey);
+      const legacyVal = secureStorage.getItem(legacyKey);
       if (legacyVal !== null) {
         try {
-          window.localStorage.setItem(primaryKey, legacyVal);
-        } catch {
-          // Ignore quota errors during background copy
-        }
+          secureStorage.setItem(primaryKey, legacyVal);
+        } catch {}
         return legacyVal;
       }
     }
-  } catch {
-    // Ignore storage access errors
-  }
+  } catch {}
   return null;
 }
 

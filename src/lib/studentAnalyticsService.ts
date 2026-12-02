@@ -2,6 +2,7 @@ import { db, fetchUserAttemptsFromFirestore } from './firebase';
 import { doc, getDoc, collection, getDocs, limit, query } from 'firebase/firestore';
 import { getAllAttemptsAcrossAllUsersFromIndexedDB } from './indexedDbStorage';
 import { getCachedCohortAttemptsForUser } from './masterAccount';
+import { secureStorage } from './secureStorage';
 import type { TestAttempt, MathTest } from '../types';
 
 export interface StudentLectureWatch {
@@ -81,44 +82,39 @@ export async function fetchStudent360OnDemand(
       }
     } catch {}
 
-    // Fallback 2: Check localStorage attempts for this student / guest
+    // Fallback 2: Check Encrypted Vault attempts for this student / guest
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const directKeys = [
-          `math_mock_attempts_account_${studentId}`,
-          studentId === 'guest' || !studentId ? 'math_mock_attempts_guest_local' : null
-        ].filter(Boolean) as string[];
+      const directKeys = [
+        `math_mock_attempts_account_${studentId}`,
+        studentId === 'guest' || !studentId ? 'math_mock_attempts_guest_local' : null
+      ].filter(Boolean) as string[];
 
-        for (const k of directKeys) {
-          const raw = localStorage.getItem(k);
+      for (const k of directKeys) {
+        const raw = secureStorage.getItem(k);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            parsed.sort((a: any, b: any) => new Date(b.completedAt || 0).getTime() - new Date(a.completedAt || 0).getTime());
+            return parsed;
+          }
+        }
+      }
+
+      // Search any stored attempts with matching studentId or studentEmail
+      for (const key of secureStorage.keys('math_mock_attempts_')) {
+        try {
+          const raw = secureStorage.getItem(key);
           if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              parsed.sort((a: any, b: any) => new Date(b.completedAt || 0).getTime() - new Date(a.completedAt || 0).getTime());
-              return parsed;
+            const list = JSON.parse(raw);
+            if (Array.isArray(list)) {
+              const matched = list.filter((a: any) => a && (a.userId === studentId || (studentEmail && a.userEmail === studentEmail)));
+              if (matched.length > 0) {
+                matched.sort((a: any, b: any) => new Date(b.completedAt || 0).getTime() - new Date(a.completedAt || 0).getTime());
+                return matched;
+              }
             }
           }
-        }
-
-        // Search any stored attempts with matching studentId or studentEmail
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith('math_mock_attempts_')) {
-            try {
-              const raw = localStorage.getItem(key);
-              if (raw) {
-                const list = JSON.parse(raw);
-                if (Array.isArray(list)) {
-                  const matched = list.filter((a: any) => a && (a.userId === studentId || (studentEmail && a.userEmail === studentEmail)));
-                  if (matched.length > 0) {
-                    matched.sort((a: any, b: any) => new Date(b.completedAt || 0).getTime() - new Date(a.completedAt || 0).getTime());
-                    return matched;
-                  }
-                }
-              }
-            } catch {}
-          }
-        }
+        } catch {}
       }
     } catch {}
 

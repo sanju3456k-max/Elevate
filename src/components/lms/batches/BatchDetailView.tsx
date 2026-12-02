@@ -5,6 +5,7 @@ import {
   PRIMARY_WORKSPACE_ID,
   APP_INSTITUTE_CHANGED_EVENT,
 } from '../../../lib/masterWorkspace';
+import { secureStorage } from '../../../lib/secureStorage';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -60,7 +61,7 @@ import { cleanKeyForFirestore, getCachedBatchRevision, setCachedBatchRevision } 
 import { isMasterUser, getGlobalPublishedTests, isDeprecatedTest, DEPRECATED_TEST_IDS } from '../../../lib/masterAccount';
 import { getTestDurationMinutes } from '../../../utils/testFormatConverter';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
-import { formatDuration, extractYouTubeId, obfuscateVideoKey, getLectureThumbnailUrl, deobfuscateVideoKey } from '../../../lms/security';
+import { formatDuration, extractYouTubeId, obfuscateVideoKey, getLectureThumbnailUrl, deobfuscateVideoKey, deobfuscateDocumentSource } from '../../../lms/security';
 import { stripFileExtension } from '../../../lms/documentMetadataService';
 import type { PdfNote, Chapter, Lecture, Batch } from '../../../lms/types';
 import type { MathTest, TestAttempt, UserProfile } from '../../../types';
@@ -293,7 +294,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
       url: n.fileUrl || n.url || '',
       fileUrl: n.fileUrl || n.url || '',
       previewImageUrl: n.previewImageUrl,
-      type: isImageFile({ fileName: n.title, fileUrl: n.fileUrl || n.url }) ? 'image' : 'pdf',
+      type: isImageFile({ fileName: n.title, fileUrl: deobfuscateDocumentSource(n.fileUrl || n.url || '') }) ? 'image' : 'pdf',
       subtitle: currFold?.title || currBatch?.title || 'Chapter Resource',
       uploadedAt: n.createdAt,
     }));
@@ -441,7 +442,10 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         (snap) => {
           if (!snap.exists()) return;
           const data = snap.data() as any;
-          const serverBatchRev = Number(data?.batchRevisions?.[batchRevKey] || 0);
+          const serverBatchRev = Math.max(
+            Number(data?.batchRevisions?.[batchRevKey] || 0),
+            Number(data?.[`batchRevisions.${batchRevKey}`] || 0)
+          );
 
           if (isFirstBeaconEvent) {
             isFirstBeaconEvent = false;
@@ -570,10 +574,6 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
     return getSubfolders(currentBatch.id, selectedChapterId);
   }, [getSubfolders, currentBatch, selectedChapterId]);
 
-  // Only show the Videos / Notes / Tests toggle bar and contents inside a specific folder
-  // On the batch's root folder page, only display the subfolders
-  const shouldShowContentTabs = Boolean(selectedChapterId) || currentSubfolders.length === 0;
-
   // Lectures directly at the current level
   const folderLectures = useMemo(() => {
     if (!currentBatch) return [];
@@ -585,6 +585,11 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
       return !l.chapterId || l.chapterId === 'root';
     });
   }, [lectures, currentBatch, selectedChapterId]);
+
+  // Show the Videos / Notes / Tests tabs inside any folder, when a batch has no subfolders,
+  // or on the batch root page whenever root-level lectures exist directly at 'root'.
+  const shouldShowContentTabs =
+    Boolean(selectedChapterId) || currentSubfolders.length === 0 || folderLectures.length > 0;
 
   // Dynamic accurate duration resolution for all folder lectures
   const [exactDurations, setExactDurations] = useState<Record<string, number>>({});
@@ -683,9 +688,9 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
       const tid = bt.testId || bt.id;
       if (tid && !testMap.has(tid) && !isDeprecatedTest(bt)) {
         let cached = getCachedFullTest(tid);
-        if (!cached && typeof localStorage !== 'undefined') {
+        if (!cached) {
           try {
-            const raw = localStorage.getItem(`batch_${bt.batchId}_test_${tid}`);
+            const raw = secureStorage.getItem(`batch_${bt.batchId}_test_${tid}`);
             if (raw) cached = JSON.parse(raw);
           } catch {}
         }
@@ -746,9 +751,9 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         let candidate = candidateMap.get(tid) || getCachedFullTest(tid);
         const bt = (batchTests || []).find((b) => (b.testId === tid || b.id === tid) && b.batchId === activeBatchId);
 
-        if (!candidate && typeof localStorage !== 'undefined') {
+        if (!candidate) {
           try {
-            const raw = localStorage.getItem(`batch_${activeBatchId}_test_${tid}`);
+            const raw = secureStorage.getItem(`batch_${activeBatchId}_test_${tid}`);
             if (raw) candidate = JSON.parse(raw);
           } catch {}
         }
@@ -2122,7 +2127,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                     >
                       <div className="flex items-center space-x-3.5 min-w-0 flex-1">
                         {(() => {
-                          const noteIsImage = isImageFile({ fileName: note.title, fileUrl: note.fileUrl || note.url });
+                          const noteIsImage = isImageFile({ fileName: note.title, fileUrl: deobfuscateDocumentSource(note.fileUrl || note.url || '') });
                           return (
                             <>
                               <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${

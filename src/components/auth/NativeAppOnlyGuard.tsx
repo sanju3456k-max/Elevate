@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { secureStorage } from '../../lib/secureStorage';
 import {
   Mail,
   ArrowRight,
@@ -204,7 +205,7 @@ export const NativeAppOnlyGuard: React.FC<WelcomePortalGuardProps> = ({
         completeUnlock(workspace, user.email || workspace.ownerEmail);
       } else if (user) {
         try {
-          localStorage.removeItem('elevate_web_access_authorized_v1');
+          secureStorage.removeItem('elevate_web_access_authorized_v1');
         } catch {}
         setStatus('error');
         setFeedbackMsg(

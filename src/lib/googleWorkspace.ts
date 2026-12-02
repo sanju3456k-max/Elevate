@@ -9,6 +9,7 @@ import {
   ensureValidGoogleDriveToken,
 } from './firebase';
 import { isTombstoned, getDeletedTombstones } from './idbNotes';
+import { secureStorage } from './secureStorage';
 
 /**
  * Transparent 401 Auto-Recovery Interceptor:
@@ -1606,9 +1607,9 @@ export async function getOrCreateElevateStudioRootFolder(accessToken: string): P
   const cachedFromStorage =
     typeof window !== 'undefined'
       ? sessionStorage.getItem('elevate_canonical_root_folder_id') ||
-        localStorage.getItem('elevate_canonical_root_folder_id') ||
+        secureStorage.getItem('elevate_canonical_root_folder_id') ||
         sessionStorage.getItem('mockmc_canonical_notes_studio_folder_id') ||
-        localStorage.getItem('mockmc_canonical_notes_studio_folder_id')
+        secureStorage.getItem('mockmc_canonical_notes_studio_folder_id')
       : null;
   if (cachedFromStorage) {
     cachedElevateStudioRootFolderId = cachedFromStorage;
@@ -1624,7 +1625,7 @@ export async function getOrCreateElevateStudioRootFolder(accessToken: string): P
       cachedNotesStudioRootFolderId = canonicalId;
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('elevate_canonical_root_folder_id', canonicalId);
-        localStorage.setItem('elevate_canonical_root_folder_id', canonicalId);
+        secureStorage.setItem('elevate_canonical_root_folder_id', canonicalId);
       }
       return canonicalId;
     }
@@ -1646,7 +1647,7 @@ export async function getOrCreateElevateStudioRootFolder(accessToken: string): P
       cachedNotesStudioRootFolderId = legacyNotesStudioId;
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('elevate_canonical_root_folder_id', legacyNotesStudioId);
-        localStorage.setItem('elevate_canonical_root_folder_id', legacyNotesStudioId);
+        secureStorage.setItem('elevate_canonical_root_folder_id', legacyNotesStudioId);
       }
       return legacyNotesStudioId;
     }
@@ -1660,7 +1661,7 @@ export async function getOrCreateElevateStudioRootFolder(accessToken: string): P
   cachedNotesStudioRootFolderId = createdId;
   if (typeof window !== 'undefined') {
     sessionStorage.setItem('elevate_canonical_root_folder_id', createdId);
-    localStorage.setItem('elevate_canonical_root_folder_id', createdId);
+    secureStorage.setItem('elevate_canonical_root_folder_id', createdId);
   }
   return createdId;
 }

@@ -20,6 +20,7 @@ export interface VideoMetadata {
   title: string;
   durationMinutes: number;
   durationSeconds?: number;
+  liveBroadcastContent?: 'live' | 'upcoming' | 'none';
   thumbnailUrl: string;
   rawThumbnailUrl?: string;
   author?: string;
@@ -227,6 +228,7 @@ export async function fetchVideoMetadata(inputUrlOrId: string, forceRefresh = fa
   let detectedTitle: string | null = null;
   let detectedAuthor: string = '';
   let durationSec: number | null = null;
+  let liveBroadcastContent: 'live' | 'upcoming' | 'none' = 'none';
   let serverThumbnailUrl: string | null = null;
 
   // Tier 1: Edge-cached Cloudflare Worker /api/video-metadata (falls back to local/Vercel /api/video-metadata)
@@ -259,6 +261,9 @@ export async function fetchVideoMetadata(inputUrlOrId: string, forceRefresh = fa
             if (data.author) detectedAuthor = data.author;
             if (typeof data.durationSeconds === 'number' && data.durationSeconds > 0) {
               durationSec = data.durationSeconds;
+            }
+            if (data.liveBroadcastContent === 'live' || data.liveBroadcastContent === 'upcoming') {
+              liveBroadcastContent = data.liveBroadcastContent;
             }
             if (data.thumbnailUrl) {
               serverThumbnailUrl = data.thumbnailUrl.startsWith('/') && edgeBase
@@ -330,6 +335,7 @@ export async function fetchVideoMetadata(inputUrlOrId: string, forceRefresh = fa
     title: detectedTitle || 'Lecture Video',
     durationMinutes: durationMin,
     durationSeconds: durationSec || undefined,
+    liveBroadcastContent,
     thumbnailUrl: finalThumbnail,
     rawThumbnailUrl: directThumbnailUrl,
     author: detectedAuthor,

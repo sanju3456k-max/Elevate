@@ -21,6 +21,15 @@
     "productivity",
     "utilities"
   ],
+  "share_target": {
+    "action": "/?share=1",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  },
   "icons": [
     {
       "src": "/icon-192.png?v=17",

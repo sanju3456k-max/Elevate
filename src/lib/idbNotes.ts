@@ -1,3 +1,5 @@
+import { secureStorage } from './secureStorage';
+
 // IndexedDB Helper for Notes and Attachments (PDFs & Images)
 const DB_NAME = 'MockMC_Notes_DB';
 const DB_VERSION = 2;
@@ -8,8 +10,7 @@ const TOMBSTONES_KEY = 'mockmc_deleted_notes_tombstones';
 // Persistent tombstone helpers so deleted items are never resurrected across devices or on reload
 export function getDeletedTombstones(): Set<string> {
   try {
-    if (typeof localStorage === 'undefined') return new Set();
-    const stored = localStorage.getItem(TOMBSTONES_KEY);
+    const stored = secureStorage.getItem(TOMBSTONES_KEY);
     if (!stored) return new Set();
     const parsed = JSON.parse(stored);
     return new Set(Array.isArray(parsed) ? parsed : []);
@@ -28,9 +29,7 @@ export function addDeletedTombstone(id: string | undefined | null): void {
     } else {
       tombstones.add(`drive_${id}`);
     }
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(TOMBSTONES_KEY, JSON.stringify(Array.from(tombstones)));
-    }
+    secureStorage.setItem(TOMBSTONES_KEY, JSON.stringify(Array.from(tombstones)));
   } catch {
     // Ignore
   }
@@ -53,9 +52,7 @@ export function removeTombstone(id: string | undefined | null): void {
     tombstones.delete(id);
     tombstones.delete(id.replace('drive_', ''));
     tombstones.delete(`drive_${id}`);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(TOMBSTONES_KEY, JSON.stringify(Array.from(tombstones)));
-    }
+    secureStorage.setItem(TOMBSTONES_KEY, JSON.stringify(Array.from(tombstones)));
   } catch {
     // Ignore
   }
@@ -83,8 +80,8 @@ export function removeMultipleTombstones(ids: (string | undefined | null)[]): vo
         hasChanges = true;
       }
     });
-    if (hasChanges && typeof localStorage !== 'undefined') {
-      localStorage.setItem(TOMBSTONES_KEY, JSON.stringify(Array.from(tombstones)));
+    if (hasChanges) {
+      secureStorage.setItem(TOMBSTONES_KEY, JSON.stringify(Array.from(tombstones)));
     }
   } catch {
     // Ignore
@@ -310,14 +307,14 @@ export async function saveAllNotesToIDB(
     // 1. Scoped backups
     if (isGuestScope) {
       const guestNotes = notes.filter((n) => n.userId === 'guest-user' || n.userId === 'anonymous');
-      localStorage.setItem('mockmc_saved_notes_guest', JSON.stringify(sanitizeList(guestNotes)));
+      secureStorage.setItem('mockmc_saved_notes_guest', JSON.stringify(sanitizeList(guestNotes)));
     } else if (effectiveUid) {
       const userNotes = notes.filter((n) => !n.userId || n.userId === effectiveUid);
-      localStorage.setItem(`mockmc_saved_notes_account_${effectiveUid}`, JSON.stringify(sanitizeList(userNotes)));
+      secureStorage.setItem(`mockmc_saved_notes_account_${effectiveUid}`, JSON.stringify(sanitizeList(userNotes)));
     }
 
-    // 2. Global union backup (guarantees legacy loaders and device recovery never lose files)
-    localStorage.setItem('mockmc_saved_notes_permanent', JSON.stringify(sanitizeList(mergedAllNotes)));
+    // 2. Global union backup (Encrypted IndexedDB Vault)
+    secureStorage.setItem('mockmc_saved_notes_permanent', JSON.stringify(sanitizeList(mergedAllNotes)));
   } catch (err) {
     // Ignore
   }
@@ -418,12 +415,12 @@ export async function getAllNotesFromIDB(targetScopeUid?: string | null): Promis
     return clean;
   }
 
-  // Scoped localStorage fallback recovery
+  // Scoped Encrypted Vault fallback recovery
   try {
     if (targetScopeUid) {
       const isGuest = targetScopeUid === 'guest-user' || targetScopeUid === 'anonymous';
       const key = isGuest ? 'mockmc_saved_notes_guest' : `mockmc_saved_notes_account_${targetScopeUid}`;
-      const scopedRaw = localStorage.getItem(key);
+      const scopedRaw = secureStorage.getItem(key);
       if (scopedRaw) {
         const parsed = JSON.parse(scopedRaw);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -435,9 +432,9 @@ export async function getAllNotesFromIDB(targetScopeUid?: string | null): Promis
     }
   } catch {}
 
-  // Indestructible permanent backup recovery from localStorage
+  // Indestructible permanent backup recovery from Encrypted Vault
   try {
-    const raw = localStorage.getItem('mockmc_saved_notes_permanent');
+    const raw = secureStorage.getItem('mockmc_saved_notes_permanent');
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -511,7 +508,7 @@ export async function deleteNoteFromIDB(id: string): Promise<void> {
   });
 
   try {
-    localStorage.setItem('mockmc_saved_notes_permanent', JSON.stringify(memoryNotes));
+    secureStorage.setItem('mockmc_saved_notes_permanent', JSON.stringify(memoryNotes));
   } catch (err) {
     // Ignore
   }
@@ -590,7 +587,7 @@ export async function clearAllNotesFromIDB(targetUid?: string | null): Promise<v
   if (targetUid) {
     memoryNotes = memoryNotes.filter((n) => n.userId !== targetUid);
     try {
-      localStorage.removeItem(`mockmc_saved_notes_account_${targetUid}`);
+      secureStorage.removeItem(`mockmc_saved_notes_account_${targetUid}`);
     } catch {}
     if (isIDBBlocked) return;
     try {

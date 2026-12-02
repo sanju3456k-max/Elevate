@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { setAppThemeColor } from '../lib/appThemeColor';
+import { secureStorage } from '../lib/secureStorage';
 import confetti from 'canvas-confetti';
 import { 
   Award, 
@@ -516,11 +517,11 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
       if (attemptNotes && attemptNotes.length > 0) {
         if (isMounted) setUserNotes(attemptNotes);
       } else {
-        // 2. Check localStorage (attempt-specific and permanent store)
+        // 2. Check Encrypted Vault (attempt-specific and permanent store)
         const saved =
-          localStorage.getItem(`mockmc_user_notes_${attempt.id}`) ||
-          localStorage.getItem('mockmc_saved_notes_permanent') ||
-          localStorage.getItem(`mockmc_user_notes_global`);
+          secureStorage.getItem(`mockmc_user_notes_${attempt.id}`) ||
+          secureStorage.getItem('mockmc_saved_notes_permanent') ||
+          secureStorage.getItem(`mockmc_user_notes_global`);
 
         if (saved) {
           try {
@@ -673,7 +674,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
         }
         return n;
       });
-      localStorage.setItem(`mockmc_user_notes_${attempt.id}`, JSON.stringify(sanitizedForLocalStorage));
+      secureStorage.setItem(`mockmc_user_notes_${attempt.id}`, JSON.stringify(sanitizedForLocalStorage));
     } catch (e) {
       // IndexedDB handles full attachments
     }
@@ -750,7 +751,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
         }
         return n;
       });
-      localStorage.setItem(`mockmc_user_notes_${attempt.id}`, JSON.stringify(sanitized));
+      secureStorage.setItem(`mockmc_user_notes_${attempt.id}`, JSON.stringify(sanitized));
     } catch (e) {}
 
     // Delete from Google Drive if synced
@@ -789,7 +790,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
         }
         return n;
       });
-      localStorage.setItem(`mockmc_user_notes_${attempt.id}`, JSON.stringify(sanitized));
+      secureStorage.setItem(`mockmc_user_notes_${attempt.id}`, JSON.stringify(sanitized));
     } catch (e) {}
 
     const gToken = getCachedGoogleAccessToken();

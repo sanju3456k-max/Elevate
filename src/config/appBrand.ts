@@ -1,3 +1,5 @@
+import { secureStorage } from '../lib/secureStorage';
+
 export interface AppBrandFirebaseConfig {
   projectId: string;
   appId: string;
@@ -37,7 +39,7 @@ function parseEnvFirebaseConfig(): AppBrandFirebaseConfig | null {
 function readWebInstituteOverride(): WebInstituteSessionOverride | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(WEB_INSTITUTE_OVERRIDE_KEY);
+    const raw = secureStorage.getItem(WEB_INSTITUTE_OVERRIDE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && parsed.instituteId) {
@@ -52,7 +54,7 @@ function readWebInstituteOverride(): WebInstituteSessionOverride | null {
 export function saveWebInstituteSession(session: WebInstituteSessionOverride): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(WEB_INSTITUTE_OVERRIDE_KEY, JSON.stringify(session));
+    secureStorage.setItem(WEB_INSTITUTE_OVERRIDE_KEY, JSON.stringify(session));
   } catch {
     // Ignore storage error
   }
@@ -61,7 +63,7 @@ export function saveWebInstituteSession(session: WebInstituteSessionOverride): v
 export function clearWebInstituteSession(): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.removeItem(WEB_INSTITUTE_OVERRIDE_KEY);
+    secureStorage.removeItem(WEB_INSTITUTE_OVERRIDE_KEY);
   } catch {
     // Ignore storage error
   }

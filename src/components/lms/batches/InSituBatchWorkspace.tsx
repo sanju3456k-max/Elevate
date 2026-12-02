@@ -24,9 +24,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../../lms/LmsContext';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
-import { extractYouTubeId, obfuscateVideoKey, buildGoogleDrivePreviewUrl, extractGoogleDriveId } from '../../../lms/security';
+import { extractYouTubeId, obfuscateVideoKey, deobfuscateVideoKey, buildGoogleDrivePreviewUrl, extractGoogleDriveId } from '../../../lms/security';
 import { fetchVideoMetadata, extractYouTubeVideoId, type VideoMetadata } from '../../../lms/videoMetadataService';
 import { SyncedVideoPreviewCard } from './SyncedVideoPreviewCard';
+import { YouTubeStudioLaunchpadStrip } from '../live/YouTubeStudioLaunchpadStrip';
+import { YouTubePlaylistImportModal } from '../live/YouTubePlaylistImportModal';
 import { M3CircularProgress } from '../../ui/Material3';
 import type { Batch, Chapter, Lecture, BatchTestCard } from '../../../lms/types';
 import { BatchEditorModal } from './BatchEditorModal';
@@ -91,7 +93,17 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
   const [newLectureNotesUrl, setNewLectureNotesUrl] = useState('');
   const [newLectureVideoMeta, setNewLectureVideoMeta] = useState<VideoMetadata | null>(null);
   const [isAutoFetchingYt, setIsAutoFetchingYt] = useState(false);
+  const [isPlaylistImportOpen, setIsPlaylistImportOpen] = useState(false);
   const lastFetchedYtIdRef = React.useRef<string | null>(null);
+
+  const existingBatchVideoIds = useMemo(() => {
+    const ids = new Set<string>();
+    batchLectures.forEach((l) => {
+      const vid = deobfuscateVideoKey(l.encryptedVideoId || '');
+      if (vid) ids.add(vid);
+    });
+    return ids;
+  }, [batchLectures]);
 
   const handleVideoUrlChange = async (url: string, force = false) => {
     setNewLectureVideoUrl(url);
@@ -482,6 +494,17 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
                 <span>Publish New Video Lecture (Auto-Cloaked)</span>
               </h4>
 
+              <YouTubeStudioLaunchpadStrip
+                mode="upload"
+                titleToCopy={newLectureTitle}
+                batchId={batch.id}
+                chapterId={newLectureChapterId || batchChapters[0]?.id}
+                onDetectedUrl={(detectedUrl) => {
+                  void handleVideoUrlChange(detectedUrl, true);
+                }}
+                onOpenPlaylistSync={() => setIsPlaylistImportOpen(true)}
+              />
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-bold text-[var(--md-sys-color-on-surface-variant)] block mb-1">
@@ -824,6 +847,43 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
         isOpen={isEnrollModalOpen}
         onClose={() => setIsEnrollModalOpen(false)}
         batch={batch}
+      />
+
+      <YouTubePlaylistImportModal
+        isOpen={isPlaylistImportOpen}
+        onClose={() => setIsPlaylistImportOpen(false)}
+        mode="lecture"
+        existingVideoIds={existingBatchVideoIds}
+        onImportMultiple={async (chosen) => {
+          const targetChap = newLectureChapterId || batchChapters[0]?.id || 'chap_default';
+          let baseOrder = batchLectures.length;
+          for (const item of chosen) {
+            baseOrder += 1;
+            addLecture({
+              batchId: batch.id,
+              subjectId: 'sub_math_01',
+              chapterId: targetChap,
+              title: item.title || `Lecture ${baseOrder}`,
+              description: item.channelTitle
+                ? `Cloaked coaching lecture from ${item.channelTitle}`
+                : 'Comprehensive coaching lecture with problem solving and notes.',
+              durationMinutes: item.durationSeconds > 0 ? Math.max(1, Math.round(item.durationSeconds / 60)) : 45,
+              videoSourceType: 'youtube',
+              encryptedVideoId: obfuscateVideoKey(item.videoId),
+              thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+              order: baseOrder,
+              isFreePreview: false,
+              pdfNotes: [],
+              notes: [],
+              faculty: {
+                name: batch.instructor?.name || 'Sanju Kumar',
+                designation: batch.instructor?.designation || 'Senior Faculty',
+                avatarUrl: batch.instructor?.avatarUrl || '',
+              },
+            });
+          }
+          showSecurityToast(`✅ Imported ${chosen.length} cloaked lecture(s) into ${batch.title}`);
+        }}
       />
     </div>
   );

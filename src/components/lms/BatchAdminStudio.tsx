@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { APP_BRAND } from '../../config/appBrand';
 import {
   PlusCircle,
@@ -35,10 +35,18 @@ import { fetchVideoMetadata, extractYouTubeVideoId, type VideoMetadata } from '.
 import { SyncedVideoPreviewCard } from './batches/SyncedVideoPreviewCard';
 import {
   extractYouTubeId,
+  deobfuscateVideoKey,
   obfuscateVideoKey,
   extractGoogleDriveId,
   buildGoogleDrivePreviewUrl,
 } from '../../lms/security';
+import { YouTubeStudioLaunchpadStrip } from './live/YouTubeStudioLaunchpadStrip';
+import { YouTubePlaylistImportModal } from './live/YouTubePlaylistImportModal';
+import {
+  ELEVATE_YT_SHARE_EVENT,
+  consumePendingSharedYouTubePayload,
+  type SharedYouTubePayload,
+} from '../../lms/youtubeStudioBridge';
 import { CloakedVideoPlayer } from './player/CloakedVideoPlayer';
 import { M3Switch, M3CircularProgress } from '../ui/Material3';
 import { BatchEditorModal } from './batches/BatchEditorModal';
@@ -129,7 +137,36 @@ export const BatchAdminStudio: React.FC = () => {
   const [enrollAllowGuest, setEnrollAllowGuest] = useState(false);
   const [batchVideoMeta, setBatchVideoMeta] = useState<VideoMetadata | null>(null);
   const [isAutoFetchingYt, setIsAutoFetchingYt] = useState(false);
+  const [isPlaylistImportOpen, setIsPlaylistImportOpen] = useState(false);
   const lastFetchedBatchYtIdRef = useRef<string | null>(null);
+
+  const existingBatchVideoIds = useMemo(() => {
+    const ids = new Set<string>();
+    lectures
+      .filter((l) => l.batchId === selectedBatchId)
+      .forEach((l) => {
+        const vid = deobfuscateVideoKey(l.encryptedVideoId || '');
+        if (vid) ids.add(vid);
+      });
+    return ids;
+  }, [lectures, selectedBatchId]);
+
+  useEffect(() => {
+    const pending = consumePendingSharedYouTubePayload();
+    if (pending) {
+      setActiveTab('add_lecture');
+      void handleVideoUrlChange(pending.url, true);
+    }
+    const onShareEvent = (e: Event) => {
+      const detail = (e as CustomEvent<SharedYouTubePayload>).detail;
+      if (detail?.url) {
+        setActiveTab('add_lecture');
+        void handleVideoUrlChange(detail.url, true);
+      }
+    };
+    window.addEventListener(ELEVATE_YT_SHARE_EVENT, onShareEvent);
+    return () => window.removeEventListener(ELEVATE_YT_SHARE_EVENT, onShareEvent);
+  }, []);
 
   // Handle YouTube URL paste & auto detection
   const handleVideoUrlChange = async (e: React.ChangeEvent<HTMLInputElement> | string, force = false) => {
@@ -508,7 +545,7 @@ export const BatchAdminStudio: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Form: 7 cols */}
           <div className="lg:col-span-7 bg-[var(--md-sys-color-surface-container)] rounded-3xl p-6 shadow-xs border-none space-y-5">
-            <div className="flex items-center justify-between border-b border-[var(--md-sys-color-outline-variant)]/20 pb-3">
+            <div className="flex items-center justify-between pb-1">
               <h2 className="text-base font-bold text-[var(--md-sys-color-on-surface)] flex items-center space-x-2">
                 <Video className="w-5 h-5 text-[var(--md-sys-color-primary)]" />
                 <span>Link Video to Batch Curriculum</span>
@@ -581,6 +618,28 @@ export const BatchAdminStudio: React.FC = () => {
                   </select>
                 </div>
               </div>
+
+              {/* Studio Launchpad + 1-Click Playlist Sync */}
+              <YouTubeStudioLaunchpadStrip
+                mode="upload"
+                titleToCopy={lectureTitle}
+                batchId={selectedBatchId}
+                chapterId={selectedChapterId}
+                onDetectedUrl={(detectedUrl) => {
+                  void handleVideoUrlChange(detectedUrl, true);
+                }}
+                onOpenPlaylistSync={() => {
+                  const targetChap = selectedChapterId || availableChapters[0]?.id || '';
+                  if (!selectedBatchId || !targetChap) {
+                    showSecurityToast('⚠️ Create or select a Batch & Chapter first before importing lectures.');
+                    return;
+                  }
+                  if (!selectedChapterId && targetChap) {
+                    setSelectedChapterId(targetChap);
+                  }
+                  setIsPlaylistImportOpen(true);
+                }}
+              />
 
               {/* YouTube Link Input with Auto Detection */}
               <div>
@@ -1890,6 +1949,37 @@ export const BatchAdminStudio: React.FC = () => {
         isOpen={!!quickEnrollTargetBatch}
         onClose={() => setQuickEnrollTargetBatch(null)}
         batch={quickEnrollTargetBatch}
+      />
+
+      <YouTubePlaylistImportModal
+        isOpen={isPlaylistImportOpen}
+        onClose={() => setIsPlaylistImportOpen(false)}
+        mode="lecture"
+        existingVideoIds={existingBatchVideoIds}
+        onImportMultiple={async (chosen) => {
+          if (!selectedBatchId || !selectedChapterId) return;
+          let baseOrder = lectures.length;
+          for (const item of chosen) {
+            baseOrder += 1;
+            addLecture({
+              batchId: selectedBatchId,
+              subjectId: selectedSubjectId,
+              chapterId: selectedChapterId,
+              title: item.title || `Lecture ${baseOrder}`,
+              description: item.channelTitle
+                ? `Cloaked coaching lecture from ${item.channelTitle}`
+                : 'Comprehensive coaching session with problem solving.',
+              durationMinutes: item.durationSeconds > 0 ? Math.max(1, Math.round(item.durationSeconds / 60)) : 45,
+              videoSourceType: 'youtube',
+              encryptedVideoId: obfuscateVideoKey(item.videoId),
+              thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+              order: baseOrder,
+              isFreePreview,
+              pdfNotes: [],
+            });
+          }
+          showSecurityToast(`✅ Imported ${chosen.length} cloaked lecture(s) from playlist!`);
+        }}
       />
     </div>
   );

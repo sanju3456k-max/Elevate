@@ -1,14 +1,14 @@
 import { getAuth } from 'firebase/auth';
 import { getLiveApiBaseUrl } from '../lms/liveApiConfig';
+import { secureStorage } from './secureStorage';
 
 export function isCloudflareApiConfigured(): boolean {
   return Boolean(getLiveApiBaseUrl());
 }
 
 function readLocalTtlCache<T>(key: string, ttlMs: number): T | null {
-  if (typeof window === 'undefined' || !window.localStorage) return null;
   try {
-    const raw = localStorage.getItem(key);
+    const raw = secureStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { ts?: number; data?: T };
     if (typeof parsed?.ts === 'number' && Date.now() - parsed.ts < ttlMs && parsed.data !== undefined) {
@@ -19,9 +19,8 @@ function readLocalTtlCache<T>(key: string, ttlMs: number): T | null {
 }
 
 function writeLocalTtlCache<T>(key: string, data: T): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+    secureStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
   } catch {}
 }
 
@@ -525,8 +524,8 @@ export async function cfSaveAnnouncements(params: {
     },
     { requireAuth: true }
   );
-  if (res.ok && typeof window !== 'undefined' && window.localStorage) {
-    try { localStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
+  if (res.ok) {
+    try { secureStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
   }
   return res.ok;
 }
@@ -588,8 +587,8 @@ export async function cfSavePublicBootstrap(params: {
     },
     { requireAuth: true }
   );
-  if (res.ok && typeof window !== 'undefined' && window.localStorage) {
-    try { localStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
+  if (res.ok) {
+    try { secureStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
   }
   return res.ok;
 }
@@ -647,12 +646,123 @@ export async function cfSaveBatchCurriculum(
     },
     { requireAuth: true }
   );
-  if (res.ok && typeof window !== 'undefined' && window.localStorage) {
+  if (res.ok) {
     try {
-      localStorage.removeItem(`elevate_cf_curr_404_${batchId}_0`);
-      localStorage.removeItem(`elevate_cf_curr_404_${batchId}_1`);
+      secureStorage.removeItem(`elevate_cf_curr_404_${batchId}_0`);
+      secureStorage.removeItem(`elevate_cf_curr_404_${batchId}_1`);
     } catch {}
   }
   return res.ok;
 }
+
+export interface CfYouTubePlaylistItem {
+  videoId: string;
+  position: number;
+  title: string;
+  channelTitle: string;
+  channelId: string;
+  durationSeconds: number;
+  liveBroadcastContent: 'live' | 'upcoming' | 'none';
+  publishedAt: string;
+  scheduledStartTime?: string;
+  thumbnailUrl: string;
+}
+
+export async function cfFetchYouTubePlaylist(
+  playlistId: string,
+  options?: {
+    refresh?: boolean;
+    pageToken?: string;
+    workspaceId?: string;
+    apiKey?: string;
+  }
+): Promise<{
+  ok: boolean;
+  status: number;
+  needsApiKey?: boolean;
+  error?: string;
+  playlistId?: string;
+  nextPageToken?: string | null;
+  items: CfYouTubePlaylistItem[];
+}> {
+  if (!playlistId) return { ok: false, status: 400, error: 'Missing playlist ID', items: [] };
+  const qs = new URLSearchParams();
+  qs.set('playlistId', playlistId);
+  if (options?.refresh) qs.set('refresh', '1');
+  if (options?.pageToken) qs.set('pageToken', options.pageToken);
+  if (options?.workspaceId) qs.set('workspaceId', options.workspaceId);
+
+  const headers: Record<string, string> = {};
+  if (options?.apiKey?.trim()) {
+    headers['X-YouTube-Api-Key'] = options.apiKey.trim();
+  }
+
+  const res = await cfRequest<{
+    success?: boolean;
+    playlistId?: string;
+    nextPageToken?: string | null;
+    items?: CfYouTubePlaylistItem[];
+    needsApiKey?: boolean;
+    error?: string;
+  }>(
+    `/api/youtube/playlist?${qs.toString()}`,
+    { method: 'GET', headers },
+    { requireAuth: true, timeoutMs: 12000 }
+  );
+
+  return {
+    ok: res.ok && !!res.data?.items,
+    status: res.status,
+    needsApiKey: (res.data as any)?.needsApiKey,
+    error: res.error || (res.data as any)?.error,
+    playlistId: res.data?.playlistId,
+    nextPageToken: res.data?.nextPageToken || null,
+    items: Array.isArray(res.data?.items) ? res.data!.items : [],
+  };
+}
+
+export async function cfLookupYouTubeChannel(
+  query: string,
+  options?: { workspaceId?: string; apiKey?: string }
+): Promise<{
+  ok: boolean;
+  channelId?: string;
+  title?: string;
+  customUrl?: string;
+  uploadsPlaylistId?: string;
+  error?: string;
+  needsApiKey?: boolean;
+}> {
+  if (!query.trim()) return { ok: false, error: 'Missing channel handle or ID' };
+  const qs = new URLSearchParams();
+  qs.set('query', query.trim());
+  if (options?.workspaceId) qs.set('workspaceId', options.workspaceId);
+  const headers: Record<string, string> = {};
+  if (options?.apiKey?.trim()) {
+    headers['X-YouTube-Api-Key'] = options.apiKey.trim();
+  }
+  const res = await cfRequest<{
+    success?: boolean;
+    channelId?: string;
+    title?: string;
+    customUrl?: string;
+    uploadsPlaylistId?: string;
+    error?: string;
+    needsApiKey?: boolean;
+  }>(
+    `/api/youtube/channel-lookup?${qs.toString()}`,
+    { method: 'GET', headers },
+    { requireAuth: true, timeoutMs: 10000 }
+  );
+  return {
+    ok: res.ok && !!res.data?.channelId,
+    channelId: res.data?.channelId,
+    title: res.data?.title,
+    customUrl: res.data?.customUrl,
+    uploadsPlaylistId: res.data?.uploadsPlaylistId,
+    error: res.error || res.data?.error,
+    needsApiKey: res.data?.needsApiKey,
+  };
+}
+
 

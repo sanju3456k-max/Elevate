@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, ArrowRight, X, BookOpen, CheckCircle, FileText, Award } from 'lucide-react';
 import { executeGuestToAccountMigration, type GuestDataSummary } from '../../lib/storage';
+import { secureStorage } from '../../lib/secureStorage';
 
 interface GuestMigrationModalProps {
   isOpen: boolean;
@@ -55,8 +56,8 @@ export const GuestMigrationModal: React.FC<GuestMigrationModalProps> = ({
 
   const handleDismiss = () => {
     try {
-      if (typeof localStorage !== 'undefined' && currentUser?.uid) {
-        localStorage.setItem(`mockmc_guest_migration_dismissed_${currentUser.uid}`, 'true');
+      if (currentUser?.uid) {
+        secureStorage.setItem(`mockmc_guest_migration_dismissed_${currentUser.uid}`, 'true');
       }
     } catch {}
     onClose();

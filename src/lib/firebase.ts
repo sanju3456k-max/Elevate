@@ -104,29 +104,28 @@ export function getFirebaseQuotaCycleId(date = new Date()): string {
   return `${cycleDate.getUTCFullYear()}-${cycleDate.getUTCMonth() + 1}-${cycleDate.getUTCDate()}`;
 }
 
-// Initialize quota exhaustion state from localStorage to protect unsynced data immediately on boot
+// Initialize quota exhaustion state from Encrypted Vault to protect unsynced data immediately on boot
 let globalQuotaExceeded = false;
 let quotaExceededDate: string | null = null;
 
-if (typeof window !== 'undefined' && window.localStorage) {
+if (typeof window !== 'undefined') {
   try {
-    const lastConfigProject = localStorage.getItem('mockmc_firebase_active_project_id');
+    const lastConfigProject = secureStorage.getItem('mockmc_firebase_active_project_id');
     if (lastConfigProject !== firebaseConfig.projectId) {
-      localStorage.setItem('mockmc_firebase_active_project_id', firebaseConfig.projectId);
-      localStorage.removeItem(QUOTA_STORAGE_KEY);
+      secureStorage.setItem('mockmc_firebase_active_project_id', firebaseConfig.projectId);
+      secureStorage.removeItem(QUOTA_STORAGE_KEY);
       globalQuotaExceeded = false;
       quotaExceededDate = null;
     } else {
-      const savedDate = localStorage.getItem(QUOTA_STORAGE_KEY);
+      const savedDate = secureStorage.getItem(QUOTA_STORAGE_KEY);
       const currentCycle = getFirebaseQuotaCycleId();
       if (savedDate) {
-        // Validated against both current cycle ID and legacy date string
         const isCycleMatch = savedDate === currentCycle || savedDate === new Date().toDateString();
         if (isCycleMatch) {
           globalQuotaExceeded = true;
           quotaExceededDate = savedDate;
         } else {
-          localStorage.removeItem(QUOTA_STORAGE_KEY);
+          secureStorage.removeItem(QUOTA_STORAGE_KEY);
           globalQuotaExceeded = false;
           quotaExceededDate = null;
         }
@@ -143,11 +142,9 @@ export function setGlobalQuotaExceeded(val: boolean): void {
   globalQuotaExceeded = val;
   if (val) {
     quotaExceededDate = getFirebaseQuotaCycleId();
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        localStorage.setItem(QUOTA_STORAGE_KEY, quotaExceededDate);
-      } catch {}
-    }
+    try {
+      secureStorage.setItem(QUOTA_STORAGE_KEY, quotaExceededDate);
+    } catch {}
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('firestore-quota-exceeded', {
         detail: { error: 'Quota limit exceeded' }
@@ -155,22 +152,18 @@ export function setGlobalQuotaExceeded(val: boolean): void {
     }
   } else {
     quotaExceededDate = null;
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        localStorage.removeItem(QUOTA_STORAGE_KEY);
-      } catch {}
-    }
+    try {
+      secureStorage.removeItem(QUOTA_STORAGE_KEY);
+    } catch {}
   }
 }
 
 export function resetGlobalQuotaExceeded(): void {
   globalQuotaExceeded = false;
   quotaExceededDate = null;
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      localStorage.removeItem(QUOTA_STORAGE_KEY);
-    } catch {}
-  }
+  try {
+    secureStorage.removeItem(QUOTA_STORAGE_KEY);
+  } catch {}
   try {
     setLogLevel('silent');
   } catch (e) {}
@@ -463,11 +456,11 @@ export function isGoogleDriveTokenExpired(uid?: string | null): boolean {
   try {
     const key = getDriveTokenStorageKey(effectiveUid);
     const timeKey = getDriveTokenTimeStorageKey(effectiveUid);
-    const rawToken = cachedAccessToken || localStorage.getItem(key) || sessionStorage.getItem('mockmc_google_access_token');
-    const hadAuth = localStorage.getItem('mockmc_had_google_auth') === 'true' || localStorage.getItem(key) !== null;
+    const rawToken = cachedAccessToken || secureStorage.getItem(key) || sessionStorage.getItem('mockmc_google_access_token');
+    const hadAuth = secureStorage.getItem('mockmc_had_google_auth') === 'true' || secureStorage.getItem(key) !== null;
     if (!rawToken && hadAuth) return true;
     if (rawToken) {
-      const storedTimeStr = localStorage.getItem(timeKey) || sessionStorage.getItem('mockmc_google_token_time');
+      const storedTimeStr = secureStorage.getItem(timeKey) || sessionStorage.getItem('mockmc_google_token_time');
       if (storedTimeStr) {
         const storedTime = parseInt(storedTimeStr, 10);
         // Google OAuth access tokens expire in 3600 seconds (1 hour)
@@ -480,10 +473,6 @@ export function isGoogleDriveTokenExpired(uid?: string | null): boolean {
   return false;
 }
 
-/**
- * Clears active Google Drive token from memory and session.
- * Does not wipe other users' saved offline data.
- */
 export function clearGoogleDriveAuth(clearUserScoped: boolean = true): void {
   cachedAccessToken = null;
   lastSilentRefreshFailureAt = 0;
@@ -491,12 +480,12 @@ export function clearGoogleDriveAuth(clearUserScoped: boolean = true): void {
     const effectiveUid = auth.currentUser?.uid;
     sessionStorage.removeItem('mockmc_google_access_token');
     sessionStorage.removeItem('mockmc_google_token_time');
-    localStorage.removeItem('mockmc_had_google_auth');
+    secureStorage.removeItem('mockmc_had_google_auth');
     cleanupLegacyYouTubeTokenStorage(effectiveUid);
     if (clearUserScoped && effectiveUid && effectiveUid !== 'guest-user' && effectiveUid !== 'anonymous') {
-      localStorage.removeItem(getDriveTokenStorageKey(effectiveUid));
-      localStorage.removeItem(getDriveTokenTimeStorageKey(effectiveUid));
-      localStorage.removeItem(getDriveTokenEmailStorageKey(effectiveUid));
+      secureStorage.removeItem(getDriveTokenStorageKey(effectiveUid));
+      secureStorage.removeItem(getDriveTokenTimeStorageKey(effectiveUid));
+      secureStorage.removeItem(getDriveTokenEmailStorageKey(effectiveUid));
     }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('mockmc-drive-token-changed', { detail: null }));
@@ -504,10 +493,6 @@ export function clearGoogleDriveAuth(clearUserScoped: boolean = true): void {
   } catch {}
 }
 
-/**
- * Retrieves the active Google Drive access token.
- * Strictly returns null for guest users to prevent cross-contamination.
- */
 export function getCachedGoogleAccessToken(uid?: string | null): string | null {
   const effectiveUid = uid || auth.currentUser?.uid;
   if (!effectiveUid || effectiveUid === 'guest-user' || effectiveUid === 'anonymous') {
@@ -521,7 +506,7 @@ export function getCachedGoogleAccessToken(uid?: string | null): string | null {
   }
   try {
     const key = getDriveTokenStorageKey(effectiveUid);
-    const stored = localStorage.getItem(key) || sessionStorage.getItem('mockmc_google_access_token');
+    const stored = secureStorage.getItem(key) || sessionStorage.getItem('mockmc_google_access_token');
     if (stored) {
       cachedAccessToken = stored;
       return stored;
@@ -530,9 +515,6 @@ export function getCachedGoogleAccessToken(uid?: string | null): string | null {
   return null;
 }
 
-/**
- * Stores the Google Drive token across memory, user-scoped localStorage, and sessionStorage.
- */
 export function setCachedGoogleAccessToken(
   token: string | null,
   targetUid?: string | null,
@@ -547,20 +529,20 @@ export function setCachedGoogleAccessToken(
       lastSilentRefreshFailureAt = 0;
       sessionStorage.setItem('mockmc_google_access_token', token);
       sessionStorage.setItem('mockmc_google_token_time', Date.now().toString());
-      localStorage.setItem('mockmc_had_google_auth', 'true');
+      secureStorage.setItem('mockmc_had_google_auth', 'true');
       if (effectiveUid && effectiveUid !== 'guest-user' && effectiveUid !== 'anonymous') {
-        localStorage.setItem(getDriveTokenStorageKey(effectiveUid), token);
-        localStorage.setItem(getDriveTokenTimeStorageKey(effectiveUid), Date.now().toString());
+        secureStorage.setItem(getDriveTokenStorageKey(effectiveUid), token);
+        secureStorage.setItem(getDriveTokenTimeStorageKey(effectiveUid), Date.now().toString());
         if (targetEmail) {
-          localStorage.setItem(getDriveTokenEmailStorageKey(effectiveUid), targetEmail);
+          secureStorage.setItem(getDriveTokenEmailStorageKey(effectiveUid), targetEmail);
         }
       }
     } else {
       sessionStorage.removeItem('mockmc_google_access_token');
       sessionStorage.removeItem('mockmc_google_token_time');
       if (effectiveUid && effectiveUid !== 'guest-user' && effectiveUid !== 'anonymous') {
-        localStorage.removeItem(getDriveTokenStorageKey(effectiveUid));
-        localStorage.removeItem(getDriveTokenTimeStorageKey(effectiveUid));
+        secureStorage.removeItem(getDriveTokenStorageKey(effectiveUid));
+        secureStorage.removeItem(getDriveTokenTimeStorageKey(effectiveUid));
       }
     }
     if (typeof window !== 'undefined') {
@@ -592,7 +574,7 @@ export async function refreshGoogleDriveTokenSilently(userEmail?: string): Promi
 
   activeSilentRefreshPromise = (async () => {
     try {
-      const email = userEmail || user.email || localStorage.getItem(getDriveTokenEmailStorageKey(user.uid));
+      const email = userEmail || user.email || secureStorage.getItem(getDriveTokenEmailStorageKey(user.uid));
       if (!email) {
         console.warn('Cannot silently refresh Google Drive token: user email is missing.');
         return null;
@@ -675,7 +657,7 @@ export async function requestGoogleDriveTokenInteractive(userEmail?: string): Pr
   if (typeof window === 'undefined') return null;
 
   const user = auth.currentUser;
-  const email = userEmail || user?.email || (user ? localStorage.getItem(getDriveTokenEmailStorageKey(user.uid)) : null);
+  const email = userEmail || user?.email || (user ? secureStorage.getItem(getDriveTokenEmailStorageKey(user.uid)) : null);
 
   const gisLoaded = await loadGoogleIdentityServices();
   if (!gisLoaded || !(window as any).google?.accounts?.oauth2) {
@@ -734,7 +716,7 @@ export async function ensureValidGoogleDriveToken(): Promise<string | null> {
 
   const currentToken = getCachedGoogleAccessToken(user.uid);
   const timeKey = getDriveTokenTimeStorageKey(user.uid);
-  const storedTimeStr = localStorage.getItem(timeKey) || sessionStorage.getItem('mockmc_google_token_time');
+  const storedTimeStr = secureStorage.getItem(timeKey) || sessionStorage.getItem('mockmc_google_token_time');
   const storedTime = storedTimeStr ? parseInt(storedTimeStr, 10) : 0;
   const ageMs = Date.now() - storedTime;
 
@@ -840,7 +822,7 @@ export async function connectGoogleDrive(preferredEmail?: string): Promise<strin
       if (isRegisteredUser) {
         // User already has an authenticated Firebase session.
         // Use GIS interactive consent popup with their known email.
-        const email = preferredEmail || user.email || localStorage.getItem(getDriveTokenEmailStorageKey(user.uid)) || undefined;
+        const email = preferredEmail || user.email || secureStorage.getItem(getDriveTokenEmailStorageKey(user.uid)) || undefined;
         const gisLoaded = await loadGoogleIdentityServices();
         if (gisLoaded && (window as any).google?.accounts?.oauth2) {
           const gisToken = await requestGoogleDriveTokenInteractive(email);
@@ -864,6 +846,215 @@ export async function connectGoogleDrive(preferredEmail?: string): Promise<strin
   })();
 
   return activeConnectDrivePromise;
+}
+
+const YT_READONLY_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
+const YT_TOKEN_SESSION_KEY = 'elevate_yt_readonly_token_v1';
+const YT_TOKEN_EXP_SESSION_KEY = 'elevate_yt_readonly_exp_v1';
+const YT_TOKEN_LOCAL_KEY = 'elevate_yt_studio_tok_v2';
+const YT_TOKEN_EXP_LOCAL_KEY = 'elevate_yt_studio_exp_v2';
+const YT_STUDIO_LINKED_LOCAL_KEY = 'elevate_yt_studio_linked_v2';
+const YT_STUDIO_HINT_EMAIL_KEY = 'elevate_yt_studio_hint_email_v2';
+export const ELEVATE_YT_TOKEN_CHANGED_EVENT = 'elevate-yt-token-changed';
+let memoryYtReadonlyToken: string | null = null;
+let memoryYtReadonlyExpiresAt = 0;
+
+function emitYouTubeTokenChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(ELEVATE_YT_TOKEN_CHANGED_EVENT));
+  }
+}
+
+export function isYouTubeStudioLinked(): boolean {
+  if (getCachedYouTubeReadonlyToken()) return true;
+  try {
+    return localStorage.getItem(YT_STUDIO_LINKED_LOCAL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function getCachedYouTubeReadonlyToken(): string | null {
+  const now = Date.now();
+  if (memoryYtReadonlyToken && memoryYtReadonlyExpiresAt > now + 60_000) {
+    return memoryYtReadonlyToken;
+  }
+  try {
+    const localTok = localStorage.getItem(YT_TOKEN_LOCAL_KEY);
+    const localExp = Number(localStorage.getItem(YT_TOKEN_EXP_LOCAL_KEY) || 0);
+    if (localTok && localExp > now + 60_000) {
+      memoryYtReadonlyToken = localTok;
+      memoryYtReadonlyExpiresAt = localExp;
+      return localTok;
+    }
+    const t = sessionStorage.getItem(YT_TOKEN_SESSION_KEY);
+    const exp = Number(sessionStorage.getItem(YT_TOKEN_EXP_SESSION_KEY) || 0);
+    if (t && exp > now + 60_000) {
+      memoryYtReadonlyToken = t;
+      memoryYtReadonlyExpiresAt = exp;
+      return t;
+    }
+  } catch {}
+  return null;
+}
+
+export function clearYouTubeReadonlyToken(clearLinkedHint = false): void {
+  memoryYtReadonlyToken = null;
+  memoryYtReadonlyExpiresAt = 0;
+  try {
+    sessionStorage.removeItem(YT_TOKEN_SESSION_KEY);
+    sessionStorage.removeItem(YT_TOKEN_EXP_SESSION_KEY);
+    localStorage.removeItem(YT_TOKEN_LOCAL_KEY);
+    localStorage.removeItem(YT_TOKEN_EXP_LOCAL_KEY);
+    if (clearLinkedHint) {
+      localStorage.removeItem(YT_STUDIO_LINKED_LOCAL_KEY);
+      localStorage.removeItem(YT_STUDIO_HINT_EMAIL_KEY);
+    }
+  } catch {}
+  emitYouTubeTokenChanged();
+}
+
+function saveYouTubeReadonlyToken(token: string, expiresInSec = 3600, emailHint?: string | null): void {
+  const exp = Date.now() + Math.max(300, expiresInSec) * 1000;
+  memoryYtReadonlyToken = token;
+  memoryYtReadonlyExpiresAt = exp;
+  try {
+    sessionStorage.setItem(YT_TOKEN_SESSION_KEY, token);
+    sessionStorage.setItem(YT_TOKEN_EXP_SESSION_KEY, String(exp));
+    localStorage.setItem(YT_TOKEN_LOCAL_KEY, token);
+    localStorage.setItem(YT_TOKEN_EXP_LOCAL_KEY, String(exp));
+    localStorage.setItem(YT_STUDIO_LINKED_LOCAL_KEY, '1');
+    const resolvedEmail = emailHint || auth.currentUser?.email;
+    if (resolvedEmail) {
+      localStorage.setItem(YT_STUDIO_HINT_EMAIL_KEY, resolvedEmail);
+    }
+  } catch {}
+  emitYouTubeTokenChanged();
+}
+
+/**
+ * On-demand Admin-only YouTube read-only OAuth (channels, playlists, unlisted live broadcasts).
+ * Completely isolated from student logins and Google Drive tokens (`include_granted_scopes: false`).
+ */
+export async function requestYouTubeReadonlyToken(options?: {
+  interactive?: boolean;
+  switchAccount?: boolean;
+}): Promise<{ accessToken: string | null; error?: string }> {
+  const interactive = options?.interactive !== false;
+  const switchAccount = Boolean(options?.switchAccount);
+  const alreadyLinked = isYouTubeStudioLinked();
+
+  if (!switchAccount) {
+    const cached = getCachedYouTubeReadonlyToken();
+    if (cached) return { accessToken: cached };
+  } else {
+    clearYouTubeReadonlyToken(false);
+  }
+
+  if (typeof window === 'undefined') {
+    return { accessToken: null, error: 'Browser window unavailable.' };
+  }
+
+  const isNative = Boolean(
+    (window as any).Capacitor?.isNativePlatform?.() ||
+    (window as any).Capacitor?.Plugins?.PipBridge
+  );
+
+  if (isNative && (window as any).Capacitor?.Plugins?.PipBridge) {
+    try {
+      const res = await (window as any).Capacitor.Plugins.PipBridge.nativeGetGoogleDriveAccessToken({
+        scopes: `oauth2:${YT_READONLY_SCOPE}`,
+      });
+      if (res?.success && res?.accessToken) {
+        saveYouTubeReadonlyToken(res.accessToken, Number(res.expiresIn || 3600), res.email);
+        return { accessToken: res.accessToken };
+      }
+      if (!interactive) {
+        return { accessToken: null, error: res?.message || res?.error };
+      }
+    } catch (err: any) {
+      console.warn('Native YouTube OAuth notice:', err);
+    }
+  }
+
+  const gisLoaded = await loadGoogleIdentityServices();
+  if (!gisLoaded || !(window as any).google?.accounts?.oauth2) {
+    return {
+      accessToken: null,
+      error: 'Google Identity Services unavailable in this browser. Use a standard browser or check internet connection.',
+    };
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res: { accessToken: string | null; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      finish({ accessToken: null, error: 'YouTube authorization popup timed out.' });
+    }, interactive ? 60_000 : 7_000);
+
+    try {
+      const client = (window as any).google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_OAUTH_CLIENT_ID,
+        scope: YT_READONLY_SCOPE,
+        include_granted_scopes: false,
+        callback: (resp: any) => {
+          clearTimeout(timer);
+          if (resp?.access_token) {
+            saveYouTubeReadonlyToken(resp.access_token, Number(resp.expires_in || 3600));
+            finish({ accessToken: resp.access_token });
+          } else {
+            finish({
+              accessToken: null,
+              error: resp?.error_description || resp?.error || 'YouTube permission was not granted.',
+            });
+          }
+        },
+        error_callback: (err: any) => {
+          clearTimeout(timer);
+          finish({
+            accessToken: null,
+            error: err?.message || err?.type || 'YouTube authorization cancelled or blocked.',
+          });
+        },
+      });
+
+      let storedHintEmail: string | undefined;
+      try {
+        storedHintEmail = localStorage.getItem(YT_STUDIO_HINT_EMAIL_KEY) || undefined;
+      } catch {}
+      const loginHint = !switchAccount ? (storedHintEmail || auth.currentUser?.email || undefined) : undefined;
+      client.requestAccessToken({
+        prompt: switchAccount ? 'select_account consent' : (interactive && !alreadyLinked) ? 'consent' : '',
+        ...(loginHint ? { login_hint: loginHint } : {}),
+      });
+    } catch (err: any) {
+      clearTimeout(timer);
+      finish({ accessToken: null, error: err?.message || 'Failed to launch Google YouTube sign-in.' });
+    }
+  });
+}
+
+let activeSilentYtRefreshPromise: Promise<string | null> | null = null;
+
+/**
+ * Returns a valid cached YouTube token or attempts a single-flight silent refresh if the admin
+ * previously linked their YouTube Studio account (never forces interactive consent prompt).
+ */
+export async function ensureYouTubeReadonlyToken(): Promise<string | null> {
+  const cached = getCachedYouTubeReadonlyToken();
+  if (cached) return cached;
+  if (!isYouTubeStudioLinked()) return null;
+  if (activeSilentYtRefreshPromise) return activeSilentYtRefreshPromise;
+  activeSilentYtRefreshPromise = requestYouTubeReadonlyToken({ interactive: false })
+    .then((res) => res.accessToken)
+    .finally(() => {
+      activeSilentYtRefreshPromise = null;
+    });
+  return activeSilentYtRefreshPromise;
 }
 
 /**
@@ -1314,9 +1505,9 @@ export async function syncUserProfile(user: User, force = false): Promise<void> 
   const persistentKey = `${SYNCED_USERS_PERSISTENT_KEY_PREFIX}${user.uid}`;
 
   // Persistent Dirty Check: Never write to users/{uid} on reload if profile has not changed within 24 hours
-  if (!force && typeof localStorage !== 'undefined') {
+  if (!force) {
     try {
-      const cachedRaw = localStorage.getItem(persistentKey);
+      const cachedRaw = secureStorage.getItem(persistentKey);
       if (cachedRaw) {
         const cached = JSON.parse(cachedRaw);
         const email = user.email || '';
@@ -1384,20 +1575,18 @@ export async function syncUserProfile(user: User, force = false): Promise<void> 
     });
 
     // Cache dirty-check fingerprint persistently to guarantee 0 writes on subsequent reloads
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(
-          persistentKey,
-          JSON.stringify({
-            uid: user.uid,
-            email: profileData.email,
-            displayName: profileData.displayName,
-            photoURL: profileData.photoURL || '',
-            syncedAt: Date.now(),
-          })
-        );
-      } catch {}
-    }
+    try {
+      secureStorage.setItem(
+        persistentKey,
+        JSON.stringify({
+          uid: user.uid,
+          email: profileData.email,
+          displayName: profileData.displayName,
+          photoURL: profileData.photoURL || '',
+          syncedAt: Date.now(),
+        })
+      );
+    } catch {}
 
     if (typeof sessionStorage !== 'undefined') {
       try {
@@ -2185,11 +2374,11 @@ function getLocalLeaderboardKey(testId: string, testTitle?: string, paperRevisio
 export function getLocalLeaderboardEntries(testId: string, testTitle?: string, paperRevision?: number): LeaderboardEntry[] {
   try {
     const key = getLocalLeaderboardKey(testId, testTitle, paperRevision);
-    const raw = localStorage.getItem(key);
+    const raw = secureStorage.getItem(key);
     if (!raw) {
       if (!paperRevision || paperRevision <= 1) {
         const fallbackKey = `${LOCAL_LEADERBOARD_KEY_PREFIX}${sanitizeTestKeySegment(testId || '')}`;
-        const fallbackRaw = fallbackKey !== key ? localStorage.getItem(fallbackKey) : null;
+        const fallbackRaw = fallbackKey !== key ? secureStorage.getItem(fallbackKey) : null;
         if (fallbackRaw) return JSON.parse(fallbackRaw) as LeaderboardEntry[];
       }
       return [];
@@ -2247,7 +2436,7 @@ export function saveLocalLeaderboardEntry(
     const updateInKey = (key: string): boolean => {
       let existing: LeaderboardEntry[] = [];
       try {
-        const raw = localStorage.getItem(key);
+        const raw = secureStorage.getItem(key);
         if (raw) existing = JSON.parse(raw);
       } catch {}
       const index = existing.findIndex((e) => e.userId === entry.userId);
@@ -2260,7 +2449,7 @@ export function saveLocalLeaderboardEntry(
           ...entry,
           attemptNumber: 1,
         });
-        localStorage.setItem(key, JSON.stringify(existing));
+        secureStorage.setItem(key, JSON.stringify(existing));
         return true;
       }
     };
@@ -2454,14 +2643,11 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
       const rawBatches =
         secureStorage.getItem('elevatelabs_batches_v2') ||
         secureStorage.getItem('elevatelabs_cloud_batches_cache') ||
-        (typeof localStorage !== 'undefined'
-          ? localStorage.getItem('elevatelabs_cloud_batches_cache') ||
-            localStorage.getItem('math_mock_batches_cache')
-          : null);
+        secureStorage.getItem('math_mock_batches_cache');
       const parsedBatches: any[] = safeParseArray(rawBatches);
 
       let resolvedBatchId = targetBatchId;
-      if (!resolvedBatchId && typeof localStorage !== 'undefined') {
+      if (!resolvedBatchId) {
         const rawBatchTests = secureStorage.getItem('elevatelabs_batch_tests_v2');
         const parsedBT: any[] = safeParseArray(rawBatchTests);
         const btMatch = parsedBT.find((bt) => bt && (bt.testId === attempt.testId || bt.id === attempt.testId));
@@ -3262,19 +3448,19 @@ export async function purgeGuestLeaderboardEntries(
       errors.push(`cohort_bucket(${id}): ${e?.message || e}`);
     }
 
-    // 4. Clear in-memory and localStorage caches + local leaderboard guest entries
+    // 4. Clear in-memory and Encrypted Vault caches + local leaderboard guest entries
     inMemoryLeaderboardCache.delete(id);
     try {
-      localStorage.removeItem(`elevatelabs_lb_cache_${id}`);
+      secureStorage.removeItem(`elevatelabs_lb_cache_${id}`);
       const localKey = `${LOCAL_LEADERBOARD_KEY_PREFIX}${id}`;
-      const rawLocal = localStorage.getItem(localKey);
+      const rawLocal = secureStorage.getItem(localKey);
       if (rawLocal) {
         const parsed = JSON.parse(rawLocal);
         if (Array.isArray(parsed)) {
           const cleanLocal = parsed.filter((e: any) => !isGuestRecord(e?.userId, e));
           if (cleanLocal.length !== parsed.length) {
             deletedCount += parsed.length - cleanLocal.length;
-            localStorage.setItem(localKey, JSON.stringify(cleanLocal));
+            secureStorage.setItem(localKey, JSON.stringify(cleanLocal));
           }
         }
       }
@@ -3283,18 +3469,18 @@ export async function purgeGuestLeaderboardEntries(
 
   try {
     const canonicalLocalKey = getLocalLeaderboardKey(testId, testTitle, paperRevision);
-    const rawLocal = localStorage.getItem(canonicalLocalKey);
+    const rawLocal = secureStorage.getItem(canonicalLocalKey);
     if (rawLocal) {
       const parsed = JSON.parse(rawLocal);
       if (Array.isArray(parsed)) {
         const cleanLocal = parsed.filter((e: any) => !isGuestRecord(e?.userId, e));
         if (cleanLocal.length !== parsed.length) {
           deletedCount += parsed.length - cleanLocal.length;
-          localStorage.setItem(canonicalLocalKey, JSON.stringify(cleanLocal));
+          secureStorage.setItem(canonicalLocalKey, JSON.stringify(cleanLocal));
         }
       }
     }
-    localStorage.removeItem('elevate_synced_guest_entries_v1');
+    secureStorage.removeItem('elevate_synced_guest_entries_v1');
   } catch {}
 
   return { deletedCount, errors };
@@ -3713,7 +3899,7 @@ export function seedLocalMockLeaderboard(testId: string, totalPoints = 100): Tes
   });
 
   try {
-    localStorage.setItem(getLocalLeaderboardKey(safeTestId), JSON.stringify(generated));
+    secureStorage.setItem(getLocalLeaderboardKey(safeTestId), JSON.stringify(generated));
   } catch {}
 
   const summary = buildLeaderboardSummaryFromList(generated, currentUid);
@@ -4523,7 +4709,7 @@ export const OFFLINE_ATTEMPTS_QUEUE_KEY = 'math_mock_offline_attempts_queue';
 
 export function getOfflineQueuedAttempts(): TestAttempt[] {
   try {
-    const raw = localStorage.getItem(OFFLINE_ATTEMPTS_QUEUE_KEY);
+    const raw = secureStorage.getItem(OFFLINE_ATTEMPTS_QUEUE_KEY);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -4538,7 +4724,7 @@ export async function flushOfflineAttemptsQueue(): Promise<void> {
   if (queue.length === 0) return;
 
   try {
-    localStorage.removeItem(OFFLINE_ATTEMPTS_QUEUE_KEY);
+    secureStorage.removeItem(OFFLINE_ATTEMPTS_QUEUE_KEY);
   } catch {}
 
   for (const att of queue) {

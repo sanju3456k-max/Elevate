@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { secureStorage } from '../../lib/secureStorage';
 import { 
   type HtmlNotesStudioProps, 
   type ViewMode, 
@@ -561,10 +562,10 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
       const nextDark = !isDocDark;
       if (nextDark) {
         document.documentElement.classList.add('dark');
-        localStorage.setItem('math_mock_theme_v1', 'dark');
+        secureStorage.setItem('math_mock_theme_v1', 'dark');
       } else {
         document.documentElement.classList.remove('dark');
-        localStorage.setItem('math_mock_theme_v1', 'light');
+        secureStorage.setItem('math_mock_theme_v1', 'light');
       }
       setIsDark(nextDark);
       window.dispatchEvent(new Event('theme-changed'));

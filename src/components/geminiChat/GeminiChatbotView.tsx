@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { secureStorage } from '../../lib/secureStorage';
 import { 
   Bot, 
   User as UserIcon, 
@@ -1444,7 +1445,7 @@ export const GeminiChatbotView: React.FC<GeminiChatbotViewProps> = ({
   // Persistent Temperature across reloads and devices (Default: 0.7)
   const [temperature, setTemperature] = useState<number>(() => {
     try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_SETTINGS_KEY);
+      const saved = secureStorage.getItem(LOCAL_STORAGE_SETTINGS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (typeof parsed.temperature === 'number' && !isNaN(parsed.temperature)) {
@@ -1517,9 +1518,9 @@ export const GeminiChatbotView: React.FC<GeminiChatbotViewProps> = ({
   // Save temperature and preferences to local storage immediately and debounced to Firestore
   useEffect(() => {
     try {
-      const existing = localStorage.getItem(LOCAL_STORAGE_SETTINGS_KEY);
+      const existing = secureStorage.getItem(LOCAL_STORAGE_SETTINGS_KEY);
       const parsed = existing ? JSON.parse(existing) : {};
-      localStorage.setItem(LOCAL_STORAGE_SETTINGS_KEY, JSON.stringify({
+      secureStorage.setItem(LOCAL_STORAGE_SETTINGS_KEY, JSON.stringify({
         ...parsed,
         temperature,
         selectedModel
@@ -2379,7 +2380,7 @@ Formatting & Quality Requirements:
       setSessions(scoped);
 
       const { activeChatSessionIdKey } = getScopedStorageKeys(effectiveUid);
-      const savedActiveId = localStorage.getItem(activeChatSessionIdKey);
+      const savedActiveId = secureStorage.getItem(activeChatSessionIdKey);
       if (savedActiveId && scoped.some((s) => s.id === savedActiveId)) {
         setActiveSessionId(savedActiveId);
       } else {
@@ -2388,7 +2389,7 @@ Formatting & Quality Requirements:
     }
   }, [currentUserUid]);
 
-  // Keep local scoped storage & IndexedDB in sync with current sessions state
+  // Keep Encrypted IndexedDB & Vault in sync with current sessions state
   useEffect(() => {
     if (sessions.length > 0) {
       try {
@@ -2396,7 +2397,7 @@ Formatting & Quality Requirements:
         saveScopedChatSessions(effectiveUid, sessions);
         const { activeChatSessionIdKey } = getScopedStorageKeys(effectiveUid);
         if (activeSessionId) {
-          localStorage.setItem(activeChatSessionIdKey, activeSessionId);
+          secureStorage.setItem(activeChatSessionIdKey, activeSessionId);
         }
       } catch {}
     }
@@ -3471,10 +3472,10 @@ MANDATORY INSTRUCTIONS:
     let pendingPrompt = initialPrompt;
     if (!pendingPrompt) {
       try {
-        const stored = localStorage.getItem('theta_initial_prompt_pending');
+        const stored = secureStorage.getItem('theta_initial_prompt_pending');
         if (stored) {
           pendingPrompt = stored;
-          localStorage.removeItem('theta_initial_prompt_pending');
+          secureStorage.removeItem('theta_initial_prompt_pending');
         }
       } catch {}
     }

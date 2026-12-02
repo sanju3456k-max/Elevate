@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { secureStorage } from './secureStorage';
 
 export const isNativeAndroid = (): boolean => {
   try {
@@ -44,7 +45,7 @@ export function getDeviceNotificationPermissionSync(): 'granted' | 'denied' | 'd
   if (cachedNotificationPermission) return cachedNotificationPermission;
 
   if (isNativeAndroid()) {
-    const saved = localStorage.getItem('elevate_native_notif_granted');
+    const saved = secureStorage.getItem('elevate_native_notif_granted');
     if (saved === 'true') {
       cachedNotificationPermission = 'granted';
       return 'granted';
@@ -73,19 +74,19 @@ export async function getDeviceNotificationPermission(): Promise<'granted' | 'de
           const res = await pip.checkNotificationPermission();
           const status = res?.granted ? 'granted' : 'denied';
           cachedNotificationPermission = status;
-          localStorage.setItem('elevate_native_notif_granted', status === 'granted' ? 'true' : 'denied');
+          secureStorage.setItem('elevate_native_notif_granted', status === 'granted' ? 'true' : 'denied');
           return status;
         }
         if (typeof pip.requestNotificationPermission === 'function') {
           const res = await pip.requestNotificationPermission();
           if (res && res.granted) {
             cachedNotificationPermission = 'granted';
-            localStorage.setItem('elevate_native_notif_granted', 'true');
+            secureStorage.setItem('elevate_native_notif_granted', 'true');
             return 'granted';
           }
         }
       }
-      const saved = localStorage.getItem('elevate_native_notif_granted');
+      const saved = secureStorage.getItem('elevate_native_notif_granted');
       const fallback = saved === 'true' ? 'granted' : saved === 'denied' ? 'denied' : 'default';
       cachedNotificationPermission = fallback;
       return fallback;
@@ -117,10 +118,10 @@ export async function requestDeviceNotificationPermission(): Promise<boolean> {
         const res = await pip.requestNotificationPermission();
         const granted = !!res?.granted;
         if (granted) {
-          localStorage.setItem('elevate_native_notif_granted', 'true');
+          secureStorage.setItem('elevate_native_notif_granted', 'true');
           cachedNotificationPermission = 'granted';
         } else {
-          localStorage.setItem('elevate_native_notif_granted', 'denied');
+          secureStorage.setItem('elevate_native_notif_granted', 'denied');
           cachedNotificationPermission = 'denied';
         }
         return granted;
@@ -128,7 +129,7 @@ export async function requestDeviceNotificationPermission(): Promise<boolean> {
     } catch (err) {
       console.warn('Native notification permission error:', err);
     }
-    localStorage.setItem('elevate_native_notif_granted', 'true');
+    secureStorage.setItem('elevate_native_notif_granted', 'true');
     cachedNotificationPermission = 'granted';
     return true;
   }

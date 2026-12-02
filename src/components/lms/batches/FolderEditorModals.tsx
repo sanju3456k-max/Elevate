@@ -17,10 +17,11 @@ import {
 } from 'lucide-react';
 import type { Lecture, PdfNote } from '../../../lms/types';
 import type { MathTest } from '../../../types';
-import { extractYouTubeId, obfuscateVideoKey } from '../../../lms/security';
+import { extractYouTubeId, obfuscateVideoKey, deobfuscateDocumentSource } from '../../../lms/security';
 import { fetchVideoMetadata, extractYouTubeVideoId, type VideoMetadata } from '../../../lms/videoMetadataService';
 import { fetchDocumentMetadata } from '../../../lms/documentMetadataService';
 import { SyncedVideoPreviewCard } from './SyncedVideoPreviewCard';
+import { YouTubeStudioLaunchpadStrip } from '../live/YouTubeStudioLaunchpadStrip';
 import { M3Switch, M3CircularProgress } from '../../ui/Material3';
 import { getTestDurationMinutes } from '../../../utils/testFormatConverter';
 import { BatchThumbnailPicker, DEFAULT_HIGH_RES_BANNER } from './BatchThumbnailPicker';
@@ -278,7 +279,7 @@ export const AddOrEditVideoModal: React.FC<AddOrEditVideoModalProps> = ({
           setIsFreePreview(Boolean(initialData.isFreePreview));
           const firstNote = initialData.pdfNotes?.[0];
           setPdfNoteTitle(firstNote?.title || '');
-          setPdfNoteUrl(firstNote?.fileUrl || firstNote?.url || '');
+          setPdfNoteUrl(deobfuscateDocumentSource(firstNote?.fileUrl || firstNote?.url || ''));
           const existingYtId = extractYouTubeVideoId(initialData.encryptedVideoId || '');
           if (existingYtId) {
             fetchVideoMetadata(existingYtId).then((meta) => {
@@ -371,6 +372,14 @@ export const AddOrEditVideoModal: React.FC<AddOrEditVideoModalProps> = ({
               className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50/70 hover:bg-slate-50 focus:bg-white dark:bg-zinc-900/40 dark:focus:bg-zinc-900/80 border border-slate-200/80 focus:border-[#0b57d0] dark:border-zinc-700/60 dark:focus:border-[#a8c7fa] text-xs sm:text-sm text-slate-900 dark:text-zinc-100 placeholder:text-slate-500 dark:placeholder:text-zinc-500 focus:outline-hidden backdrop-blur-xs transition font-medium"
             />
           </div>
+
+          <YouTubeStudioLaunchpadStrip
+            mode="upload"
+            titleToCopy={title}
+            onDetectedUrl={(detectedUrl) => {
+              void handleVideoUrlChange(detectedUrl, true);
+            }}
+          />
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
@@ -568,7 +577,7 @@ export const AddOrEditNoteModal: React.FC<AddOrEditNoteModalProps> = ({
         activeNoteIdRef.current = currentId;
         if (initialData) {
           setTitle(initialData.title || '');
-          setFileUrl(initialData.fileUrl || initialData.url || '');
+          setFileUrl(deobfuscateDocumentSource(initialData.fileUrl || initialData.url || ''));
         } else {
           lastFetchedUrlRef.current = '';
           setTitle('');

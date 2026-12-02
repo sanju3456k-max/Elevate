@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { APP_BRAND } from '../config/appBrand';
 import { motion, AnimatePresence } from 'motion/react';
 import { setAppThemeColor } from '../lib/appThemeColor';
+import { secureStorage } from '../lib/secureStorage';
 import { McbUxAuditPanel } from './McbUxAuditPanel';
 import { MasterTeamAccessPanel } from './admin/MasterTeamAccessPanel';
 import { InstituteAppStorePage } from './storefront/InstituteAppStorePage';
@@ -161,10 +162,10 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<MasterConsoleNavTab>('roster');
 
-  // Desktop Collapsible Elevator Sidebar Drawer (persisted in localStorage)
+  // Desktop Collapsible Elevator Sidebar Drawer (persisted in Encrypted Vault)
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('elevate_mc_sidebar_collapsed') === 'true';
+      return secureStorage.getItem('elevate_mc_sidebar_collapsed') === 'true';
     } catch {
       return false;
     }
@@ -174,7 +175,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     setIsDesktopSidebarCollapsed((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('elevate_mc_sidebar_collapsed', String(next));
+        secureStorage.setItem('elevate_mc_sidebar_collapsed', String(next));
       } catch {}
       return next;
     });
@@ -232,11 +233,11 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     fetchMasterWorkspacesFromCloud().then(refreshWs).catch(() => {});
     if (isRootSuperAdmin(currentUserEmail)) {
       try {
-        const migratedFlag = localStorage.getItem('elevate_sanju_ws_migrated_v1');
+        const migratedFlag = secureStorage.getItem('elevate_sanju_ws_migrated_v1');
         if (!migratedFlag) {
           migrateLegacyDataToPrimaryWorkspace(currentUserEmail)
             .then((res) => {
-              localStorage.setItem('elevate_sanju_ws_migrated_v1', 'true');
+              secureStorage.setItem('elevate_sanju_ws_migrated_v1', 'true');
               if (res.batchesMigrated > 0 || res.testsMigrated > 0 || res.announcementsMigrated > 0) {
                 showSecurityToast(
                   `Migrated ${res.batchesMigrated} batches & ${res.testsMigrated} tests to Sanju Primary Workspace.`

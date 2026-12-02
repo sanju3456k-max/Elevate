@@ -53,6 +53,8 @@ import {
 import { adminResetDeviceLock } from '../../../lib/deviceAuthService';
 import { fetchVideoMetadata, extractYouTubeVideoId, type VideoMetadata } from '../../../lms/videoMetadataService';
 import { SyncedVideoPreviewCard } from '../batches/SyncedVideoPreviewCard';
+import { YouTubeStudioLaunchpadStrip } from '../live/YouTubeStudioLaunchpadStrip';
+import { YouTubePlaylistImportModal } from '../live/YouTubePlaylistImportModal';
 import { useApp } from '../../../lms/LmsContext';
 import { db, getCachedFullTest } from '../../../lib/firebase';
 import { loadFullTestOnDemand } from '../../../lib/storage';
@@ -2524,7 +2526,19 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
   const [lecMilestones, setLecMilestones] = useState<TimelineMilestone[]>([]);
   const [lecVideoMeta, setLecVideoMeta] = useState<VideoMetadata | null>(null);
   const [isAutoFetchingMeta, setIsAutoFetchingMeta] = useState(false);
+  const [isPlaylistImportOpen, setIsPlaylistImportOpen] = useState(false);
   const lastFetchedYtIdRef = useRef<string | null>(null);
+
+  const existingBatchYtIds = useMemo(() => {
+    const ids = new Set<string>();
+    lectures
+      .filter((l) => !currentBatch || l.batchId === currentBatch.id)
+      .forEach((l) => {
+        const vid = deobfuscateVideoKey(l.encryptedVideoId || '');
+        if (vid) ids.add(vid);
+      });
+    return ids;
+  }, [lectures, currentBatch]);
 
   const handleVideoUrlChange = async (url: string, force = false) => {
     setLecVideoUrl(url);
@@ -2765,6 +2779,17 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
                 className="w-full p-2.5 rounded-xl bg-[var(--md-sys-color-surface-container-high)] text-xs text-[var(--md-sys-color-on-surface)] border-none outline-none font-bold"
               />
             </div>
+
+            <YouTubeStudioLaunchpadStrip
+              mode="upload"
+              titleToCopy={lecTitle}
+              batchId={currentBatch?.id}
+              chapterId={lecChapterId}
+              onDetectedUrl={(detectedUrl) => {
+                void handleVideoUrlChange(detectedUrl, true);
+              }}
+              onOpenPlaylistSync={() => setIsPlaylistImportOpen(true)}
+            />
 
             <div>
               <label className="text-[11px] font-bold text-[var(--md-sys-color-on-surface-variant)] flex items-center justify-between mb-1">
@@ -3042,6 +3067,30 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
           </div>
         )}
       </div>
+
+      <YouTubePlaylistImportModal
+        isOpen={isPlaylistImportOpen}
+        onClose={() => setIsPlaylistImportOpen(false)}
+        mode="lecture"
+        existingVideoIds={existingBatchYtIds}
+        onImportMultiple={async (chosen) => {
+          const targetCh = lecChapterId || batchChapters[0]?.id || '';
+          for (const item of chosen) {
+            onAddLecture({
+              title: item.title || 'Lecture Video',
+              description: item.channelTitle
+                ? `Cloaked coaching lecture from ${item.channelTitle}`
+                : '',
+              encryptedVideoId: obfuscateVideoKey(item.videoId),
+              thumbnailUrl: `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+              durationMinutes: item.durationSeconds > 0 ? Math.max(1, Math.round(item.durationSeconds / 60)) : 45,
+              chapterId: targetCh,
+              isFreePreview: lecIsFreePreview,
+              milestones: [],
+            });
+          }
+        }}
+      />
     </div>
   );
 };

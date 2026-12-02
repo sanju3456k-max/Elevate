@@ -50,6 +50,7 @@ export interface Env {
   FIREBASE_PROJECT_ID?: string;
   ALLOWED_ORIGINS?: string;
   ADMIN_EMAILS?: string;
+  YOUTUBE_API_KEY?: string;
 }
 
 export interface LiveSessionRecord {
@@ -147,7 +148,7 @@ const MAX_ROOM_MESSAGES = 200;
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization,X-YouTube-Api-Key",
 };
 
 function jsonResponse(body: unknown, status = 200, corsHeaders: Record<string, string> = CORS_HEADERS): Response {
@@ -242,6 +243,72 @@ function deobfuscateVideoKey(encryptedKey: string): string {
   } catch {
     return "";
   }
+}
+
+function extractYouTubePlaylistId(input: string): string | null {
+  const trimmed = String(input || "").trim();
+  if (!trimmed) return null;
+  if (/^(PL|UU|FL|RD|OL)[a-zA-Z0-9_-]{10,64}$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(/[?&]list=([a-zA-Z0-9_-]{10,64})/);
+  return match && match[1] ? match[1] : null;
+}
+
+function parseIsoDurationSeconds(iso: string | undefined | null): number {
+  if (!iso || typeof iso !== "string") return 0;
+  const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+  if (!match) return 0;
+  const h = Number(match[1] || 0);
+  const m = Number(match[2] || 0);
+  const s = Number(match[3] || 0);
+  return h * 3600 + m * 60 + s;
+}
+
+interface YouTubeVideoDetailItem {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+  channelId: string;
+  durationSeconds: number;
+  liveBroadcastContent: "live" | "upcoming" | "none";
+  publishedAt: string;
+  scheduledStartTime?: string;
+  actualStartTime?: string;
+}
+
+async function fetchYouTubeVideoDetailsMap(
+  videoIds: string[],
+  apiKey: string
+): Promise<Map<string, YouTubeVideoDetailItem>> {
+  const map = new Map<string, YouTubeVideoDetailItem>();
+  const cleanIds = Array.from(new Set(videoIds.filter((id) => /^[a-zA-Z0-9_-]{11}$/.test(id)))).slice(0, 50);
+  if (cleanIds.length === 0 || !apiKey) return map;
+  const endpoint =
+    `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,liveStreamingDetails` +
+    `&id=${encodeURIComponent(cleanIds.join(","))}&key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(endpoint).catch(() => null);
+  if (!res || !res.ok) return map;
+  const data = (await res.json().catch(() => null)) as { items?: any[] } | null;
+  for (const item of data?.items || []) {
+    const vid = String(item?.id || "");
+    if (!vid) continue;
+    const snip = item?.snippet || {};
+    const live = item?.liveStreamingDetails || {};
+    const broadcastRaw = String(snip.liveBroadcastContent || "none").toLowerCase();
+    const liveBroadcastContent: "live" | "upcoming" | "none" =
+      broadcastRaw === "live" || broadcastRaw === "upcoming" ? broadcastRaw : "none";
+    map.set(vid, {
+      videoId: vid,
+      title: String(snip.title || ""),
+      channelTitle: String(snip.channelTitle || ""),
+      channelId: String(snip.channelId || ""),
+      durationSeconds: parseIsoDurationSeconds(item?.contentDetails?.duration),
+      liveBroadcastContent,
+      publishedAt: String(snip.publishedAt || ""),
+      scheduledStartTime: live.scheduledStartTime ? String(live.scheduledStartTime) : undefined,
+      actualStartTime: live.actualStartTime ? String(live.actualStartTime) : undefined,
+    });
+  }
+  return map;
 }
 
 /**
@@ -702,7 +769,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       return edgeRes;
     }
 
-    // Stateless YouTube oEmbed metadata proxy (Edge Cached 24h, offloads Vercel Serverless)
+    // Stateless YouTube metadata proxy (Edge Cached, offloads Vercel Serverless)
     if (pathname === "/api/video-metadata" && (request.method === "POST" || request.method === "GET")) {
       let rawInput = url.searchParams.get("id") || url.searchParams.get("token") || url.searchParams.get("url") || "";
       if (request.method === "POST") {
@@ -725,24 +792,37 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         return new Response(cachedMeta.body, { status: 200, headers: hitHeaders });
       }
       try {
-        const oembedRes = await fetch(
-          `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`
-        );
-        if (!oembedRes.ok) {
+        const ytApiKey = (env.YOUTUBE_API_KEY || "").trim();
+        let detail: YouTubeVideoDetailItem | undefined;
+        if (ytApiKey) {
+          const map = await fetchYouTubeVideoDetailsMap([videoId], ytApiKey).catch(() => new Map());
+          detail = map.get(videoId);
+        }
+        const oembedRes = detail
+          ? null
+          : await fetch(
+              `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`
+            );
+        if (!detail && (!oembedRes || !oembedRes.ok)) {
           return jsonResponse({ success: false, error: "Metadata unavailable." }, 502, corsHeaders);
         }
-        const oembed = (await oembedRes.json()) as { title?: string; author_name?: string };
+        const oembed = oembedRes ? ((await oembedRes.json()) as { title?: string; author_name?: string }) : {};
         const payload = {
           success: true,
-          title: oembed.title || "",
-          author: oembed.author_name || "",
+          title: detail?.title || oembed.title || "",
+          author: detail?.channelTitle || oembed.author_name || "",
+          channelId: detail?.channelId || "",
+          durationSeconds: detail?.durationSeconds || 0,
+          liveBroadcastContent: detail?.liveBroadcastContent || "none",
           thumbnailUrl: `/api/live/thumb?t=${encodeURIComponent(obfuscateVideoKey(videoId))}`,
         };
+        // Short TTL for active/upcoming live broadcasts so status flips cleanly when stream ends
+        const cacheTtl = payload.liveBroadcastContent !== "none" ? 60 : 86400;
         const edgeMetaRes = new Response(JSON.stringify(payload), {
           status: 200,
           headers: {
             "Content-Type": "application/json",
-            "Cache-Control": "public, max-age=86400",
+            "Cache-Control": `public, max-age=${cacheTtl}`,
             ...corsHeaders,
           },
         });
@@ -751,6 +831,182 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       } catch {
         return jsonResponse({ success: false, error: "Metadata lookup failed." }, 502, corsHeaders);
       }
+    }
+
+    // Zero-OAuth Admin YouTube Unlisted Playlist Auto-Sync Proxy (requires YOUTUBE_API_KEY secret or Admin header)
+    if (pathname === "/api/youtube/playlist" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      const rawPlaylist = url.searchParams.get("playlistId") || url.searchParams.get("url") || "";
+      const playlistId = extractYouTubePlaylistId(rawPlaylist);
+      if (!playlistId) {
+        return jsonResponse({ error: "Valid YouTube playlist ID or URL is required." }, 400, corsHeaders);
+      }
+
+      const ytApiKey = (env.YOUTUBE_API_KEY || request.headers.get("X-YouTube-Api-Key") || "").trim();
+      if (!ytApiKey) {
+        return jsonResponse(
+          {
+            error: "YouTube API key not configured on server. Add YOUTUBE_API_KEY or supply a key in Studio Settings.",
+            needsApiKey: true,
+          },
+          501,
+          corsHeaders
+        );
+      }
+
+      const refresh = url.searchParams.get("refresh") === "1";
+      const pageToken = (url.searchParams.get("pageToken") || "").trim();
+      const cache = (caches as unknown as { default: Cache }).default;
+      const cacheKeyUrl = `https://edge-cache.internal/yt-playlist/${encodeURIComponent(playlistId)}/${encodeURIComponent(pageToken || "p1")}`;
+      const cacheKey = new Request(cacheKeyUrl, { method: "GET" });
+      if (!refresh) {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          const h = new Headers(hit.headers);
+          Object.entries(corsHeaders).forEach(([k, v]) => h.set(k, v));
+          return new Response(hit.body, { status: 200, headers: h });
+        }
+      }
+
+      const plEndpoint =
+        `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails` +
+        `&playlistId=${encodeURIComponent(playlistId)}&maxResults=50` +
+        (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "") +
+        `&key=${encodeURIComponent(ytApiKey)}`;
+
+      const plRes = await fetch(plEndpoint).catch(() => null);
+      if (!plRes || !plRes.ok) {
+        const errText = plRes ? await plRes.text().catch(() => "") : "";
+        return jsonResponse(
+          {
+            error: "Could not read YouTube playlist. Ensure playlist privacy is Unlisted or Public.",
+            upstreamStatus: plRes?.status || 502,
+            details: errText.slice(0, 300),
+          },
+          plRes?.status === 404 ? 404 : 502,
+          corsHeaders
+        );
+      }
+
+      const plJson = (await plRes.json().catch(() => null)) as {
+        nextPageToken?: string;
+        items?: any[];
+      } | null;
+
+      const rawItems = Array.isArray(plJson?.items) ? plJson!.items : [];
+      const videoIds = rawItems
+        .map((it) => String(it?.contentDetails?.videoId || it?.snippet?.resourceId?.videoId || ""))
+        .filter((vid) => /^[a-zA-Z0-9_-]{11}$/.test(vid));
+
+      const detailsMap = await fetchYouTubeVideoDetailsMap(videoIds, ytApiKey).catch(() => new Map());
+
+      const items = rawItems
+        .map((it, idx) => {
+          const snip = it?.snippet || {};
+          const vid = String(it?.contentDetails?.videoId || snip?.resourceId?.videoId || "");
+          if (!/^[a-zA-Z0-9_-]{11}$/.test(vid)) return null;
+          const title = String(snip?.title || "");
+          if (title === "Private video" || title === "Deleted video") return null;
+          const detail = detailsMap.get(vid);
+          return {
+            videoId: vid,
+            position: typeof snip.position === "number" ? snip.position : idx,
+            title: detail?.title || title || `Lecture ${idx + 1}`,
+            channelTitle: detail?.channelTitle || String(snip.videoOwnerChannelTitle || snip.channelTitle || ""),
+            channelId: detail?.channelId || String(snip.videoOwnerChannelId || ""),
+            durationSeconds: detail?.durationSeconds || 0,
+            liveBroadcastContent: detail?.liveBroadcastContent || "none",
+            publishedAt: detail?.publishedAt || String(it?.contentDetails?.videoPublishedAt || snip.publishedAt || ""),
+            scheduledStartTime: detail?.scheduledStartTime,
+            thumbnailUrl: `/api/live/thumb?t=${encodeURIComponent(obfuscateVideoKey(vid))}`,
+          };
+        })
+        .filter(Boolean);
+
+      const responsePayload = {
+        success: true,
+        playlistId,
+        nextPageToken: plJson?.nextPageToken || null,
+        items,
+      };
+      const outRes = new Response(JSON.stringify(responsePayload), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "public, max-age=60",
+          ...corsHeaders,
+        },
+      });
+      await cache.put(cacheKey, outRes.clone());
+      return outRes;
+    }
+
+    // Zero-OAuth Admin YouTube Channel Resolver (@handle or UC... -> channelId + uploadsPlaylistId)
+    if (pathname === "/api/youtube/channel-lookup" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      const ytApiKey = (env.YOUTUBE_API_KEY || request.headers.get("X-YouTube-Api-Key") || "").trim();
+      if (!ytApiKey) {
+        return jsonResponse({ error: "YouTube API key not configured.", needsApiKey: true }, 501, corsHeaders);
+      }
+
+      const raw = (url.searchParams.get("query") || url.searchParams.get("q") || "").trim();
+      if (!raw) return jsonResponse({ error: "Missing channel handle, URL, or ID." }, 400, corsHeaders);
+
+      let param = "";
+      const ucMatch = raw.match(/(UC[a-zA-Z0-9_-]{20,28})/);
+      const handleMatch = raw.match(/@([a-zA-Z0-9_.-]{2,60})/);
+      if (ucMatch?.[1]) {
+        param = `id=${encodeURIComponent(ucMatch[1])}`;
+      } else if (handleMatch?.[1]) {
+        param = `forHandle=${encodeURIComponent(handleMatch[1])}`;
+      } else {
+        param = `forHandle=${encodeURIComponent(raw.replace(/^@/, ""))}`;
+      }
+
+      const chRes = await fetch(
+        `https://www.googleapis.com/youtube/v3/channels?part=snippet,contentDetails&${param}&key=${encodeURIComponent(ytApiKey)}`
+      ).catch(() => null);
+      if (!chRes || !chRes.ok) {
+        return jsonResponse({ error: "Channel lookup failed." }, 502, corsHeaders);
+      }
+      const chData = (await chRes.json().catch(() => null)) as { items?: any[] } | null;
+      const ch = chData?.items?.[0];
+      if (!ch?.id) {
+        return jsonResponse({ error: "Channel not found." }, 404, corsHeaders);
+      }
+      return jsonResponse(
+        {
+          success: true,
+          channelId: String(ch.id),
+          title: String(ch.snippet?.title || ""),
+          customUrl: String(ch.snippet?.customUrl || ""),
+          uploadsPlaylistId: String(ch.contentDetails?.relatedPlaylists?.uploads || ""),
+        },
+        200,
+        corsHeaders
+      );
     }
 
     // Stateless Google Drive PDF/document proxy (zero Durable Object usage)

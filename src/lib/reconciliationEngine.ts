@@ -12,6 +12,7 @@
  */
 
 import type { MathTest, TestAttempt, Question } from '../types';
+import { secureStorage } from './secureStorage';
 
 const DEVICE_UUID_KEY = 'mockmc_client_device_uuid_v1';
 
@@ -19,14 +20,14 @@ const DEVICE_UUID_KEY = 'mockmc_client_device_uuid_v1';
  * Returns a persistent, deterministic device UUID for tie-breaking in Lamport Clocks.
  */
 export function getOrCreateDeviceUUID(): string {
-  if (typeof localStorage === 'undefined') {
+  if (typeof window === 'undefined') {
     return 'node_ssr_temp';
   }
   try {
-    let id = localStorage.getItem(DEVICE_UUID_KEY);
+    let id = secureStorage.getItem(DEVICE_UUID_KEY);
     if (!id || id.trim() === '') {
       id = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
-      localStorage.setItem(DEVICE_UUID_KEY, id);
+      secureStorage.setItem(DEVICE_UUID_KEY, id);
     }
     return id;
   } catch {

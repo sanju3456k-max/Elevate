@@ -20,6 +20,7 @@
 import { doc, getDoc, setDoc, onSnapshot, type Unsubscribe } from 'firebase/firestore';
 import { auth, db, isGlobalQuotaExceeded, setGlobalQuotaExceeded } from './firebase';
 import { isOfflineLocalOnlyMode, safeSetItem } from './storage';
+import { secureStorage } from './secureStorage';
 import { smartCoordinator, computeEntityChecksum } from './smartLocalCoordinator';
 import { 
   type HtmlProject, 
@@ -149,8 +150,7 @@ export function subscribeSimpleNotesUpdates(listener: SimpleNotesListener): () =
 
 export function getDeletedProjectTombstones(): Set<string> {
   try {
-    if (typeof localStorage === 'undefined') return new Set();
-    const stored = localStorage.getItem(DELETED_PROJECTS_KEY);
+    const stored = secureStorage.getItem(DELETED_PROJECTS_KEY);
     if (!stored) return new Set();
     const parsed = JSON.parse(stored);
     return new Set(Array.isArray(parsed) ? parsed : []);
@@ -164,16 +164,13 @@ export function addDeletedProjectTombstone(id: string): void {
   try {
     const set = getDeletedProjectTombstones();
     set.add(id);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(DELETED_PROJECTS_KEY, JSON.stringify(Array.from(set)));
-    }
+    secureStorage.setItem(DELETED_PROJECTS_KEY, JSON.stringify(Array.from(set)));
   } catch {}
 }
 
 export function getDeletedFileTombstones(): Set<string> {
   try {
-    if (typeof localStorage === 'undefined') return new Set();
-    const stored = localStorage.getItem(DELETED_FILES_KEY);
+    const stored = secureStorage.getItem(DELETED_FILES_KEY);
     if (!stored) return new Set();
     const parsed = JSON.parse(stored);
     return new Set(Array.isArray(parsed) ? parsed : []);
@@ -187,15 +184,9 @@ export function addDeletedFileTombstone(id: string): void {
   try {
     const set = getDeletedFileTombstones();
     set.add(id);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(DELETED_FILES_KEY, JSON.stringify(Array.from(set)));
-    }
+    secureStorage.setItem(DELETED_FILES_KEY, JSON.stringify(Array.from(set)));
   } catch {}
 }
-
-// ==========================================
-// L1/L2 Cache Helpers
-// ==========================================
 
 function getManifestStorageKey(userId?: string | null): string {
   const effectiveUid = userId || auth.currentUser?.uid;
@@ -211,13 +202,11 @@ function getLocalCachedManifest(userId?: string | null): UserNotesManifestDoc | 
     return cachedManifestDoc;
   }
   try {
-    if (typeof localStorage !== 'undefined') {
-      const targetKey = getManifestStorageKey(effectiveUid);
-      const stored = localStorage.getItem(targetKey) || localStorage.getItem(LOCAL_STORAGE_MANIFEST_KEY);
-      if (stored) {
-        cachedManifestDoc = JSON.parse(stored);
-        return cachedManifestDoc;
-      }
+    const targetKey = getManifestStorageKey(effectiveUid);
+    const stored = secureStorage.getItem(targetKey) || secureStorage.getItem(LOCAL_STORAGE_MANIFEST_KEY);
+    if (stored) {
+      cachedManifestDoc = JSON.parse(stored);
+      return cachedManifestDoc;
     }
   } catch {}
   return null;
@@ -227,10 +216,8 @@ function setLocalCachedManifest(docData: UserNotesManifestDoc): void {
   cachedManifestDoc = docData;
   const targetKey = getManifestStorageKey(docData.userId);
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(targetKey, JSON.stringify(docData));
-      localStorage.setItem(LOCAL_STORAGE_MANIFEST_KEY, JSON.stringify(docData));
-    }
+    secureStorage.setItem(targetKey, JSON.stringify(docData));
+    secureStorage.setItem(LOCAL_STORAGE_MANIFEST_KEY, JSON.stringify(docData));
   } catch {
     safeSetItem(targetKey, JSON.stringify(docData), docData.userId);
   }

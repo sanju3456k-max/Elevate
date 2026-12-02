@@ -1,4 +1,5 @@
 import type { MathTest } from '../types';
+import { secureStorage } from '../lib/secureStorage';
 
 export const DEFAULT_TOPICS: string[] = [
   'Matrices and Determinants',
@@ -22,9 +23,9 @@ const STORAGE_KEY = 'custom_math_topics';
  * Retrieve list of user-created custom topics from localStorage
  */
 export function getSavedCustomTopics(): string[] {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
+  if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = secureStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -44,13 +45,13 @@ export function getSavedCustomTopics(): string[] {
       return sanitized;
     }
   } catch (e) {
-    console.warn('Failed to read custom topics from localStorage:', e);
+    console.warn('Failed to read custom topics from Encrypted Vault:', e);
   }
   return [];
 }
 
 /**
- * Save a newly created custom topic to localStorage
+ * Save a newly created custom topic to Encrypted Vault
  */
 export function saveCustomTopic(newTopic: string): string[] {
   if (!newTopic || typeof newTopic !== 'string') return getSavedCustomTopics();
@@ -67,12 +68,12 @@ export function saveCustomTopic(newTopic: string): string[] {
   if (!alreadyExists) {
     updated = [...existing, trimmed];
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      if (typeof window !== 'undefined') {
+        secureStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
         window.dispatchEvent(new CustomEvent('custom-topics-updated', { detail: trimmed }));
       }
     } catch (e) {
-      console.warn('Failed to save custom topic to localStorage:', e);
+      console.warn('Failed to save custom topic to Encrypted Vault:', e);
     }
   }
   return updated;

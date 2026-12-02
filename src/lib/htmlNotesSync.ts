@@ -4,6 +4,7 @@ import { smartCoordinator } from './smartLocalCoordinator';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { safeSetItem, getCachedAuthUser } from './storage';
 import { checkFirestoreDocSize } from './firestoreDocSizeValidator';
+import { secureStorage } from './secureStorage';
 
 
 export interface HtmlNoteItem {
@@ -210,8 +211,7 @@ const DELETED_FILES_KEY = 'mockmc_deleted_files_tombstones';
 
 export function getDeletedProjectTombstones(): Set<string> {
   try {
-    if (typeof localStorage === 'undefined') return new Set();
-    const stored = localStorage.getItem(DELETED_PROJECTS_KEY);
+    const stored = secureStorage.getItem(DELETED_PROJECTS_KEY);
     if (!stored) return new Set();
     const parsed = JSON.parse(stored);
     return new Set(Array.isArray(parsed) ? parsed : []);
@@ -225,16 +225,13 @@ export function addDeletedProjectTombstone(id: string): void {
   try {
     const set = getDeletedProjectTombstones();
     set.add(id);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(DELETED_PROJECTS_KEY, JSON.stringify(Array.from(set)));
-    }
+    secureStorage.setItem(DELETED_PROJECTS_KEY, JSON.stringify(Array.from(set)));
   } catch {}
 }
 
 export function getDeletedFileTombstones(): Set<string> {
   try {
-    if (typeof localStorage === 'undefined') return new Set();
-    const stored = localStorage.getItem(DELETED_FILES_KEY);
+    const stored = secureStorage.getItem(DELETED_FILES_KEY);
     if (!stored) return new Set();
     const parsed = JSON.parse(stored);
     return new Set(Array.isArray(parsed) ? parsed : []);
@@ -248,15 +245,10 @@ export function addDeletedFileTombstone(id: string): void {
   try {
     const set = getDeletedFileTombstones();
     set.add(id);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(DELETED_FILES_KEY, JSON.stringify(Array.from(set)));
-    }
+    secureStorage.setItem(DELETED_FILES_KEY, JSON.stringify(Array.from(set)));
   } catch {}
 }
 
-/**
- * Load projects from localStorage with automatic account scoping & tombstone exclusion
- */
 export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: string | null): HtmlProject[] {
   if (typeof window === 'undefined') return [];
   const key = getHtmlNotesStorageKey(userId);
@@ -264,7 +256,7 @@ export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: str
   const deletedFiles = getDeletedFileTombstones();
   
   try {
-    const raw = localStorage.getItem(key);
+    const raw = secureStorage.getItem(key);
     if (raw !== null) {
       const parsed: HtmlProject[] = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -293,7 +285,7 @@ export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: str
 
   // Migrate legacy projects if account key has not been populated yet
   try {
-    const legacyRaw = localStorage.getItem(LOCAL_STORAGE_PROJECTS_KEY);
+    const legacyRaw = secureStorage.getItem(LOCAL_STORAGE_PROJECTS_KEY);
     if (legacyRaw && key !== LOCAL_STORAGE_PROJECTS_KEY) {
       const parsed: HtmlProject[] = JSON.parse(legacyRaw);
       if (Array.isArray(parsed) && userId) {
@@ -324,7 +316,7 @@ export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: str
       }));
   }
 
-  const isKeyPresent = typeof localStorage !== 'undefined' && localStorage.getItem(key) !== null;
+  const isKeyPresent = secureStorage.getItem(key) !== null;
   if (!isKeyPresent && defaultMatricesTemplate && (!userId || userId === 'guest-user' || userId === 'anonymous')) {
     const now = Date.now();
     const seedProject: HtmlProject = {
@@ -411,7 +403,7 @@ export function flushLocalProjectsSave(): void {
   if (pendingSaveProjects && typeof window !== 'undefined') {
     const key = getHtmlNotesStorageKey(pendingSaveUserId);
     try {
-      localStorage.setItem(key, JSON.stringify(pendingSaveProjects));
+      secureStorage.setItem(key, JSON.stringify(pendingSaveProjects));
     } catch (e) {
       safeSetItem(key, JSON.stringify(pendingSaveProjects), pendingSaveUserId);
     }

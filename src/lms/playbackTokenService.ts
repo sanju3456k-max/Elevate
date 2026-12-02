@@ -1,4 +1,5 @@
 import type { User, Lecture, PlaybackSessionToken } from './types';
+import { secureStorage } from '../lib/secureStorage';
 
 /**
  * Ephemeral Batch Playback Token Gateway (Classplus / Enterprise Security)
@@ -54,11 +55,10 @@ export async function requestPlaybackToken(
     isEnrolled = true;
   }
 
-  // 4. LocalStorage multi-factor fallback (offline / persisted student sessions)
+  // 4. Encrypted Vault multi-factor fallback (offline / persisted student sessions)
   if (!isEnrolled && typeof window !== 'undefined') {
     try {
-      // Check cached LMS user profile
-      const storedUser = localStorage.getItem('elevatelabs_user_v2');
+      const storedUser = secureStorage.getItem('elevatelabs_user_v2');
       if (storedUser) {
         const parsed = JSON.parse(storedUser);
         if (parsed.role === 'admin' || (Array.isArray(parsed.enrolledBatchIds) && parsed.enrolledBatchIds.includes(batchId))) {
@@ -66,9 +66,8 @@ export async function requestPlaybackToken(
         }
       }
 
-      // Check active enrollment roster cache
       if (!isEnrolled) {
-        const storedEnrollments = localStorage.getItem('elevatelabs_enrollments_v2');
+        const storedEnrollments = secureStorage.getItem('elevatelabs_enrollments_v2');
         if (storedEnrollments) {
           const enrollments = JSON.parse(storedEnrollments);
           if (Array.isArray(enrollments) && enrollments.some((e: any) => e.batchId === batchId && (e.status === 'active' || !e.status))) {
@@ -77,9 +76,8 @@ export async function requestPlaybackToken(
         }
       }
 
-      // Check guest batch enrollments
       if (!isEnrolled) {
-        const storedGuestBatches = localStorage.getItem('elevatelabs_guest_enrollments');
+        const storedGuestBatches = secureStorage.getItem('elevatelabs_guest_enrollments');
         if (storedGuestBatches) {
           const guestBatches = JSON.parse(storedGuestBatches);
           if (Array.isArray(guestBatches) && guestBatches.includes(batchId)) {
@@ -88,9 +86,8 @@ export async function requestPlaybackToken(
         }
       }
 
-      // Check master auth profile
       if (!isEnrolled) {
-        const authProfile = localStorage.getItem('elevatelabs_auth_profile');
+        const authProfile = secureStorage.getItem('elevatelabs_auth_profile');
         if (authProfile) {
           const parsedAuth = JSON.parse(authProfile);
           if (parsedAuth.isMaster || parsedAuth.role === 'admin') {
@@ -98,9 +95,7 @@ export async function requestPlaybackToken(
           }
         }
       }
-    } catch {
-      // Ignore localStorage parse errors
-    }
+    } catch {}
   }
 
   if (!isEnrolled) {

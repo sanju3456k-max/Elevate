@@ -123,15 +123,15 @@ async function main() {
       manifestSnap.data()!.tests.forEach((t: any) => fullTests.push({ batchId, ...t }));
     }
 
-    if (fullTests.length > 0) {
-      manifestsCount++;
-      const cards = fullTests.map((t) => toManifestCard(t, batchId));
-      stmts.push(
-        `INSERT INTO batch_manifests (batch_id, workspace_id, catalog_revision, tests_json, updated_at) VALUES (${sqlStr(batchId)}, ${sqlStr(workspaceId)}, 1, '', ${sqlStr(nowIso)}) ` +
-          `ON CONFLICT(batch_id) DO UPDATE SET tests_json = '', updated_at = excluded.updated_at;`
-      );
-      appendChunkedUpdates(stmts, 'batch_manifests', 'tests_json', `batch_id = ${sqlStr(batchId)}`, cards);
+    const cards = fullTests.map((t) => toManifestCard(t, batchId));
+    manifestsCount++;
+    stmts.push(
+      `INSERT INTO batch_manifests (batch_id, workspace_id, catalog_revision, tests_json, updated_at) VALUES (${sqlStr(batchId)}, ${sqlStr(workspaceId)}, 1, '', ${sqlStr(nowIso)}) ` +
+        `ON CONFLICT(batch_id) DO UPDATE SET tests_json = '', updated_at = excluded.updated_at;`
+    );
+    appendChunkedUpdates(stmts, 'batch_manifests', 'tests_json', `batch_id = ${sqlStr(batchId)}`, cards);
 
+    if (fullTests.length > 0) {
       for (const ft of fullTests) {
         const tid = String(ft.testId || ft.id || '');
         if (!tid || !Array.isArray(ft.questions) || ft.questions.length === 0) continue;

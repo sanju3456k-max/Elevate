@@ -10,6 +10,7 @@ import {
 } from '../lib/animationConfig';
 import { triggerBlobDownload, triggerSystemPrint } from '../lib/omrPrintDownload';
 import { setAppThemeColor } from '../lib/appThemeColor';
+import { secureStorage } from '../lib/secureStorage';
 import { syncNativeStatusBarTheme } from '../lib/nativeHardwareBridge';
 import { computePaperStructureSignature, resolveTestPaperVersion } from '../utils/testIdentity';
 import { 
@@ -560,10 +561,10 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   const [layoutMode, setLayoutMode] = useState<'split' | 'editor' | 'canvas'>('split');
   const [mobileTab, setMobileTab] = useState<'editor' | 'canvas'>('canvas');
 
-  // TestCodeEditor<TXT> background theme: defaults to app theme, persists manual toggle in localStorage
+  // TestCodeEditor<TXT> background theme: defaults to app theme, persists manual toggle in Encrypted Vault
   const [codeEditorTheme, setCodeEditorTheme] = useState<'light' | 'dark'>(() => {
     try {
-      const saved = localStorage.getItem('test_code_editor_theme');
+      const saved = secureStorage.getItem('test_code_editor_theme');
       if (saved === 'light' || saved === 'dark') return saved;
     } catch {}
     return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
@@ -575,7 +576,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     if (typeof document === 'undefined') return;
     const observer = new MutationObserver(() => {
       try {
-        const saved = localStorage.getItem('test_code_editor_theme');
+        const saved = secureStorage.getItem('test_code_editor_theme');
         if (saved === 'light' || saved === 'dark') return;
       } catch {}
       setCodeEditorTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
@@ -588,7 +589,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     setCodeEditorTheme((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark';
       try {
-        localStorage.setItem('test_code_editor_theme', next);
+        secureStorage.setItem('test_code_editor_theme', next);
       } catch {}
       return next;
     });

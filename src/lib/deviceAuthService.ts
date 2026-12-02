@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
 import { isMasterUser } from './masterAccount';
+import { secureStorage } from './secureStorage';
 import type { User } from 'firebase/auth';
 
 const DEVICE_ID_STORAGE_KEY = 'elevate_device_id_v1';
@@ -29,13 +30,13 @@ export interface DeviceLockStatus {
  * Returns or generates a persistent device UUID in localStorage.
  */
 export function getOrCreateDeviceId(): string {
-  if (typeof window === 'undefined' || !window.localStorage) {
+  if (typeof window === 'undefined') {
     return 'dev_unknown_' + Math.random().toString(36).substring(2, 8);
   }
-  let id = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+  let id = secureStorage.getItem(DEVICE_ID_STORAGE_KEY);
   if (!id) {
     id = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
-    localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+    secureStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
   }
   return id;
 }

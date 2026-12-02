@@ -21,15 +21,17 @@
  */
 
 import type { MathTest, TestAttempt, ActiveTestSession } from '../types';
+import { sealJsonAsync, unsealJsonAsync } from './vaultCrypto';
 
 export const DB_NAME = 'MathMockPwaDB';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export const STORE_CHAT_SESSIONS = 'chatSessions';
 export const STORE_GENERIC = 'appStore';
 export const STORE_TESTS = 'tests';
 export const STORE_ATTEMPTS = 'attempts';
 export const STORE_ACTIVE_SESSIONS = 'activeSessions';
+export const STORE_ENCRYPTED_VAULT = 'encryptedVault';
 
 let dbInstancePromise: Promise<IDBDatabase | null> | null = null;
 
@@ -162,6 +164,12 @@ export function getIndexedDb(): Promise<IDBDatabase | null> {
           sessionStore.createIndex('userId', 'userId', { unique: false });
           sessionStore.createIndex('testId', 'testId', { unique: false });
         }
+
+        // 6. Encrypted Key-Value Vault Store (GB-scale replacement for localStorage)
+        if (!db.objectStoreNames.contains(STORE_ENCRYPTED_VAULT)) {
+          const vaultStore = db.createObjectStore(STORE_ENCRYPTED_VAULT, { keyPath: 'key' });
+          vaultStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
       };
 
       request.onsuccess = (event) => {
@@ -247,7 +255,7 @@ export async function getAllTestsFromIndexedDB(userId?: string | null): Promise<
     }
 
     // 1. Try fetching from discrete tests store
-    const testsFromStore: MathTest[] = await new Promise((resolve) => {
+    const rawItemsFromStore: any[] = await new Promise((resolve) => {
       try {
         if (!db.objectStoreNames.contains(STORE_TESTS)) {
           return resolve([]);
@@ -256,16 +264,18 @@ export async function getAllTestsFromIndexedDB(userId?: string | null): Promise<
         const store = tx.objectStore(STORE_TESTS);
         const index = store.index('userId');
         const req = index.getAll(normUid);
-        req.onsuccess = () => {
-          const items = req.result || [];
-          const list = items.map((it: any) => it.data || it).filter((t: any) => t && t.id);
-          resolve(list);
-        };
+        req.onsuccess = () => resolve(req.result || []);
         req.onerror = () => resolve([]);
       } catch {
         resolve([]);
       }
     });
+
+    const testsFromStore = (
+      await Promise.all(
+        rawItemsFromStore.map((it) => (it?.encData ? unsealJsonAsync<MathTest>(it) : Promise.resolve(it?.data || it)))
+      )
+    ).filter((t): t is MathTest => Boolean(t && t.id));
 
     if (testsFromStore.length > 0) {
       memoryTestsCache.set(normUid, testsFromStore);
@@ -307,8 +317,20 @@ export async function putAllTestsToIndexedDB(userId: string | null | undefined, 
     const bulkKey = `tests_${normUid}`;
     setGenericItemInIndexedDB(bulkKey, tests).catch(() => {});
 
-    // 2. Save individual items in tests store
+    // 2. Save individual encrypted items in tests store (seal payloads BEFORE starting IDB tx)
     if (db.objectStoreNames.contains(STORE_TESTS)) {
+      const sealedRecords = await Promise.all(
+        tests
+          .filter((test) => test && test.id)
+          .map(async (test) => ({
+            compositeKey: `${normUid}_${test.id}`,
+            id: test.id,
+            userId: normUid,
+            updatedAt: test.updatedAt || Date.now(),
+            encData: await sealJsonAsync(test),
+          }))
+      );
+
       const tx = db.transaction([STORE_TESTS], 'readwrite');
       const store = tx.objectStore(STORE_TESTS);
 
@@ -320,17 +342,8 @@ export async function putAllTestsToIndexedDB(userId: string | null | undefined, 
         for (const k of oldKeys) {
           store.delete(k);
         }
-        for (const test of tests) {
-          if (test && test.id) {
-            const compositeKey = `${normUid}_${test.id}`;
-            store.put({
-              compositeKey,
-              id: test.id,
-              userId: normUid,
-              updatedAt: test.updatedAt || Date.now(),
-              data: test,
-            });
-          }
+        for (const rec of sealedRecords) {
+          store.put(rec);
         }
       };
     }
@@ -357,6 +370,7 @@ export async function putTestToIndexedDB(userId: string | null | undefined, test
 
     if (db.objectStoreNames.contains(STORE_TESTS)) {
       const compositeKey = `${normUid}_${test.id}`;
+      const encData = await sealJsonAsync(test);
       const tx = db.transaction([STORE_TESTS], 'readwrite');
       const store = tx.objectStore(STORE_TESTS);
       store.put({
@@ -364,7 +378,7 @@ export async function putTestToIndexedDB(userId: string | null | undefined, test
         id: test.id,
         userId: normUid,
         updatedAt: test.updatedAt || Date.now(),
-        data: test,
+        encData,
       });
     }
 
@@ -395,31 +409,29 @@ export async function getTestFromIndexedDB(userId: string | null | undefined, te
     if (!db) return null;
 
     if (db.objectStoreNames.contains(STORE_TESTS)) {
-      return new Promise<MathTest | null>((resolve) => {
+      const rawRes = await new Promise<any>((resolve) => {
         const tx = db.transaction([STORE_TESTS], 'readonly');
         const store = tx.objectStore(STORE_TESTS);
         const compositeKey = `${normUid}_${testId}`;
         const req = store.get(compositeKey);
         req.onsuccess = () => {
-          const res = req.result;
-          if (res && res.data && Array.isArray(res.data.questions) && res.data.questions.length > 0) {
-            resolve(res.data);
+          if (req.result) {
+            resolve(req.result);
           } else {
-            // Also check under guest fallback key
             const guestReq = store.get(`guest_${testId}`);
-            guestReq.onsuccess = () => {
-              const gRes = guestReq.result;
-              if (gRes && gRes.data && Array.isArray(gRes.data.questions) && gRes.data.questions.length > 0) {
-                resolve(gRes.data);
-              } else {
-                resolve(null);
-              }
-            };
+            guestReq.onsuccess = () => resolve(guestReq.result || null);
             guestReq.onerror = () => resolve(null);
           }
         };
         req.onerror = () => resolve(null);
       });
+
+      if (rawRes) {
+        const unsealed = rawRes.encData ? await unsealJsonAsync<MathTest>(rawRes) : (rawRes.data || rawRes);
+        if (unsealed && Array.isArray(unsealed.questions) && unsealed.questions.length > 0) {
+          return unsealed;
+        }
+      }
     }
   } catch {}
 
@@ -501,7 +513,7 @@ export async function getAllAttemptsFromIndexedDB(userId?: string | null): Promi
     }
 
     // 1. Try fetching from discrete attempts store
-    const attemptsFromStore: TestAttempt[] = await new Promise((resolve) => {
+    const rawAttemptItems: any[] = await new Promise((resolve) => {
       try {
         if (!db.objectStoreNames.contains(STORE_ATTEMPTS)) {
           return resolve([]);
@@ -510,16 +522,18 @@ export async function getAllAttemptsFromIndexedDB(userId?: string | null): Promi
         const store = tx.objectStore(STORE_ATTEMPTS);
         const index = store.index('userId');
         const req = index.getAll(normUid);
-        req.onsuccess = () => {
-          const items = req.result || [];
-          const list = items.map((it: any) => it.data || it).filter((a: any) => a && a.id);
-          resolve(list);
-        };
+        req.onsuccess = () => resolve(req.result || []);
         req.onerror = () => resolve([]);
       } catch {
         resolve([]);
       }
     });
+
+    const attemptsFromStore = (
+      await Promise.all(
+        rawAttemptItems.map((it) => (it?.encData ? unsealJsonAsync<TestAttempt>(it) : Promise.resolve(it?.data || it)))
+      )
+    ).filter((a): a is TestAttempt => Boolean(a && a.id));
 
     if (attemptsFromStore.length > 0) {
       // Sort chronologically descending
@@ -572,25 +586,24 @@ export async function getAllAttemptsAcrossAllUsersFromIndexedDB(): Promise<TestA
   try {
     const db = await getIndexedDb();
     if (db && db.objectStoreNames.contains(STORE_ATTEMPTS)) {
-      await new Promise<void>((resolve) => {
+      const items = await new Promise<any[]>((resolve) => {
         try {
           const tx = db.transaction([STORE_ATTEMPTS], 'readonly');
           const store = tx.objectStore(STORE_ATTEMPTS);
           const req = store.getAll();
-          req.onsuccess = () => {
-            const items = req.result || [];
-            items.forEach((it: any) => {
-              const att = it.data || it;
-              if (att && att.id && !seenIds.has(att.id)) {
-                seenIds.add(att.id);
-                results.push(att);
-              }
-            });
-            resolve();
-          };
-          req.onerror = () => resolve();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
         } catch {
-          resolve();
+          resolve([]);
+        }
+      });
+      const decoded = await Promise.all(
+        items.map((it) => (it?.encData ? unsealJsonAsync<TestAttempt>(it) : Promise.resolve(it?.data || it)))
+      );
+      decoded.forEach((att) => {
+        if (att && att.id && !seenIds.has(att.id)) {
+          seenIds.add(att.id);
+          results.push(att);
         }
       });
     }
@@ -617,8 +630,21 @@ export async function putAllAttemptsToIndexedDB(userId: string | null | undefine
     const bulkKey = `attempts_${normUid}`;
     setGenericItemInIndexedDB(bulkKey, attempts).catch(() => {});
 
-    // 2. Save individual items in attempts store
+    // 2. Save individual encrypted items in attempts store (seal BEFORE IDB tx)
     if (db.objectStoreNames.contains(STORE_ATTEMPTS)) {
+      const sealedAttempts = await Promise.all(
+        attempts
+          .filter((attempt) => attempt && attempt.id)
+          .map(async (attempt) => ({
+            compositeKey: `${normUid}_${attempt.id}`,
+            id: attempt.id,
+            userId: normUid,
+            testId: attempt.testId || '',
+            completedAt: attempt.completedAt || Date.now(),
+            encData: await sealJsonAsync(attempt),
+          }))
+      );
+
       const tx = db.transaction([STORE_ATTEMPTS], 'readwrite');
       const store = tx.objectStore(STORE_ATTEMPTS);
 
@@ -629,18 +655,8 @@ export async function putAllAttemptsToIndexedDB(userId: string | null | undefine
         for (const k of oldKeys) {
           store.delete(k);
         }
-        for (const attempt of attempts) {
-          if (attempt && attempt.id) {
-            const compositeKey = `${normUid}_${attempt.id}`;
-            store.put({
-              compositeKey,
-              id: attempt.id,
-              userId: normUid,
-              testId: attempt.testId || '',
-              completedAt: attempt.completedAt || Date.now(),
-              data: attempt,
-            });
-          }
+        for (const rec of sealedAttempts) {
+          store.put(rec);
         }
       };
     }
@@ -667,6 +683,7 @@ export async function putAttemptToIndexedDB(userId: string | null | undefined, a
 
     if (db.objectStoreNames.contains(STORE_ATTEMPTS)) {
       const compositeKey = `${normUid}_${attempt.id}`;
+      const encData = await sealJsonAsync(attempt);
       const tx = db.transaction([STORE_ATTEMPTS], 'readwrite');
       const store = tx.objectStore(STORE_ATTEMPTS);
       store.put({
@@ -675,7 +692,7 @@ export async function putAttemptToIndexedDB(userId: string | null | undefined, a
         userId: normUid,
         testId: attempt.testId || '',
         completedAt: attempt.completedAt || Date.now(),
-        data: attempt,
+        encData,
       });
     }
 
@@ -861,7 +878,7 @@ export async function getAllChatSessionsFromIndexedDB(userId?: string | null): P
 
     const uidsToFetch = [normUid];
 
-    const fetchedSessions: any[] = await new Promise((resolve) => {
+    const rawChatRecords: any[] = await new Promise((resolve) => {
       try {
         const tx = db.transaction([STORE_CHAT_SESSIONS], 'readonly');
         const store = tx.objectStore(STORE_CHAT_SESSIONS);
@@ -873,28 +890,25 @@ export async function getAllChatSessionsFromIndexedDB(userId?: string | null): P
           const req = index.getAll(uid);
           req.onsuccess = () => {
             const rawItems = req.result || [];
-            rawItems.forEach((item) => {
-              const data = item.data || item;
-              if (data && data.id) {
-                results.push(data);
-              }
-            });
+            rawItems.forEach((item) => results.push(item));
             completed++;
-            if (completed === uidsToFetch.length) {
-              resolve(results);
-            }
+            if (completed === uidsToFetch.length) resolve(results);
           };
           req.onerror = () => {
             completed++;
-            if (completed === uidsToFetch.length) {
-              resolve(results);
-            }
+            if (completed === uidsToFetch.length) resolve(results);
           };
         });
       } catch {
         resolve([]);
       }
     });
+
+    const fetchedSessions = (
+      await Promise.all(
+        rawChatRecords.map((item) => (item?.encData ? unsealJsonAsync<any>(item) : Promise.resolve(item?.data || item)))
+      )
+    ).filter((data) => data && data.id);
 
     fetchedSessions.forEach((s) => {
       if (s && s.id) {
@@ -970,21 +984,22 @@ export async function putAllChatSessionsToIndexedDB(userId: string | null | unde
     const db = await getIndexedDb();
     if (!db) return;
 
+    const plainRecords = sessions
+      .filter((s) => s && s.id)
+      .map((session) => ({
+        compositeKey: `${normUid}_${session.id}`,
+        id: session.id,
+        userId: normUid,
+        updatedAt: session.updatedAt || Date.now(),
+        createdAt: session.createdAt || Date.now(),
+        data: session,
+      }));
+
     const tx = db.transaction([STORE_CHAT_SESSIONS], 'readwrite');
     const store = tx.objectStore(STORE_CHAT_SESSIONS);
 
-    for (const session of sessions) {
-      if (session && session.id) {
-        const compositeKey = `${normUid}_${session.id}`;
-        store.put({
-          compositeKey,
-          id: session.id,
-          userId: normUid,
-          updatedAt: session.updatedAt || Date.now(),
-          createdAt: session.createdAt || Date.now(),
-          data: session,
-        });
-      }
+    for (const rec of plainRecords) {
+      store.put(rec);
     }
   } catch (err) {
     console.warn('IndexedDB putAllChatSessions error:', err);
@@ -1064,9 +1079,10 @@ export async function setGenericItemInIndexedDB(key: string, value: any): Promis
     const db = await getIndexedDb();
     if (!db) return;
 
+    const encData = await sealJsonAsync(value);
     const tx = db.transaction([STORE_GENERIC], 'readwrite');
     const store = tx.objectStore(STORE_GENERIC);
-    store.put({ key, value, updatedAt: Date.now() });
+    store.put({ key, encData, updatedAt: Date.now() });
   } catch {}
 }
 
@@ -1080,29 +1096,136 @@ export async function getGenericItemFromIndexedDB<T = any>(key: string): Promise
     const db = await getIndexedDb();
     if (!db) return null;
 
-    return new Promise((resolve) => {
+    const rawRecord = await new Promise<any>((resolve) => {
       try {
         const tx = db.transaction([STORE_GENERIC], 'readonly');
         const store = tx.objectStore(STORE_GENERIC);
         const req = store.get(key);
-
-        req.onsuccess = () => {
-          if (req.result && req.result.value !== undefined) {
-            memoryGenericCache.set(key, req.result.value);
-            resolve(req.result.value as T);
-          } else {
-            resolve(null);
-          }
-        };
-
+        req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
       } catch {
         resolve(null);
       }
     });
+
+    if (!rawRecord) return null;
+    const unsealed = await unsealJsonAsync<T>(rawRecord);
+    if (unsealed !== null) {
+      memoryGenericCache.set(key, unsealed);
+      return unsealed;
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+// ============================================================================
+// 7B. ENCRYPTED KEY-VALUE VAULT STORE (GB-SCALE REPLACEMENT FOR LOCALSTORAGE)
+// ============================================================================
+
+export async function getAllEncryptedVaultEntries(): Promise<Array<{ key: string; value: string; updatedAt: number }>> {
+  try {
+    const db = await getIndexedDb();
+    if (!db || !db.objectStoreNames.contains(STORE_ENCRYPTED_VAULT)) return [];
+
+    return await new Promise((resolve) => {
+      try {
+        const tx = db.transaction([STORE_ENCRYPTED_VAULT], 'readonly');
+        const store = tx.objectStore(STORE_ENCRYPTED_VAULT);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const rows = Array.isArray(req.result) ? req.result : [];
+          resolve(
+            rows.filter((r) => r && typeof r.key === 'string' && typeof r.value === 'string')
+          );
+        };
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function putEncryptedVaultEntry(key: string, cipherValue: string): Promise<void> {
+  if (!key) return;
+  try {
+    const db = await getIndexedDb();
+    if (!db || !db.objectStoreNames.contains(STORE_ENCRYPTED_VAULT)) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction([STORE_ENCRYPTED_VAULT], 'readwrite');
+        const store = tx.objectStore(STORE_ENCRYPTED_VAULT);
+        store.put({ key, value: cipherValue, updatedAt: Date.now() });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } catch {}
+}
+
+export async function putEncryptedVaultEntriesBatch(entries: Array<{ key: string; value: string }>): Promise<void> {
+  if (!entries.length) return;
+  try {
+    const db = await getIndexedDb();
+    if (!db || !db.objectStoreNames.contains(STORE_ENCRYPTED_VAULT)) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction([STORE_ENCRYPTED_VAULT], 'readwrite');
+        const store = tx.objectStore(STORE_ENCRYPTED_VAULT);
+        const now = Date.now();
+        for (const entry of entries) {
+          if (entry.key) {
+            store.put({ key: entry.key, value: entry.value, updatedAt: now });
+          }
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } catch {}
+}
+
+export async function deleteEncryptedVaultEntry(key: string): Promise<void> {
+  if (!key) return;
+  try {
+    const db = await getIndexedDb();
+    if (!db || !db.objectStoreNames.contains(STORE_ENCRYPTED_VAULT)) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction([STORE_ENCRYPTED_VAULT], 'readwrite');
+        tx.objectStore(STORE_ENCRYPTED_VAULT).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } catch {}
+}
+
+export async function clearEncryptedVault(): Promise<void> {
+  try {
+    const db = await getIndexedDb();
+    if (!db || !db.objectStoreNames.contains(STORE_ENCRYPTED_VAULT)) return;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction([STORE_ENCRYPTED_VAULT], 'readwrite');
+        tx.objectStore(STORE_ENCRYPTED_VAULT).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } catch {}
 }
 
 // Aliases for developer convenience
@@ -1128,9 +1251,10 @@ export async function migrateAllLocalStorageToIndexedDB(): Promise<{
   }
 
   const result = { testsCount: 0, attemptsCount: 0, sessionsCount: 0 };
+  const keysToRemove: string[] = [];
 
   try {
-    // 1. Scan for tests in localStorage
+    // 1. Scan for discrete keys in localStorage
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key) continue;
@@ -1149,6 +1273,7 @@ export async function migrateAllLocalStorageToIndexedDB(): Promise<{
               result.testsCount += parsed.length;
             }
           }
+          keysToRemove.push(key);
         } catch {}
       }
 
@@ -1166,6 +1291,7 @@ export async function migrateAllLocalStorageToIndexedDB(): Promise<{
               result.attemptsCount += parsed.length;
             }
           }
+          keysToRemove.push(key);
         } catch {}
       }
 
@@ -1183,6 +1309,7 @@ export async function migrateAllLocalStorageToIndexedDB(): Promise<{
               result.sessionsCount += Object.keys(parsed).length;
             }
           }
+          keysToRemove.push(key);
         } catch {}
       }
 
@@ -1196,6 +1323,7 @@ export async function migrateAllLocalStorageToIndexedDB(): Promise<{
               await saveWriteQueueToIndexedDB(parsed);
             }
           }
+          keysToRemove.push(key);
         } catch {}
       }
 
@@ -1212,8 +1340,15 @@ export async function migrateAllLocalStorageToIndexedDB(): Promise<{
               await saveDeletedTestIdsToIndexedDB(uid, parsed);
             }
           }
+          keysToRemove.push(key);
         } catch {}
       }
+    }
+
+    for (const k of keysToRemove) {
+      try {
+        localStorage.removeItem(k);
+      } catch {}
     }
   } catch (err) {
     console.warn('migrateAllLocalStorageToIndexedDB error:', err);

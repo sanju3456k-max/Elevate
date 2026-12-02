@@ -19,7 +19,7 @@ import { getActiveAppInstituteIdOrPrimary } from './masterWorkspace';
 import { secureStorage } from './secureStorage';
 import type { Batch, BatchEnrollment, Chapter, Lecture } from '../lms/types';
 import { INITIAL_BATCHES } from '../lms/initialData';
-import { obfuscateVideoKey } from '../lms/security';
+import { obfuscateVideoKey, obfuscateBatchPdfNotes } from '../lms/security';
 import { isDeprecatedTest } from './masterAccount';
 import { isFeatureEnabled } from '../config/featureSwitches';
 import {
@@ -30,6 +30,7 @@ import {
   cfRevokeEnrollment,
   cfSeedEnrollments,
   cfFetchBatchManifest,
+  cfPutBatchManifest,
   cfDeleteCatalogTest,
   cfFetchBatchCurriculum,
   cfSaveBatchCurriculum,
@@ -110,7 +111,9 @@ export async function touchBatchCatalogBeacon(batchId?: string): Promise<void> {
     const metaRef = doc(db, 'master_catalog', 'batch_catalog_meta');
     if (batchId) {
       await setDoc(metaRef, {
-        [`batchRevisions.${cleanKeyForFirestore(batchId)}`]: nowMs,
+        batchRevisions: {
+          [cleanKeyForFirestore(batchId)]: nowMs,
+        },
         curriculumUpdatedAt: nowMs,
       }, { merge: true });
     } else {
@@ -219,6 +222,16 @@ export async function syncBatchToFirestore(batch: Batch): Promise<{ success: boo
       }
     } catch (curricErr) {
       console.warn('Starter curriculum initialization notice:', curricErr);
+    }
+
+    // Seed an empty D1 manifest for newly created batches so students never fall back to Firestore 404 scans
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      void (async () => {
+        const existing = await cfFetchBatchManifest(batch.id, true).catch(() => null);
+        if (!existing) {
+          await cfPutBatchManifest(batch.id, [], (batch as any).workspaceId || 'primary').catch(() => {});
+        }
+      })();
     }
 
     // Invalidate local batch cache and update catalog beacon in background
@@ -515,14 +528,12 @@ export async function enrollStudentInFirestore(params: {
     }
 
     // Invalidate local enrollment caches
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        localStorage.removeItem(ALL_ENROLLMENTS_CACHE_KEY);
-        localStorage.removeItem(ALL_ENROLLMENTS_CACHE_TIME_KEY);
-        localStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}`);
-        localStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}_time`);
-      } catch {}
-    }
+    try {
+      secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_KEY);
+      secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_TIME_KEY);
+      secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}`);
+      secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}_time`);
+    } catch {}
 
     return { success: true, enrollment: enrollmentRecord };
   } catch (error: any) {
@@ -654,14 +665,12 @@ export async function revokeStudentInFirestore(batchId: string, contact: string)
     }
 
     // Invalidate local enrollment caches
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        localStorage.removeItem(ALL_ENROLLMENTS_CACHE_KEY);
-        localStorage.removeItem(ALL_ENROLLMENTS_CACHE_TIME_KEY);
-        localStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}`);
-        localStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}_time`);
-      } catch {}
-    }
+    try {
+      secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_KEY);
+      secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_TIME_KEY);
+      secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}`);
+      secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}_time`);
+    } catch {}
   } catch (error) {
     console.warn('Failed to revoke enrollment in Firestore:', error);
   }
@@ -687,11 +696,11 @@ export async function fetchStudentEnrollmentsFromFirestore(
   const cacheTimeKey = `${cacheKey}_time`;
   const now = Date.now();
 
-  // Tier 1: Fresh in-memory / local storage check (< 30 mins)
-  if (!options?.forceRefresh && typeof window !== 'undefined' && window.localStorage) {
+  // Tier 1: Fresh in-memory / Encrypted IndexedDB cache check (< 30 mins)
+  if (!options?.forceRefresh) {
     try {
-      const cachedStr = localStorage.getItem(cacheKey);
-      const cacheTimeStr = localStorage.getItem(cacheTimeKey);
+      const cachedStr = secureStorage.getItem(cacheKey);
+      const cacheTimeStr = secureStorage.getItem(cacheTimeKey);
       if (cachedStr && cacheTimeStr && (now - Number(cacheTimeStr) < 30 * 60 * 1000)) {
         return JSON.parse(cachedStr);
       }
@@ -707,12 +716,10 @@ export async function fetchStudentEnrollmentsFromFirestore(
           batchIds: cfEnr.batchIds || Array.from(new Set(cfEnr.enrollments.map((e: any) => e.batchId))),
           enrollments: cfEnr.enrollments as BatchEnrollment[],
         };
-        if (typeof window !== 'undefined' && window.localStorage) {
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify(result));
-            localStorage.setItem(cacheTimeKey, String(now));
-          } catch {}
-        }
+        try {
+          secureStorage.setItem(cacheKey, JSON.stringify(result));
+          secureStorage.setItem(cacheTimeKey, String(now));
+        } catch {}
         return result;
       }
     }
@@ -776,18 +783,16 @@ export async function fetchStudentEnrollmentsFromFirestore(
       enrollments: matchedEnrollments,
     };
 
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        localStorage.setItem(cacheKey, JSON.stringify(result));
-        localStorage.setItem(cacheTimeKey, String(now));
-      } catch {}
-    }
+    try {
+      secureStorage.setItem(cacheKey, JSON.stringify(result));
+      secureStorage.setItem(cacheTimeKey, String(now));
+    } catch {}
 
     return result;
   } catch (error) {
     console.warn('Error reading student enrollments from Firestore:', error);
     try {
-      const cachedStr = localStorage.getItem(cacheKey);
+      const cachedStr = secureStorage.getItem(cacheKey);
       if (cachedStr) return JSON.parse(cachedStr);
     } catch {}
     return { batchIds: [], enrollments: [] };
@@ -1056,7 +1061,10 @@ export async function verifyStudentBatchAccessDirect(
 export async function syncChapterToFirestore(batchId: string, chapter: Chapter): Promise<void> {
   if (!batchId || !chapter?.id) return;
   try {
-    await setDoc(doc(db, 'batches', batchId, 'chapters', chapter.id), sanitizeForFirestore(chapter), { merge: true });
+    const safeChapter: Chapter = chapter.pdfNotes
+      ? { ...chapter, pdfNotes: obfuscateBatchPdfNotes(chapter.pdfNotes) }
+      : chapter;
+    await setDoc(doc(db, 'batches', batchId, 'chapters', chapter.id), sanitizeForFirestore(safeChapter), { merge: true });
     touchBatchCatalogBeacon(batchId).catch(() => {});
   } catch (error) {
     console.warn(`Failed to sync chapter ${chapter.id} for batch ${batchId}:`, error);
@@ -1089,6 +1097,8 @@ export async function syncLectureToFirestore(batchId: string, lecture: Lecture):
       : 45,
     order: Number.isFinite(Number(lecture.order)) ? Math.max(0, Number(lecture.order)) : 1,
     thumbnailUrl: safeThumb,
+    pdfNotes: obfuscateBatchPdfNotes(lecture.pdfNotes),
+    ...(Array.isArray(lecture.notes) ? { notes: obfuscateBatchPdfNotes(lecture.notes) } : {}),
   };
   try {
     await setDoc(doc(db, 'batches', batchId, 'lectures', lecture.id), sanitizeForFirestore(safeLecture), { merge: true });
@@ -1167,18 +1177,25 @@ export function mapLecturesSnapshot(batchId: string, lecturesSnap: any): Lecture
  */
 export async function fetchBatchCurriculumFromFirestore(
   batchId: string,
-  guestOnly = false
+  guestOnly = false,
+  forceRefresh = false
 ): Promise<{ chapters: Chapter[]; lectures: Lecture[] }> {
   if (!batchId) return { chapters: [], lectures: [] };
   try {
     // Prefer Cloudflare D1 Edge Cache curriculum (avoids Firestore chapters/lectures collection scans)
+    // unless our catalog beacon revision proves D1 is older than the latest Firestore edit.
     if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-      const cfCurr = await cfFetchBatchCurriculum(batchId, guestOnly).catch(() => null);
+      const cfCurr = await cfFetchBatchCurriculum(batchId, guestOnly, forceRefresh).catch(() => null);
       if (cfCurr && (cfCurr.chapters.length > 0 || cfCurr.lectures.length > 0)) {
-        return {
-          chapters: cfCurr.chapters as Chapter[],
-          lectures: cfCurr.lectures as Lecture[],
-        };
+        const cfUpdatedMs = Date.parse(cfCurr.updatedAt || '') || 0;
+        const minRevMs = getCachedBatchRevision(batchId);
+        const isD1Stale = minRevMs > 0 && cfUpdatedMs < minRevMs - 2000;
+        if (!isD1Stale) {
+          return {
+            chapters: cfCurr.chapters as Chapter[],
+            lectures: cfCurr.lectures as Lecture[],
+          };
+        }
       }
     }
 
@@ -1352,13 +1369,11 @@ export async function deleteBatchTestFromFirestore(
       }
     }
 
-    // 5. Invalidate cached local storage manifests to prevent stale cache resurrection
+    // 5. Invalidate cached vault manifests to prevent stale cache resurrection
     try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(`batch_${cleanBatchId}_manifest`);
-        for (const id of allIdsToRemove) {
-          localStorage.removeItem(`batch_${cleanBatchId}_test_${id}`);
-        }
+      secureStorage.removeItem(`batch_${cleanBatchId}_manifest`);
+      for (const id of allIdsToRemove) {
+        secureStorage.removeItem(`batch_${cleanBatchId}_test_${id}`);
       }
     } catch {}
 
@@ -1403,10 +1418,10 @@ export function mapBatchTestsSnapshot(batchId: string, snap: any): any[] {
 export async function fetchBatchTestsFromFirestore(batchId: string): Promise<any[]> {
   if (!batchId) return [];
   try {
-    // Prefer Cloudflare D1 Edge Cache manifest (avoids Firestore collection scan)
+    // Prefer Cloudflare D1 Edge Cache manifest (avoids Firestore collection scan, even for empty batches)
     if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
       const cfManifest = await cfFetchBatchManifest(batchId).catch(() => null);
-      if (cfManifest && Array.isArray(cfManifest.tests) && cfManifest.tests.length > 0) {
+      if (cfManifest && Array.isArray(cfManifest.tests)) {
         return cfManifest.tests
           .map((t: any) => {
             const tid = t.testId || t.id;

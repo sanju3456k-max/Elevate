@@ -63,10 +63,13 @@ import {
   setInMemoryActiveSessions,
   getDeletedTestIdsFromIndexedDB,
   saveDeletedTestIdsToIndexedDB,
+  getGenericItem,
+  putGenericItem,
   migrateAllLocalStorageToIndexedDB,
   getStorageUsageEstimate,
   normalizeStorageUid
 } from './indexedDbStorage';
+import { secureStorage } from './secureStorage';
 
 // Request PWA persistent storage on client startup and trigger background IndexedDB hydration
 if (typeof window !== 'undefined') {
@@ -96,28 +99,26 @@ export const OFFLINE_LOCAL_ONLY_KEY = 'math_mock_offline_local_only_mode_v1';
  * Defaults to true for zero quota burn and maximum offline speed.
  */
 export function isOfflineLocalOnlyMode(): boolean {
-  if (typeof localStorage === 'undefined') return false;
   try {
-    return localStorage.getItem(OFFLINE_LOCAL_ONLY_KEY) === 'true';
+    return secureStorage.getItem(OFFLINE_LOCAL_ONLY_KEY) === 'true';
   } catch {
     return false;
   }
 }
 
 /**
- * Updates the Offline Local Mode preference in localStorage and dispatches a change event.
+ * Updates the Offline Local Mode preference in Encrypted IndexedDB Vault and dispatches a change event.
  */
 export function setOfflineLocalOnlyMode(enabled: boolean): void {
-  if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(OFFLINE_LOCAL_ONLY_KEY, enabled ? 'true' : 'false');
+    secureStorage.setItem(OFFLINE_LOCAL_ONLY_KEY, enabled ? 'true' : 'false');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('offline-local-mode-changed', {
         detail: { enabled }
       }));
     }
   } catch (e) {
-    console.warn('Failed to update offline local mode in localStorage:', e);
+    console.warn('Failed to update offline local mode:', e);
   }
 }
 
@@ -149,27 +150,25 @@ export function isUserPersonalTest(t: Partial<MathTest> | null | undefined): boo
   }
 
   // 4. Check if test is registered in master published tests or batch test manifests
-  if (typeof localStorage !== 'undefined') {
-    try {
-      const rawPub = localStorage.getItem('master_published_test_ids');
-      if (rawPub) {
-        const arr = JSON.parse(rawPub);
-        if (Array.isArray(arr) && arr.includes(t.id)) return false;
-      }
-    } catch {}
+  try {
+    const rawPub = secureStorage.getItem('master_published_test_ids');
+    if (rawPub) {
+      const arr = JSON.parse(rawPub);
+      if (Array.isArray(arr) && arr.includes(t.id)) return false;
+    }
+  } catch {}
 
-    try {
-      const rawBatchTests = localStorage.getItem('elevatelabs_batch_tests_v2');
-      if (rawBatchTests) {
-        const batchArr = JSON.parse(rawBatchTests);
-        if (Array.isArray(batchArr)) {
-          if (batchArr.some((bt: any) => bt.id === t.id || bt.testId === t.id)) {
-            return false;
-          }
+  try {
+    const rawBatchTests = secureStorage.getItem('elevatelabs_batch_tests_v2');
+    if (rawBatchTests) {
+      const batchArr = JSON.parse(rawBatchTests);
+      if (Array.isArray(batchArr)) {
+        if (batchArr.some((bt: any) => bt.id === t.id || bt.testId === t.id)) {
+          return false;
         }
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
   return true;
 }
@@ -182,11 +181,11 @@ export interface CachedAuthUser {
 }
 
 /**
- * Retrieves the cached auth user profile from localStorage for instantaneous hydration without auth flicker.
+ * Retrieves the cached auth user profile from Encrypted IndexedDB Vault for instantaneous hydration.
  */
 export function getCachedAuthUser(): CachedAuthUser | null {
   try {
-    const raw = localStorage.getItem(CACHED_AUTH_USER_KEY);
+    const raw = secureStorage.getItem(CACHED_AUTH_USER_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.uid === 'string' && parsed.uid.trim() !== '') {
@@ -194,23 +193,23 @@ export function getCachedAuthUser(): CachedAuthUser | null {
       }
     }
   } catch (err) {
-    console.warn('Failed to read cached auth user from localStorage:', err);
+    console.warn('Failed to read cached auth user from vault:', err);
   }
   return null;
 }
 
 /**
- * Persists or removes the cached auth user in localStorage.
+ * Persists or removes the cached auth user in Encrypted IndexedDB Vault.
  */
 export function setCachedAuthUser(user: CachedAuthUser | null): void {
   try {
     if (user && user.uid) {
-      localStorage.setItem(CACHED_AUTH_USER_KEY, JSON.stringify(user));
+      secureStorage.setItem(CACHED_AUTH_USER_KEY, JSON.stringify(user));
     } else {
-      localStorage.removeItem(CACHED_AUTH_USER_KEY);
+      secureStorage.removeItem(CACHED_AUTH_USER_KEY);
     }
   } catch (err) {
-    console.warn('Failed to save cached auth user to localStorage:', err);
+    console.warn('Failed to save cached auth user to vault:', err);
   }
 }
 
@@ -276,17 +275,15 @@ export function loadScopedChatSessions(userId?: string | null): any[] {
     });
   }
 
-  if (typeof localStorage !== 'undefined') {
-    try {
-      const { chatSessionsKey } = getScopedStorageKeys(effectiveUid);
-      // For guest users, inspect guest key and any legacy keys. For logged-in users, inspect ONLY their scoped key.
-      const keysToInspect = isGuest
-        ? [chatSessionsKey, 'gemini_chat_sessions_v3', 'gemini_chat_sessions_v2', 'gemini_chat_sessions_v1']
-        : [chatSessionsKey];
+  try {
+    const { chatSessionsKey } = getScopedStorageKeys(effectiveUid);
+    const keysToInspect = isGuest
+      ? [chatSessionsKey, 'gemini_chat_sessions_v3', 'gemini_chat_sessions_v2', 'gemini_chat_sessions_v1']
+      : [chatSessionsKey];
 
-      for (const key of keysToInspect) {
-        if (!key) continue;
-        const raw = localStorage.getItem(key);
+    for (const key of keysToInspect) {
+      if (!key) continue;
+      const raw = secureStorage.getItem(key);
         if (raw) {
           try {
             const parsed = JSON.parse(raw);
@@ -331,9 +328,8 @@ export function loadScopedChatSessions(userId?: string | null): any[] {
           setInMemoryChatSessions(effectiveUid, allMerged);
         }
       }).catch(() => {});
-    } catch (err) {
-      console.warn('Failed to load scoped chat sessions from storage:', err);
-    }
+  } catch (err) {
+    console.warn('Failed to load scoped chat sessions from storage:', err);
   }
 
   const allMerged = Array.from(sessionMap.values())
@@ -447,56 +443,16 @@ export function freeUpLocalStorageQuota(userId?: string | null): void {
  * Safely writes a key-value pair to localStorage with automatic quota management,
  * LRU pruning, and graceful fallback when QuotaExceededError is encountered.
  */
-export function safeSetItem(key: string, value: string, userId?: string | null): boolean {
-  if (typeof localStorage === 'undefined' || !key) return false;
+export function safeSetItem(key: string, value: string, _userId?: string | null): boolean {
+  if (!key) return false;
   try {
-    localStorage.setItem(key, value);
+    secureStorage.setItem(key, value);
     return true;
-  } catch (err: any) {
-    if (
-      err?.name === 'QuotaExceededError' ||
-      err?.code === 22 ||
-      err?.code === 1014 ||
-      String(err).includes('quota') ||
-      String(err).includes('exceeded')
-    ) {
-      freeUpLocalStorageQuota(userId);
-      try {
-        localStorage.setItem(key, value);
-        return true;
-      } catch {
-        try {
-          const removablePrefixes = [
-            'math_mock_tests_account_',
-            'math_mock_attempts_account_',
-            'smart_coordinator_v1_write_queue',
-            'chat_sessions_scoped_'
-          ];
-          for (let i = localStorage.length - 1; i >= 0; i--) {
-            const k = localStorage.key(i);
-            if (k && k !== key && removablePrefixes.some((p) => k.startsWith(p))) {
-              const raw = localStorage.getItem(k);
-              if (raw && raw.length > 30000) {
-                localStorage.removeItem(k);
-              }
-            }
-          }
-          localStorage.setItem(key, value);
-          return true;
-        } catch {
-          return false;
-        }
-      }
-    }
+  } catch {
     return false;
   }
 }
 
-/**
- * Saves chat sessions strictly scoped to the active account or guest storage.
- * Dual-persists to High-Capacity IndexedDB (L2) and localStorage mirror for the target user only.
- * Preserves all complete conversation messages without truncation.
- */
 export function saveScopedChatSessions(userId: string | null | undefined, sessions: any[]): void {
   if (!Array.isArray(sessions)) return;
 
@@ -506,28 +462,17 @@ export function saveScopedChatSessions(userId: string | null | undefined, sessio
   // 1. Update in-memory cache for this scope only
   setInMemoryChatSessions(effectiveUid, sessions);
 
-  // 2. Persist to High-Capacity IndexedDB for this scope only
+  // 2. Persist to High-Capacity Encrypted IndexedDB for this scope only
   putAllChatSessionsToIndexedDB(effectiveUid, sessions).catch((err) => {
     console.warn('Failed to save chat sessions to IndexedDB:', err);
   });
 
-  // 3. Mirror to localStorage for this scope only
-  if (typeof localStorage === 'undefined') return;
+  // 3. Mirror to Encrypted Vault for instant frame-0 reads
   try {
     const { chatSessionsKey } = getScopedStorageKeys(effectiveUid);
-    const serialized = JSON.stringify(sessions);
-    try {
-      localStorage.setItem(chatSessionsKey, serialized);
-    } catch {
-      freeUpLocalStorageQuota(effectiveUid);
-      try {
-        localStorage.setItem(chatSessionsKey, serialized);
-      } catch {
-        // If localStorage is completely full, IndexedDB safely holds the full data
-      }
-    }
+    secureStorage.setItem(chatSessionsKey, JSON.stringify(sessions));
   } catch (err) {
-    console.warn('Failed to mirror chat sessions to localStorage:', err);
+    console.warn('Failed to mirror chat sessions to Encrypted Vault:', err);
   }
 
   if (typeof window !== 'undefined') {
@@ -542,14 +487,11 @@ export const GLOBAL_DELETED_TESTS_KEY = 'math_mock_deleted_tests_global';
  */
 export function getAllDeletedTestIds(userId?: string | null): Set<string> {
   const ids = new Set<string>();
-  if (typeof localStorage === 'undefined') return ids;
-
   const isGuest = !userId || userId === 'guest-user' || userId === 'anonymous';
 
-  // 1. Account scope (only when user is authenticated)
   if (!isGuest && typeof userId === 'string' && userId.trim() !== '') {
     try {
-      const userRaw = localStorage.getItem(`math_mock_deleted_tests_account_${userId.trim()}`);
+      const userRaw = secureStorage.getItem(`math_mock_deleted_tests_account_${userId.trim()}`);
       if (userRaw) {
         JSON.parse(userRaw).forEach((id: string) => {
           if (id) ids.add(id);
@@ -557,9 +499,8 @@ export function getAllDeletedTestIds(userId?: string | null): Set<string> {
       }
     } catch {}
   } else {
-    // 2. Guest / unauthenticated scope (only when in guest mode)
     try {
-      const guestRaw = localStorage.getItem(GUEST_STORAGE_DELETED_TESTS_KEY);
+      const guestRaw = secureStorage.getItem(GUEST_STORAGE_DELETED_TESTS_KEY);
       if (guestRaw) {
         JSON.parse(guestRaw).forEach((id: string) => {
           if (id) ids.add(id);
@@ -568,9 +509,8 @@ export function getAllDeletedTestIds(userId?: string | null): Set<string> {
     } catch {}
   }
 
-  // 3. Global deleted tests scope (for system sample tests)
   try {
-    const globalRaw = localStorage.getItem(GLOBAL_DELETED_TESTS_KEY);
+    const globalRaw = secureStorage.getItem(GLOBAL_DELETED_TESTS_KEY);
     if (globalRaw) {
       JSON.parse(globalRaw).forEach((id: string) => {
         if (id) ids.add(id);
@@ -581,26 +521,21 @@ export function getAllDeletedTestIds(userId?: string | null): Set<string> {
   return ids;
 }
 
-/**
- * Records a deleted test ID in scoped storage, and purges it directly from all test caches.
- */
 export function markTestAsDeletedInScopedStorage(userId: string | null | undefined, testId: string): void {
-  if (!testId || typeof localStorage === 'undefined') return;
+  if (!testId) return;
   try {
     const isAuthenticUser = Boolean(userId && typeof userId === 'string' && userId.trim() !== '' && userId !== 'guest-user' && userId !== 'anonymous');
 
-    // 1. Store in user account deleted set if authenticated
     if (isAuthenticUser) {
       const userKey = `math_mock_deleted_tests_account_${userId!.trim()}`;
-      const userRaw = localStorage.getItem(userKey);
+      const userRaw = secureStorage.getItem(userKey);
       const userIds: string[] = userRaw ? JSON.parse(userRaw) : [];
       if (!userIds.includes(testId)) {
         userIds.push(testId);
         safeSetItem(userKey, JSON.stringify(userIds), userId);
       }
     } else {
-      // 2. Store in guest deleted set ONLY when in guest mode
-      const guestRaw = localStorage.getItem(GUEST_STORAGE_DELETED_TESTS_KEY);
+      const guestRaw = secureStorage.getItem(GUEST_STORAGE_DELETED_TESTS_KEY);
       const guestIds: string[] = guestRaw ? JSON.parse(guestRaw) : [];
       if (!guestIds.includes(testId)) {
         guestIds.push(testId);
@@ -608,9 +543,8 @@ export function markTestAsDeletedInScopedStorage(userId: string | null | undefin
       }
     }
 
-    // 3. Store in global device-wide deleted set ONLY for system sample tests
     if (testId.startsWith('sample-') || testId.startsWith('math-')) {
-      const globalRaw = localStorage.getItem(GLOBAL_DELETED_TESTS_KEY);
+      const globalRaw = secureStorage.getItem(GLOBAL_DELETED_TESTS_KEY);
       const globalIds: string[] = globalRaw ? JSON.parse(globalRaw) : [];
       if (!globalIds.includes(testId)) {
         globalIds.push(testId);
@@ -618,14 +552,12 @@ export function markTestAsDeletedInScopedStorage(userId: string | null | undefin
       }
     }
 
-    // 4. Actively purge the test from memory and IndexedDB for the target user ONLY
     deleteTestFromIndexedDB(userId, testId).catch(() => {});
     saveDeletedTestIdsToIndexedDB(userId, getAllDeletedTestIds(userId)).catch(() => {});
 
-    // 5. Actively purge the test from the target scope's localStorage array only
     const targetKey = isAuthenticUser ? `math_mock_tests_account_${userId!.trim()}` : GUEST_STORAGE_TESTS_KEY;
     try {
-      const raw = localStorage.getItem(targetKey);
+      const raw = secureStorage.getItem(targetKey);
       if (raw) {
         const list: MathTest[] = JSON.parse(raw);
         if (Array.isArray(list)) {
@@ -643,11 +575,8 @@ export function markTestAsDeletedInScopedStorage(userId: string | null | undefin
   }
 }
 
-/**
- * Unmarks a test ID from deleted storage (e.g. when recreating or editing a test).
- */
 export function unmarkTestAsDeletedInScopedStorage(userId: string | null | undefined, testId: string): void {
-  if (!testId || typeof localStorage === 'undefined') return;
+  if (!testId) return;
   try {
     const keys = [
       GLOBAL_DELETED_TESTS_KEY,
@@ -657,11 +586,11 @@ export function unmarkTestAsDeletedInScopedStorage(userId: string | null | undef
 
     keys.forEach((k) => {
       try {
-        const raw = localStorage.getItem(k);
+        const raw = secureStorage.getItem(k);
         if (raw) {
           const ids: string[] = JSON.parse(raw);
           const updated = ids.filter((id) => id !== testId);
-          localStorage.setItem(k, JSON.stringify(updated));
+          secureStorage.setItem(k, JSON.stringify(updated));
         }
       } catch {}
     });
@@ -672,20 +601,14 @@ export function unmarkTestAsDeletedInScopedStorage(userId: string | null | undef
   }
 }
 
-/**
- * Returns deleted chat session IDs scoped to the specified user or guest storage.
- */
 export function getAllDeletedChatSessionIds(userId?: string | null): Set<string> {
   const ids = new Set<string>();
-  if (typeof localStorage === 'undefined') return ids;
-
   const isGuest = !userId || userId === 'guest-user' || userId === 'anonymous';
   const effectiveUid = isGuest ? null : userId.trim();
 
-  // 1. Account scope if authenticated
   if (!isGuest && effectiveUid) {
     try {
-      const userRaw = localStorage.getItem(`gemini_math_deleted_chat_sessions_account_${effectiveUid}`);
+      const userRaw = secureStorage.getItem(`gemini_math_deleted_chat_sessions_account_${effectiveUid}`);
       if (userRaw) {
         JSON.parse(userRaw).forEach((id: string) => {
           if (id) ids.add(id);
@@ -693,9 +616,8 @@ export function getAllDeletedChatSessionIds(userId?: string | null): Set<string>
       }
     } catch {}
   } else {
-    // 2. Guest scope if unauthenticated
     try {
-      const guestRaw = localStorage.getItem(GUEST_STORAGE_DELETED_CHAT_SESSIONS_KEY);
+      const guestRaw = secureStorage.getItem(GUEST_STORAGE_DELETED_CHAT_SESSIONS_KEY);
       if (guestRaw) {
         JSON.parse(guestRaw).forEach((id: string) => {
           if (id) ids.add(id);
@@ -707,40 +629,33 @@ export function getAllDeletedChatSessionIds(userId?: string | null): Set<string>
   return ids;
 }
 
-/**
- * Marks a chat session as permanently deleted strictly within the target scope and purges it from caches/storage.
- */
 export function markChatSessionAsDeletedInScopedStorage(userId: string | null | undefined, sessionId: string): void {
-  if (!sessionId || typeof localStorage === 'undefined') return;
+  if (!sessionId) return;
   const isGuest = !userId || userId === 'guest-user' || userId === 'anonymous';
   const effectiveUid = isGuest ? null : userId.trim();
 
   try {
     const { deletedChatSessionsKey, chatSessionsKey } = getScopedStorageKeys(effectiveUid);
 
-    // 1. Record in target scoped deleted set
-    const raw = localStorage.getItem(deletedChatSessionsKey);
+    const raw = secureStorage.getItem(deletedChatSessionsKey);
     const ids: string[] = raw ? JSON.parse(raw) : [];
     if (!ids.includes(sessionId)) {
       ids.push(sessionId);
-      localStorage.setItem(deletedChatSessionsKey, JSON.stringify(ids));
+      secureStorage.setItem(deletedChatSessionsKey, JSON.stringify(ids));
     }
 
-    // 2. Remove from in-memory cache for this scope only
     const inMem = getInMemoryChatSessions(effectiveUid) || [];
     setInMemoryChatSessions(effectiveUid, inMem.filter((s: any) => s.id !== sessionId));
 
-    // 3. Delete from IndexedDB for this scope only
     deleteChatSessionFromIndexedDB(effectiveUid, sessionId).catch(() => {});
 
-    // 4. Actively purge from scoped localStorage
     try {
-      const scopedRaw = localStorage.getItem(chatSessionsKey);
+      const scopedRaw = secureStorage.getItem(chatSessionsKey);
       if (scopedRaw) {
         const list = JSON.parse(scopedRaw);
         if (Array.isArray(list)) {
           const filtered = list.filter((s: any) => s && s.id !== sessionId);
-          localStorage.setItem(chatSessionsKey, JSON.stringify(filtered));
+          secureStorage.setItem(chatSessionsKey, JSON.stringify(filtered));
         }
       }
     } catch {}
@@ -753,38 +668,31 @@ export function markChatSessionAsDeletedInScopedStorage(userId: string | null | 
   }
 }
 
-/**
- * Unmarks a chat session ID from deleted storage (e.g. when creating a new session).
- */
 export function unmarkChatSessionAsDeletedInScopedStorage(userId: string | null | undefined, sessionId: string): void {
-  if (!sessionId || typeof localStorage === 'undefined') return;
+  if (!sessionId) return;
   const isGuest = !userId || userId === 'guest-user' || userId === 'anonymous';
   const effectiveUid = isGuest ? null : userId.trim();
 
   try {
     const { deletedChatSessionsKey } = getScopedStorageKeys(effectiveUid);
-    const raw = localStorage.getItem(deletedChatSessionsKey);
+    const raw = secureStorage.getItem(deletedChatSessionsKey);
     if (raw) {
       const ids: string[] = JSON.parse(raw);
       const updated = ids.filter((id) => id !== sessionId);
-      localStorage.setItem(deletedChatSessionsKey, JSON.stringify(updated));
+      secureStorage.setItem(deletedChatSessionsKey, JSON.stringify(updated));
     }
   } catch (err) {
     console.warn('Failed to unmark chat session as deleted in scoped storage:', err);
   }
 }
 
-/**
- * Clears all deleted chat session IDs for fresh start in target scope.
- */
 export function clearAllDeletedChatSessionIds(userId?: string | null): void {
-  if (typeof localStorage === 'undefined') return;
   const isGuest = !userId || userId === 'guest-user' || userId === 'anonymous';
   const effectiveUid = isGuest ? null : userId.trim();
 
   try {
     const { deletedChatSessionsKey } = getScopedStorageKeys(effectiveUid);
-    localStorage.removeItem(deletedChatSessionsKey);
+    secureStorage.removeItem(deletedChatSessionsKey);
   } catch {}
 }
 
@@ -837,7 +745,7 @@ export function loadScopedTests(userId?: string | null): MathTest[] {
 
     let masterPublishedIds = new Set<string>();
     try {
-      const rawPub = localStorage.getItem('master_published_test_ids');
+      const rawPub = secureStorage.getItem('master_published_test_ids');
       if (rawPub) {
         const arr = JSON.parse(rawPub);
         if (Array.isArray(arr)) masterPublishedIds = new Set(arr);
@@ -857,8 +765,8 @@ export function loadScopedTests(userId?: string | null): MathTest[] {
       setInMemoryTests(userId, []);
       try {
         const { testsKey } = getScopedStorageKeys(userId);
-        localStorage.setItem(testsKey, JSON.stringify([]));
-        localStorage.removeItem(LEGACY_STORAGE_TESTS_KEY);
+        secureStorage.setItem(testsKey, JSON.stringify([]));
+        secureStorage.removeItem(LEGACY_STORAGE_TESTS_KEY);
       } catch {}
       return [];
     }
@@ -902,9 +810,9 @@ export function loadScopedTests(userId?: string | null): MathTest[] {
       }
     }).catch(() => {});
 
-    // 3. Fallback to localStorage bootstrap cache for initial frame 0 render
+    // 3. Fallback to Encrypted Vault bootstrap cache
     const { testsKey } = getScopedStorageKeys(userId);
-    let cached = localStorage.getItem(testsKey);
+    const cached = secureStorage.getItem(testsKey);
 
     if (cached) {
       const parsed = JSON.parse(cached);
@@ -950,7 +858,7 @@ export function saveScopedTests(userId: string | null | undefined, tests: MathTe
     
     let masterPublishedIds = new Set<string>();
     try {
-      const rawPub = localStorage.getItem('master_published_test_ids');
+      const rawPub = secureStorage.getItem('master_published_test_ids');
       if (rawPub) {
         const arr = JSON.parse(rawPub);
         if (Array.isArray(arr)) masterPublishedIds = new Set(arr);
@@ -986,17 +894,10 @@ export function saveScopedTests(userId: string | null | undefined, tests: MathTe
       console.warn('IndexedDB putAllTestsToIndexedDB error:', err);
     });
 
-    // 3. Best-effort mirror to localStorage for instantaneous frame-0 bootstrap
+    // 3. Mirror to Encrypted Vault for instantaneous frame-0 bootstrap
     try {
-      localStorage.setItem(testsKey, JSON.stringify(safeTests));
-    } catch {
-      freeUpLocalStorageQuota(userId);
-      try {
-        localStorage.setItem(testsKey, JSON.stringify(safeTests));
-      } catch {
-        // Safe to ignore quota exceeded here because IndexedDB holds the complete data!
-      }
-    }
+      secureStorage.setItem(testsKey, JSON.stringify(safeTests));
+    } catch {}
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('tests-updated', { detail: { userId, source: 'saveScopedTests' } }));
@@ -1115,21 +1016,17 @@ export function loadScopedAttempts(userId?: string | null): TestAttempt[] {
       }
     }).catch(() => {});
 
-    // 3. Fallback to localStorage bootstrap cache for initial render
+    // 3. Fallback to Encrypted Vault bootstrap cache for initial render
     const { attemptsKey } = getScopedStorageKeys(userId);
-    let cached: string | null = null;
-    if (typeof window !== 'undefined' && window.localStorage) {
-      cached = localStorage.getItem(attemptsKey);
+    let cached: string | null = secureStorage.getItem(attemptsKey);
 
-      // If guest storage is empty, attempt one-time migration from legacy key
-      if (!cached && isGuest) {
-        const legacy = localStorage.getItem(LEGACY_STORAGE_ATTEMPTS_KEY);
-        if (legacy) {
-          cached = legacy;
-          try {
-            localStorage.setItem(GUEST_STORAGE_ATTEMPTS_KEY, legacy);
-          } catch {}
-        }
+    if (!cached && isGuest) {
+      const legacy = secureStorage.getItem(LEGACY_STORAGE_ATTEMPTS_KEY);
+      if (legacy) {
+        cached = legacy;
+        try {
+          secureStorage.setItem(GUEST_STORAGE_ATTEMPTS_KEY, legacy);
+        } catch {}
       }
     }
 
@@ -1147,7 +1044,7 @@ export function loadScopedAttempts(userId?: string | null): TestAttempt[] {
         const { pruned, removedAttemptIds } = pruneAttemptsToFirstAndLast(rawAttempts);
         if (removedAttemptIds.length > 0) {
           try {
-            localStorage.setItem(attemptsKey, JSON.stringify(pruned));
+            secureStorage.setItem(attemptsKey, JSON.stringify(pruned));
           } catch {}
         }
         return pruned;
@@ -1197,25 +1094,10 @@ export function saveScopedAttempts(userId: string | null | undefined, attempts: 
       console.warn('IndexedDB putAllAttemptsToIndexedDB error:', err);
     });
 
-    // 3. Best-effort mirror to localStorage (lightened version to avoid localStorage quota crash)
-    const lightened = pruned.map((att) => {
-      if (att.omrScannedImageUrl && att.omrScannedImageUrl.length > 500000) {
-        const { omrScannedImageUrl, ...rest } = att;
-        return rest as TestAttempt;
-      }
-      return att;
-    });
-
+    // 3. Mirror full records (including OMR sheets!) to Encrypted Vault without truncation
     try {
-      localStorage.setItem(attemptsKey, JSON.stringify(lightened));
-    } catch {
-      freeUpLocalStorageQuota(userId);
-      try {
-        localStorage.setItem(attemptsKey, JSON.stringify(lightened.slice(0, 10)));
-      } catch {
-        // Safe to ignore because IndexedDB holds authoritative data!
-      }
-    }
+      secureStorage.setItem(attemptsKey, JSON.stringify(pruned));
+    } catch {}
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('attempts-updated', { detail: { userId, source: 'saveScopedAttempts' } }));
@@ -1262,7 +1144,7 @@ export function loadAllScopedActiveSessions(userId?: string | null): Record<stri
     };
 
     // 1. Read from multi-session map
-    const rawMap = localStorage.getItem(activeSessionsMapKey);
+    const rawMap = secureStorage.getItem(activeSessionsMapKey);
     if (rawMap) {
       try {
         const parsed = JSON.parse(rawMap);
@@ -1281,7 +1163,7 @@ export function loadAllScopedActiveSessions(userId?: string | null): Record<stri
     }
 
     // 2. Backward compatibility: Read legacy single session key if present
-    const rawLegacy = localStorage.getItem(activeSessionKey);
+    const rawLegacy = secureStorage.getItem(activeSessionKey);
     if (rawLegacy) {
       try {
         const legacySess = JSON.parse(rawLegacy) as ActiveTestSession;
@@ -1291,16 +1173,16 @@ export function loadAllScopedActiveSessions(userId?: string | null): Record<stri
             needsResave = true;
           }
         } else {
-          localStorage.removeItem(activeSessionKey);
+          secureStorage.removeItem(activeSessionKey);
         }
       } catch {
-        localStorage.removeItem(activeSessionKey);
+        secureStorage.removeItem(activeSessionKey);
       }
     }
 
     if (needsResave && rawMap) {
       try {
-        localStorage.setItem(activeSessionsMapKey, JSON.stringify(sessionsMap));
+        secureStorage.setItem(activeSessionsMapKey, JSON.stringify(sessionsMap));
       } catch {}
     }
 
@@ -1328,16 +1210,11 @@ export function saveAllScopedActiveSessions(
       console.warn('IndexedDB putActiveSessionsToIndexedDB error:', err);
     });
 
-    // 3. Mirror to localStorage
+    // 3. Mirror to Encrypted Vault
     const { activeSessionsMapKey } = getScopedStorageKeys(userId);
     try {
-      localStorage.setItem(activeSessionsMapKey, JSON.stringify(sessionsMap));
-    } catch {
-      freeUpLocalStorageQuota(userId);
-      try {
-        localStorage.setItem(activeSessionsMapKey, JSON.stringify(sessionsMap));
-      } catch {}
-    }
+      secureStorage.setItem(activeSessionsMapKey, JSON.stringify(sessionsMap));
+    } catch {}
   } catch (err) {
     console.warn('Failed to save active test sessions:', err);
   }
@@ -1398,7 +1275,7 @@ export function saveScopedActiveSession(
 
       const { activeSessionKey } = getScopedStorageKeys(userId);
       try {
-        localStorage.setItem(activeSessionKey, JSON.stringify(session));
+        secureStorage.setItem(activeSessionKey, JSON.stringify(session));
       } catch {}
     } else if (targetTestId) {
       // Clear this specific test session
@@ -1408,24 +1285,18 @@ export function saveScopedActiveSession(
       setInMemoryActiveSessions(userId, {});
       clearActiveSessionInIndexedDB(userId, null).catch(() => {});
       const { activeSessionsMapKey, activeSessionKey } = getScopedStorageKeys(userId);
-      localStorage.removeItem(activeSessionsMapKey);
-      localStorage.removeItem(activeSessionKey);
+      secureStorage.removeItem(activeSessionsMapKey);
+      secureStorage.removeItem(activeSessionKey);
     }
   } catch (err) {
     console.warn('Failed to save active test session:', err);
   }
 }
 
-/**
- * Clears active running test session scoped to current user or guest storage.
- * If testId is provided, clears only that specific test's session across both scoped and guest stores.
- * If testId is omitted, clears all active sessions.
- */
 export function clearScopedActiveSession(userId?: string | null, testId?: string | null): void {
   try {
     const targetTestId = testId?.trim();
 
-    // 1. Clear in memory and IndexedDB
     clearActiveSessionInIndexedDB(userId, targetTestId || null).catch(() => {});
     if (userId) {
       clearActiveSessionInIndexedDB(null, targetTestId || null).catch(() => {});
@@ -1439,38 +1310,36 @@ export function clearScopedActiveSession(userId?: string | null, testId?: string
       setInMemoryActiveSessions(userId, {});
     }
 
-    // 2. Clear in localStorage
     const cleanKeysList = [
       getScopedStorageKeys(userId),
-      getScopedStorageKeys(null), // Also check guest keys
+      getScopedStorageKeys(null),
     ];
 
     if (targetTestId) {
       cleanKeysList.forEach(({ activeSessionsMapKey, activeSessionKey }) => {
         try {
-          const raw = localStorage.getItem(activeSessionsMapKey);
+          const raw = secureStorage.getItem(activeSessionsMapKey);
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object' && parsed[targetTestId]) {
               delete parsed[targetTestId];
-              localStorage.setItem(activeSessionsMapKey, JSON.stringify(parsed));
+              secureStorage.setItem(activeSessionsMapKey, JSON.stringify(parsed));
             }
           }
 
-          // Check single key
-          const legacyRaw = localStorage.getItem(activeSessionKey);
+          const legacyRaw = secureStorage.getItem(activeSessionKey);
           if (legacyRaw) {
             const parsedLegacy = JSON.parse(legacyRaw);
             if (parsedLegacy && parsedLegacy.testId === targetTestId) {
-              localStorage.removeItem(activeSessionKey);
+              secureStorage.removeItem(activeSessionKey);
             }
           }
         } catch {}
       });
     } else {
       cleanKeysList.forEach(({ activeSessionsMapKey, activeSessionKey }) => {
-        localStorage.removeItem(activeSessionsMapKey);
-        localStorage.removeItem(activeSessionKey);
+        secureStorage.removeItem(activeSessionsMapKey);
+        secureStorage.removeItem(activeSessionKey);
       });
     }
   } catch (err) {
@@ -1536,13 +1405,13 @@ export async function loadFullTestOnDemand(
     }
   }
 
-  // 1b. Check local batch test cache if batchId is provided or detected
-  if (!forceFresh && typeof localStorage !== 'undefined') {
+  // 1b. Check Encrypted Vault batch test cache if batchId is provided or detected
+  if (!forceFresh) {
     try {
-      const activeBatch = batchId || localStorage.getItem('math_mock_selected_batch_id');
+      const activeBatch = batchId || secureStorage.getItem('math_mock_selected_batch_id');
       if (activeBatch) {
         const batchKey = `batch_${activeBatch.trim()}_test_${cleanId}`;
-        const raw = localStorage.getItem(batchKey);
+        const raw = secureStorage.getItem(batchKey);
         if (raw) {
           const parsed = JSON.parse(raw);
           const parsedTime = parsed?.updatedAt ? new Date(parsed.updatedAt).getTime() : 0;
@@ -1645,17 +1514,12 @@ export function getLocalDataStorageStats(userId?: string | null): {
   const sessions = loadAllScopedActiveSessions(userId);
 
   let approxSizeBytes = 0;
-  if (typeof localStorage !== 'undefined') {
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('math_mock_')) {
-          const val = localStorage.getItem(key);
-          approxSizeBytes += (key.length + (val?.length || 0)) * 2;
-        }
-      }
-    } catch {}
-  }
+  try {
+    for (const key of secureStorage.keys('math_mock_')) {
+      const val = secureStorage.getItem(key);
+      approxSizeBytes += (key.length + (val?.length || 0)) * 2;
+    }
+  } catch {}
 
   return {
     testsCount: tests.length,
@@ -1703,15 +1567,13 @@ export async function exportAllLocalDataAsJson(userId?: string | null): Promise<
   let theme = 'light';
   let geminiSettings: any = null;
   let uiScale: any = null;
-  if (typeof localStorage !== 'undefined') {
-    try {
-      theme = localStorage.getItem('math_mock_theme_v1') || 'light';
-      const rawSettings = localStorage.getItem('gemini_user_settings_v1');
-      if (rawSettings) geminiSettings = JSON.parse(rawSettings);
-      const rawScale = localStorage.getItem('mockmc_ui_scale_config');
-      if (rawScale) uiScale = JSON.parse(rawScale);
-    } catch {}
-  }
+  try {
+    theme = secureStorage.getItem('math_mock_theme_v1') || 'light';
+    const rawSettings = secureStorage.getItem('gemini_user_settings_v1');
+    if (rawSettings) geminiSettings = JSON.parse(rawSettings);
+    const rawScale = secureStorage.getItem('mockmc_ui_scale_config');
+    if (rawScale) uiScale = JSON.parse(rawScale);
+  } catch {}
 
   const payload = {
     version: '2.0',
@@ -1980,7 +1842,7 @@ export async function importAllLocalDataFromJson(
       try {
         const { theme, geminiSettings, uiScale } = parsed.preferences;
         if (theme && (theme === 'dark' || theme === 'light')) {
-          localStorage.setItem('math_mock_theme_v1', theme);
+          secureStorage.setItem('math_mock_theme_v1', theme);
           if (theme === 'dark') {
             document.documentElement.classList.add('dark');
           } else {
@@ -1988,10 +1850,10 @@ export async function importAllLocalDataFromJson(
           }
         }
         if (geminiSettings) {
-          localStorage.setItem('gemini_user_settings_v1', JSON.stringify(geminiSettings));
+          secureStorage.setItem('gemini_user_settings_v1', JSON.stringify(geminiSettings));
         }
         if (uiScale) {
-          localStorage.setItem('mockmc_ui_scale_config', JSON.stringify(uiScale));
+          secureStorage.setItem('mockmc_ui_scale_config', JSON.stringify(uiScale));
         }
       } catch (err) {
         console.warn('Failed to restore preferences:', err);
@@ -2058,16 +1920,11 @@ export async function importAllLocalDataFromJson(
  * Completely purges all local storage data, caches, and offline queues associated with a specific user ID.
  */
 export function wipeAllScopedUserDataFromLocalStorage(userId?: string | null): void {
-  if (typeof localStorage === 'undefined') return;
   try {
     const keysToRemove: string[] = [];
     const cleanUid = (userId && typeof userId === 'string') ? userId.trim() : null;
 
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key) continue;
-
-      // If user-specific key matches cleanUid
+    for (const key of secureStorage.keys()) {
       if (cleanUid && key.includes(cleanUid)) {
         keysToRemove.push(key);
       }
@@ -2115,15 +1972,14 @@ export function wipeAllScopedUserDataFromLocalStorage(userId?: string | null): v
     saveAllNotesToIDB([], true).catch(() => {});
     saveHtmlProjectsToIDB('mockmc_html_projects_guest', []).catch(() => {});
 
-    // Remove identified keys
     const uniqueKeys = Array.from(new Set(keysToRemove));
     uniqueKeys.forEach((k) => {
       try {
-        localStorage.removeItem(k);
+        secureStorage.removeItem(k);
       } catch {}
     });
   } catch (err) {
-    console.warn('Failed to wipe scoped user data from localStorage:', err);
+    console.warn('Failed to wipe scoped user data from Encrypted Vault:', err);
   }
 }
 
@@ -2146,15 +2002,13 @@ export function getCustomDataStats(userId?: string | null) {
   ).length;
 
   let notesCount = 0;
-  if (typeof localStorage !== 'undefined') {
-    try {
-      const raw = localStorage.getItem('mockmc_saved_notes_permanent');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) notesCount = parsed.length;
-      }
-    } catch {}
-  }
+  try {
+    const raw = secureStorage.getItem('mockmc_saved_notes_permanent');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) notesCount = parsed.length;
+    }
+  } catch {}
 
   let htmlProjectsCount = 0;
   let htmlNotesCount = 0;
@@ -2363,10 +2217,10 @@ export async function deleteCustomDataNotes(userId?: string | null): Promise<num
     const notes = await getAllNotesFromIDB();
     count = notes.length;
     await saveAllNotesToIDB([], true);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('mockmc_saved_notes_permanent');
-      localStorage.removeItem('mockmc_saved_notes');
-    }
+    try {
+      secureStorage.removeItem('mockmc_saved_notes_permanent');
+      secureStorage.removeItem('mockmc_saved_notes');
+    } catch {}
     const effectiveUid = userId || auth.currentUser?.uid;
     if (effectiveUid && effectiveUid !== 'guest-user' && effectiveUid !== 'anonymous') {
       try {
@@ -2616,11 +2470,9 @@ export async function executeGuestToAccountMigration(
     }
   }
 
-  // Record migration completion flag in localStorage
+  // Record migration completion flag in Encrypted Vault
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`mockmc_guest_migrated_to_${targetUid}`, now);
-    }
+    secureStorage.setItem(`mockmc_guest_migrated_to_${targetUid}`, now);
   } catch {}
 
   // Dispatch broadcast event for all UI subscribers

@@ -91,6 +91,7 @@ import { RootErrorBoundary } from './components/RootErrorBoundary.tsx';
 import './index.css';
 import { registerServiceWorker } from './serviceWorkerRegistration';
 import { applyM3ThemeToDOM } from './lib/m3Theme';
+import { initSecureVault, flushSecureVaultWrites } from './lib/secureStorage';
 
 // Initialize dynamic M3 theme token variables
 applyM3ThemeToDOM();
@@ -98,14 +99,29 @@ applyM3ThemeToDOM();
 // Register Service Worker for Chrome PWA / WebAPK support
 registerServiceWorker();
 
-const rootElement = document.getElementById('root');
-if (rootElement) {
-  createRoot(rootElement).render(
-    <StrictMode>
-      <RootErrorBoundary>
-        <App />
-      </RootErrorBoundary>
-    </StrictMode>,
-  );
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    flushSecureVaultWrites().catch(() => {});
+  });
 }
+
+async function bootstrapApp() {
+  await Promise.race([
+    initSecureVault().catch(() => {}),
+    new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+  ]);
+
+  const rootElement = document.getElementById('root');
+  if (rootElement) {
+    createRoot(rootElement).render(
+      <StrictMode>
+        <RootErrorBoundary>
+          <App />
+        </RootErrorBoundary>
+      </StrictMode>,
+    );
+  }
+}
+
+void bootstrapApp();
 
