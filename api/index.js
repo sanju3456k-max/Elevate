@@ -5322,6 +5322,10 @@ async function getFcmAccessToken(sa) {
   };
   return cachedAccessToken.token;
 }
+router11.get("/web-config", (_req, res) => {
+  const vapidKey = (process.env.FIREBASE_WEB_VAPID_KEY || "").trim() || null;
+  res.json({ ok: true, vapidKey });
+});
 router11.post("/subscribe", async (req, res) => {
   try {
     const sa = getServiceAccount();
@@ -5377,48 +5381,84 @@ router11.post("/send", async (req, res) => {
       res.json({ ok: false, skipped: true, reason: "FIREBASE_SERVICE_ACCOUNT_JSON not configured" });
       return;
     }
-    const { title, body, topic = "all_users", data = {} } = req.body || {};
+    const { title, body, topic = "all_users", topics, data = {} } = req.body || {};
     if (!title || !body) {
       res.status(400).json({ error: "title and body are required" });
       return;
     }
-    const cleanTopic = String(topic).trim().replace(/[^a-zA-Z0-9-_.~%]/g, "_") || "all_users";
-    const accessToken = await getFcmAccessToken(sa);
-    const fcmRes = await fetch(
-      `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`
-        },
-        body: JSON.stringify({
-          message: {
-            topic: cleanTopic,
-            notification: {
-              title: String(title).slice(0, 120),
-              body: String(body).slice(0, 300)
-            },
-            data: Object.fromEntries(
-              Object.entries(data).map(([k, v]) => [String(k), String(v ?? "")])
-            ),
-            android: {
-              priority: "HIGH",
-              notification: {
-                channel_id: "elevate_updates",
-                sound: "default"
-              }
-            }
-          }
-        })
-      }
+    const rawTopicList = Array.isArray(topics) && topics.length > 0 ? topics : [topic];
+    const cleanTopics = Array.from(
+      new Set(
+        rawTopicList.map((t) => String(t || "").trim().replace(/[^a-zA-Z0-9-_.~%]/g, "_")).filter((t) => t.length > 0)
+      )
+    ).slice(0, 25);
+    if (cleanTopics.length === 0) {
+      cleanTopics.push("all_users");
+    }
+    const cleanTitle = String(title).slice(0, 120);
+    const cleanBody = String(body).slice(0, 300);
+    const stringData = Object.fromEntries(
+      Object.entries(data).map(([k, v]) => [String(k), String(v ?? "")])
     );
-    const result = await fcmRes.json().catch(() => ({}));
-    if (!fcmRes.ok) {
-      res.status(fcmRes.status).json({ error: "FCM send failed", details: result });
+    const linkParams = new URLSearchParams();
+    if (stringData.actionTab) linkParams.set("notifTab", stringData.actionTab);
+    if (stringData.batchId) linkParams.set("batchId", stringData.batchId);
+    if (stringData.testId) linkParams.set("testId", stringData.testId);
+    const webLink = linkParams.toString() ? `/?${linkParams.toString()}` : "/";
+    const accessToken = await getFcmAccessToken(sa);
+    const results = await Promise.all(
+      cleanTopics.map(async (targetTopic) => {
+        const fcmRes = await fetch(
+          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${accessToken}`
+            },
+            body: JSON.stringify({
+              message: {
+                topic: targetTopic,
+                notification: {
+                  title: cleanTitle,
+                  body: cleanBody
+                },
+                data: stringData,
+                android: {
+                  priority: "HIGH",
+                  notification: {
+                    channel_id: "elevate_updates",
+                    sound: "default"
+                  }
+                },
+                webpush: {
+                  headers: {
+                    Urgency: "high"
+                  },
+                  notification: {
+                    title: cleanTitle,
+                    body: cleanBody,
+                    icon: "/icon-192.png",
+                    badge: "/icon-192.png"
+                  },
+                  fcm_options: {
+                    link: webLink
+                  }
+                }
+              }
+            })
+          }
+        );
+        const result = await fcmRes.json().catch(() => ({}));
+        return { topic: targetTopic, ok: fcmRes.ok, status: fcmRes.status, result };
+      })
+    );
+    const failed = results.filter((r) => !r.ok);
+    if (failed.length === results.length) {
+      res.status(failed[0].status || 500).json({ error: "FCM send failed", details: failed[0].result });
       return;
     }
-    res.json({ ok: true, result });
+    res.json({ ok: true, sentTopics: results.filter((r) => r.ok).map((r) => r.topic), results });
   } catch (err) {
     console.warn("[Push] Send error:", err?.message || err);
     res.status(500).json({ error: err?.message || "Failed to send push notification" });

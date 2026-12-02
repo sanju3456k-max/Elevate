@@ -82,7 +82,15 @@ async function getFcmAccessToken(sa: ServiceAccountCreds): Promise<string> {
 }
 
 /**
- * Subscribe a device FCM token to one or more topics (e.g. all_users, batch_<id>).
+ * Public Web Push VAPID public key lookup (returns null if project uses Firebase default VAPID key).
+ */
+router.get("/web-config", (_req: Request, res: Response) => {
+  const vapidKey = (process.env.FIREBASE_WEB_VAPID_KEY || "").trim() || null;
+  res.json({ ok: true, vapidKey });
+});
+
+/**
+ * Subscribe a device FCM token (Android native or Web Push) to one or more topics (e.g. all_users, batch_<id>).
  */
 router.post("/subscribe", async (req: Request, res: Response) => {
   try {
@@ -152,10 +160,11 @@ router.post("/send", async (req: Request, res: Response) => {
       return;
     }
 
-    const { title, body, topic = "all_users", data = {} } = (req.body || {}) as {
+    const { title, body, topic = "all_users", topics, data = {} } = (req.body || {}) as {
       title?: string;
       body?: string;
       topic?: string;
+      topics?: string[];
       data?: Record<string, string>;
     };
 
@@ -164,45 +173,86 @@ router.post("/send", async (req: Request, res: Response) => {
       return;
     }
 
-    const cleanTopic = String(topic).trim().replace(/[^a-zA-Z0-9-_.~%]/g, "_") || "all_users";
-    const accessToken = await getFcmAccessToken(sa);
+    const rawTopicList = Array.isArray(topics) && topics.length > 0 ? topics : [topic];
+    const cleanTopics = Array.from(
+      new Set(
+        rawTopicList
+          .map((t) => String(t || "").trim().replace(/[^a-zA-Z0-9-_.~%]/g, "_"))
+          .filter((t) => t.length > 0)
+      )
+    ).slice(0, 25);
+    if (cleanTopics.length === 0) {
+      cleanTopics.push("all_users");
+    }
 
-    const fcmRes = await fetch(
-      `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          message: {
-            topic: cleanTopic,
-            notification: {
-              title: String(title).slice(0, 120),
-              body: String(body).slice(0, 300),
-            },
-            data: Object.fromEntries(
-              Object.entries(data).map(([k, v]) => [String(k), String(v ?? "")])
-            ),
-            android: {
-              priority: "HIGH",
-              notification: {
-                channel_id: "elevate_updates",
-                sound: "default",
-              },
-            },
-          },
-        }),
-      }
+    const cleanTitle = String(title).slice(0, 120);
+    const cleanBody = String(body).slice(0, 300);
+    const stringData = Object.fromEntries(
+      Object.entries(data).map(([k, v]) => [String(k), String(v ?? "")])
     );
 
-    const result = await fcmRes.json().catch(() => ({}));
-    if (!fcmRes.ok) {
-      res.status(fcmRes.status).json({ error: "FCM send failed", details: result });
+    const linkParams = new URLSearchParams();
+    if (stringData.actionTab) linkParams.set("notifTab", stringData.actionTab);
+    if (stringData.batchId) linkParams.set("batchId", stringData.batchId);
+    if (stringData.testId) linkParams.set("testId", stringData.testId);
+    const webLink = linkParams.toString() ? `/?${linkParams.toString()}` : "/";
+
+    const accessToken = await getFcmAccessToken(sa);
+
+    const results = await Promise.all(
+      cleanTopics.map(async (targetTopic) => {
+        const fcmRes = await fetch(
+          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({
+              message: {
+                topic: targetTopic,
+                notification: {
+                  title: cleanTitle,
+                  body: cleanBody,
+                },
+                data: stringData,
+                android: {
+                  priority: "HIGH",
+                  notification: {
+                    channel_id: "elevate_updates",
+                    sound: "default",
+                  },
+                },
+                webpush: {
+                  headers: {
+                    Urgency: "high",
+                  },
+                  notification: {
+                    title: cleanTitle,
+                    body: cleanBody,
+                    icon: "/icon-192.png",
+                    badge: "/icon-192.png",
+                  },
+                  fcm_options: {
+                    link: webLink,
+                  },
+                },
+              },
+            }),
+          }
+        );
+        const result = await fcmRes.json().catch(() => ({}));
+        return { topic: targetTopic, ok: fcmRes.ok, status: fcmRes.status, result };
+      })
+    );
+
+    const failed = results.filter((r) => !r.ok);
+    if (failed.length === results.length) {
+      res.status(failed[0].status || 500).json({ error: "FCM send failed", details: failed[0].result });
       return;
     }
-    res.json({ ok: true, result });
+    res.json({ ok: true, sentTopics: results.filter((r) => r.ok).map((r) => r.topic), results });
   } catch (err: any) {
     console.warn("[Push] Send error:", err?.message || err);
     res.status(500).json({ error: err?.message || "Failed to send push notification" });

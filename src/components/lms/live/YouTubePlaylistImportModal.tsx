@@ -943,13 +943,13 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
               ) : (
                 /* EXACT BATCHES FOLDER LIST (2-Col on md+, Full Width on Mobile, Soft Hover, Tinted Folder Circle) */
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 sm:gap-x-8 gap-y-1 max-w-6xl">
-                  {filteredPlaylists.map((pl) => {
+                  {filteredPlaylists.map((pl, plIdx) => {
                     const accent = getFolderAccentColor(pl.privacyStatus, pl.isUploads);
                     return (
                       <div
                         key={pl.playlistId}
                         onClick={() => void handleOpenOAuthPlaylist(pl)}
-                        className="py-3 sm:py-3.5 px-2.5 sm:px-3.5 rounded-2xl bg-transparent hover:bg-slate-50 dark:hover:bg-zinc-900/60 cursor-pointer transition-colors duration-150 flex items-center justify-between gap-3 group"
+                        className={`py-3 sm:py-3.5 px-2.5 sm:px-3.5 rounded-2xl bg-transparent hover:bg-slate-50 dark:hover:bg-zinc-900/60 cursor-pointer transition-colors duration-150 flex items-center justify-between gap-3 group ${plIdx >= 10 ? 'virtual-item-render' : ''}`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div
@@ -995,7 +995,7 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
             ) : (
               /* EXACT BATCHES VIDEO LIST ROWS (Full 16:9 Thumbnail Left + Title/Meta/Tags Middle + Action Right) */
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-6 gap-y-1.5 max-w-6xl">
-                {filteredItems.map((item) => {
+                {filteredItems.map((item, itemIdx) => {
                   const alreadyAdded = existingVideoIds?.has(item.videoId);
                   const isSelected = selectedIds.includes(item.videoId);
                   const isLive = item.liveBroadcastContent === 'live';
@@ -1013,6 +1013,8 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
                         }
                       }}
                       className={`group cursor-pointer transition-colors p-2.5 sm:p-3 rounded-2xl flex flex-row items-center justify-between gap-3 sm:gap-4 ${
+                        itemIdx >= 8 ? 'virtual-item-render' : ''
+                      } ${
                         isSelected
                           ? 'bg-[#d3e3fd]/55 dark:bg-[#0842a0]/30'
                           : 'bg-transparent hover:bg-slate-50 dark:hover:bg-zinc-900/60'
@@ -1024,6 +1026,8 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
                           <img
                             src={`https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`}
                             alt={item.title}
+                            loading={itemIdx >= 8 ? 'lazy' : 'eager'}
+                            decoding="async"
                             onError={handleThumbError}
                             className="w-full h-full object-cover"
                           />

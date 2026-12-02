@@ -1,5 +1,5 @@
 // Service Worker for Elevate Math Practice PWA (WebAPK Compliant)
-const CACHE_NAME = 'elevate-pwa-v18';
+const CACHE_NAME = 'elevate-pwa-v19';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -150,26 +150,33 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Handle notification click on Web / PWA
+// Handle notification click on Web / PWA (works both when tab is open and when app was closed)
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
+  const notifData = event.notification.data || {};
+  const params = new URLSearchParams();
+  if (notifData.actionTab) params.set('notifTab', String(notifData.actionTab));
+  if (notifData.batchId) params.set('batchId', String(notifData.batchId));
+  if (notifData.targetBatchId && !notifData.batchId) params.set('batchId', String(notifData.targetBatchId));
+  if (notifData.testId) params.set('testId', String(notifData.testId));
+  if (notifData.targetTestId && !notifData.testId) params.set('testId', String(notifData.targetTestId));
+  const query = params.toString();
+  const baseTargetUrl = notifData.url || '/';
+  const targetUrl = query
+    ? (baseTargetUrl.includes('?') ? `${baseTargetUrl}&${query}` : `${baseTargetUrl}?${query}`)
+    : baseTargetUrl;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // If a window is already open, focus it
       for (const client of clientList) {
         if (client.url && 'focus' in client) {
-          if (event.notification.data?.actionTab) {
-            client.postMessage({
-              type: 'NAVIGATE_NOTIFICATION',
-              payload: event.notification.data,
-            });
-          }
+          client.postMessage({
+            type: 'NAVIGATE_NOTIFICATION',
+            payload: notifData,
+          });
           return client.focus();
         }
       }
-      // Otherwise open a new window
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);
       }
@@ -177,18 +184,29 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// Handle push notification if web push payload arrives
+// Handle push notification when Web Push / FCM WebPush payload arrives (including when app is closed)
 self.addEventListener('push', (event) => {
   if (!event.data) return;
   try {
-    const data = event.data.json();
-    const title = data.title || 'Elevate Updates';
+    let raw = {};
+    try {
+      raw = event.data.json();
+    } catch {
+      raw = { title: 'Elevate Updates', body: event.data.text() };
+    }
+    const fcmNotif = raw.notification || {};
+    const customData = raw.data || {};
+    const title = fcmNotif.title || raw.title || customData.title || 'Elevate Updates';
+    const body = fcmNotif.body || raw.body || customData.body || '';
+    const link = (raw.fcmOptions && raw.fcmOptions.link) || fcmNotif.click_action || customData.url || '/';
+    const mergedData = { ...customData, url: link };
+
     const options = {
-      body: data.body || '',
-      icon: data.icon || '/icon-192.png',
-      badge: data.badge || '/icon-192.png',
-      tag: data.tag || `elevate-${Date.now()}`,
-      data: data.data || {},
+      body,
+      icon: fcmNotif.icon || raw.icon || '/icon-192.png',
+      badge: fcmNotif.badge || raw.badge || '/icon-192.png',
+      tag: raw.fcmMessageId || raw.tag || `elevate-${Date.now()}`,
+      data: mergedData,
       vibrate: [200, 100, 200],
     };
     event.waitUntil(self.registration.showNotification(title, options));

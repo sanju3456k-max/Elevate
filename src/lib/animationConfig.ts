@@ -61,6 +61,28 @@ export const studioTransitionMicro = {
   ease: EASING_STANDARD,
 };
 
+// Physics-based spring transitions (GPU compositor transform & opacity only)
+export const studioSpringDrawer = {
+  type: 'spring' as const,
+  stiffness: 420,
+  damping: 38,
+  mass: 0.85,
+};
+
+export const studioSpringModal = {
+  type: 'spring' as const,
+  stiffness: 460,
+  damping: 34,
+  mass: 0.8,
+};
+
+export const studioSpringMicro = {
+  type: 'spring' as const,
+  stiffness: 520,
+  damping: 32,
+  mass: 0.65,
+};
+
 // ==========================================
 // 4. GPU Hardware Acceleration Styles
 // ==========================================
@@ -73,24 +95,24 @@ export const gpuTransformStyle: React.CSSProperties = {};
 // 5. Framer Motion Element Variants
 // ==========================================
 
-// Dialogs & Modals (Emphasized Pop-in with subtle vertical settling)
+// Dialogs & Modals (Emphasized Pop-in with crisp spring settle)
 export const studioModalVariants = {
   initial: { opacity: 0, transform: 'translate3d(0, 8px, 0) scale3d(0.96, 0.96, 1)' },
-  animate: { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)', transition: studioTransitionEnter },
+  animate: { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)', transition: studioSpringModal },
   exit: { opacity: 0, transform: 'translate3d(0, 6px, 0) scale3d(0.97, 0.97, 1)', transition: studioTransitionExit },
 };
 
 // Left Sidebar / Navigation Drawer
 export const studioDrawerLeftVariants = {
   initial: { transform: 'translate3d(-100%, 0, 0)' },
-  animate: { transform: 'translate3d(0, 0, 0)', transition: studioTransitionEnter },
+  animate: { transform: 'translate3d(0, 0, 0)', transition: studioSpringDrawer },
   exit: { transform: 'translate3d(-100%, 0, 0)', transition: studioTransitionExit },
 };
 
 // Right Sidebar / Assistant / Palette Drawer
 export const studioDrawerRightVariants = {
   initial: { transform: 'translate3d(100%, 0, 0)' },
-  animate: { transform: 'translate3d(0, 0, 0)', transition: studioTransitionEnter },
+  animate: { transform: 'translate3d(0, 0, 0)', transition: studioSpringDrawer },
   exit: { transform: 'translate3d(100%, 0, 0)', transition: studioTransitionExit },
 };
 

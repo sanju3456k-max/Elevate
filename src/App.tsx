@@ -264,7 +264,11 @@ import { HomeDashboard } from './components/home/HomeDashboard';
 import { NotificationsView } from './components/notifications/NotificationsView';
 import { CreatePostModal } from './components/admin/CreatePostModal';
 import { useNotificationWatcher } from './hooks/useNotificationWatcher';
-import { initNativePushNotifications } from './lib/pushNotificationBridge';
+import {
+  initNativePushNotifications,
+  initWebPushNotifications,
+  attachPermissionRetryListeners,
+} from './lib/pushNotificationBridge';
 import { setAppThemeColor } from './lib/appThemeColor';
 import { LmsProvider, useApp } from './lms/LmsContext';
 import { secureStorage } from './lib/secureStorage';
@@ -361,16 +365,63 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
     isAppLoaded,
   });
 
-  useEffect(() => {
-    if (!isAppLoaded) return;
-    initNativePushNotifications(enrolledBatchIds, (data) => {
-      if (data?.actionTab) {
+  const routeFromPushData = useMemo(
+    () => (data: Record<string, any>) => {
+      if (!data) {
+        onNavigateTab('notifications');
+        return;
+      }
+      const batchId = data.batchId || data.targetBatchId;
+      const chapterId = data.chapterId || data.targetChapterId || null;
+      const lectureId = data.lectureId || data.targetLectureId;
+      const testId = data.testId || data.targetTestId;
+      if (testId) {
+        onOpenTest(String(testId));
+        return;
+      }
+      if (batchId && lectureId) {
+        onOpenBatchLecture(String(batchId), chapterId ? String(chapterId) : null, String(lectureId));
+        return;
+      }
+      if (batchId) {
+        onOpenBatch(String(batchId));
+        return;
+      }
+      if (data.actionTab) {
         onNavigateTab(data.actionTab as ActiveTab);
       } else {
         onNavigateTab('notifications');
       }
-    }).catch(() => {});
-  }, [isAppLoaded, enrolledBatchIds, onNavigateTab]);
+    },
+    [onNavigateTab, onOpenBatchLecture, onOpenBatch, onOpenTest]
+  );
+
+  useEffect(() => {
+    if (!isAppLoaded) return;
+    initNativePushNotifications(enrolledBatchIds, routeFromPushData).catch(() => {});
+    initWebPushNotifications(enrolledBatchIds, routeFromPushData).catch(() => {});
+    const detachRetries = attachPermissionRetryListeners(() => enrolledBatchIds, routeFromPushData);
+    return detachRetries;
+  }, [isAppLoaded, enrolledBatchIds, routeFromPushData]);
+
+  // Handle cold-launch deep links when opened from a Web Push notification while browser/PWA was closed
+  useEffect(() => {
+    if (!isAppLoaded || typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      const notifTab = url.searchParams.get('notifTab');
+      const batchId = url.searchParams.get('batchId');
+      const testId = url.searchParams.get('testId');
+      if (notifTab || batchId || testId) {
+        routeFromPushData({ actionTab: notifTab, batchId, testId });
+        url.searchParams.delete('notifTab');
+        url.searchParams.delete('batchId');
+        url.searchParams.delete('testId');
+        const cleaned = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '') + url.hash;
+        window.history.replaceState({}, '', cleaned);
+      }
+    } catch {}
+  }, [isAppLoaded, routeFromPushData]);
 
   return null;
 };
@@ -3076,7 +3127,11 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
     <LmsProvider>
-      <div className="min-h-screen w-full bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col font-sans antialiased selection:bg-[#0b57d0]/20 selection:text-[#0b57d0] dark:selection:text-[#a8c7fa] transition-colors duration-200">
+      <div className={`min-h-screen w-full ${
+        (activeTab === 'live-classes' || activeTab === 'notifications' || isInsideBatch) && !isFullVideoPlayerActive
+          ? 'bg-white dark:bg-[#0b0c10]'
+          : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
+      } text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col font-sans antialiased selection:bg-[#0b57d0]/20 selection:text-[#0b57d0] dark:selection:text-[#a8c7fa] transition-colors duration-200`}>
       {/* Brand Welcome Screen on App Opening */}
       {!isAppLoaded && (
         <WelcomeSplash onFinish={handleWelcomeFinish} />
@@ -3366,7 +3421,7 @@ export default function App() {
       {/* Main Content Area */}
       {activeTab !== 'take-test' && activeTab !== 'omr-test' && activeTab !== 'results' && activeTab !== 'create' && activeTab !== 'custom-builder' && activeTab !== 'master-console' && activeTab !== 'settings' && activeTab !== 'broadcast-post' && (
         <main className={`flex-1 min-w-0 ${
-          (isInsideBatch || activeTab === 'notifications') && !isFullVideoPlayerActive
+          (isInsideBatch || activeTab === 'notifications' || activeTab === 'live-classes') && !isFullVideoPlayerActive
             ? 'bg-white dark:bg-[#0b0c10]'
             : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
         } ${
@@ -3374,6 +3429,8 @@ export default function App() {
         } ${
           isLiveRoomActive
             ? 'pb-0 overflow-hidden'
+            : activeTab === 'live-classes'
+            ? (persistentPlayback?.isMinimized ? 'pb-32 sm:pb-28 md:pb-16' : 'pb-0')
             : ['home', 'batches', 'tests', 'analytics'].includes(activeTab) && !isInsideBatch && !isChapterFullScreenActive
             ? (persistentPlayback?.isMinimized ? 'pb-40 sm:pb-36 md:pb-24' : 'pb-28 sm:pb-28 md:pb-16')
             : (persistentPlayback?.isMinimized ? 'pb-32 sm:pb-28 md:pb-16' : 'pb-12 sm:pb-12 md:pb-8')

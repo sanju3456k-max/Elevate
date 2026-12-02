@@ -6,7 +6,7 @@ import {
   Square,
   ShieldCheck,
   Play,
-  ArrowLeft,
+  ChevronLeft,
   Maximize2,
   Power,
   ChevronDown,
@@ -241,7 +241,7 @@ export const LiveClassManagerPanel: React.FC<{
   };
 
   return (
-    <div className="w-full min-h-[100dvh] md:min-h-0 bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] pb-12">
+    <div className="w-full min-h-[100dvh] md:min-h-0 bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] md:pb-8">
       {/* Formal Plain-White Sticky Top Bar (Arrow Back + Title + Start Live Trigger) */}
       <header className="sticky top-0 z-30 md:static bg-white/95 dark:bg-[#0b0c10]/95 backdrop-blur-md px-3.5 sm:px-5 md:px-0 py-3 md:pb-5 flex items-center justify-between gap-3 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)] md:pt-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -250,9 +250,10 @@ export const LiveClassManagerPanel: React.FC<{
               type="button"
               onClick={onBack}
               aria-label="Go back"
-              className="w-9 h-9 rounded-full bg-transparent hover:bg-[#f0f4f9] dark:hover:bg-[#1e2028] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center border-none outline-none focus:outline-none cursor-pointer active:scale-95 transition shrink-0"
+              title="Back"
+              className="p-1.5 -ml-1.5 rounded-full bg-transparent hover:bg-[#f0f4f9] dark:hover:bg-[#1e2028] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center border-none outline-none focus:outline-none cursor-pointer active:scale-95 transition shrink-0"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
             </button>
           )}
           <div className="min-w-0">
@@ -705,7 +706,7 @@ export const LiveClassManagerPanel: React.FC<{
                     )}
 
                     {/* Playing Stream Details & Actions */}
-                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
                       <div className="space-y-2">
                         <h3 className="text-sm sm:text-base font-extrabold text-[#1f1f1f] dark:text-[#e3e3e3] leading-snug line-clamp-2">
                           {lc.title}
@@ -726,17 +727,19 @@ export const LiveClassManagerPanel: React.FC<{
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <div className="flex items-center gap-1.5 sm:gap-2 pt-1 flex-nowrap min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                         <button
                           type="button"
                           onClick={() => {
                             setActiveLiveClassId(lc.id);
                             onOpenLiveRoom?.(lc.id);
                           }}
-                          className="flex-1 min-w-[130px] h-9 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 border-none outline-none focus:outline-none cursor-pointer transition active:scale-[0.98]"
+                          aria-label="Open Live Room"
+                          className="flex-1 min-w-0 h-8 sm:h-9 px-2.5 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap border-none outline-none focus:outline-none cursor-pointer transition active:scale-[0.98]"
                         >
-                          <Maximize2 className="w-3.5 h-3.5" />
-                          <span>Open Live Room</span>
+                          <Maximize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="sm:hidden truncate">Live Room</span>
+                          <span className="hidden sm:inline truncate">Open Live Room</span>
                         </button>
 
                         <button
@@ -744,22 +747,25 @@ export const LiveClassManagerPanel: React.FC<{
                           onClick={() =>
                             setInlinePreviewLiveId((prev) => (prev === lc.id ? null : lc.id))
                           }
-                          className={`h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 border-none outline-none focus:outline-none cursor-pointer transition ${
+                          aria-label={isInlinePlaying ? 'Close Inline Player' : 'Play Live Class Here'}
+                          className={`shrink-0 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap border-none outline-none focus:outline-none cursor-pointer transition active:scale-[0.98] ${
                             isInlinePlaying
                               ? 'bg-[#d3e3fd] text-[#0b57d0] dark:bg-[#0842a0]/45 dark:text-[#a8c7fa]'
                               : 'bg-white dark:bg-[#1e2028] text-slate-700 dark:text-zinc-200 hover:bg-[#e5e9f0] dark:hover:bg-[#252833]'
                           }`}
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{isInlinePlaying ? 'Close Player' : 'Play Here'}</span>
+                          <Eye className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="sm:hidden">{isInlinePlaying ? 'Close' : 'Play Here'}</span>
+                          <span className="hidden sm:inline">{isInlinePlaying ? 'Close Player' : 'Play Here'}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => stopLiveClass(lc.id)}
-                          className="h-9 px-3.5 rounded-full bg-red-500/12 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 border-none outline-none focus:outline-none cursor-pointer transition active:scale-95"
+                          aria-label="End Live Stream"
+                          className="shrink-0 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full bg-red-500/12 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap border-none outline-none focus:outline-none cursor-pointer transition active:scale-95"
                         >
-                          <Power className="w-3.5 h-3.5" />
+                          <Power className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                           <span>End Stream</span>
                         </button>
                       </div>

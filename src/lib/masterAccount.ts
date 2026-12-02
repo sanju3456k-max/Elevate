@@ -16,6 +16,7 @@ import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests, loadScopedAttemp
 import { secureStorage } from './secureStorage';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
 import { syncBatchTestToFirestore } from './batchCloudSync';
+import { triggerAdminPushBroadcast } from './pushNotificationBridge';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
 import { getAllAttemptsAcrossAllUsersFromIndexedDB } from './indexedDbStorage';
 import { isQuestionDynamicEligible, instantiateQuestion, interpolateQuestionWithFixedVars } from './dynamicMathEngine';
@@ -797,6 +798,12 @@ export async function publishMasterTest(test: MathTest): Promise<{ success: bool
         lastPublishedTest: sanitizedPointer,
         backupTimestamp: new Date().toISOString(),
       }, { merge: true }).catch(() => {});
+
+      triggerAdminPushBroadcast({
+        title: 'New Mock Test Available',
+        body: masterTest.title || 'A new practice test is ready in Test Library.',
+        data: { actionTab: 'tests', testId: masterTest.id },
+      }).catch(() => {});
     } catch (err) {
       console.warn('Could not sync published test paper to cloud:', err);
     }

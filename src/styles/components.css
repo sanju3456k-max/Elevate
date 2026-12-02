@@ -37,7 +37,8 @@
   box-shadow: 0 20px 80px -10px rgba(0, 0, 0, 0.25);
   display: flex;
   flex-direction: column;
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  contain: layout style paint;
+  transition: transform 0.34s var(--elevate-spring-ease, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 /* Modal Dialog Layouts */
@@ -66,6 +67,7 @@
   border-radius: var(--app-radius-lg);
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
   overflow: hidden;
+  contain: layout style paint;
 }
 
 /* Page Section Headers */

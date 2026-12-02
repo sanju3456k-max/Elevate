@@ -483,6 +483,29 @@ public class PipPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void checkNotificationPermission(PluginCall call) {
+        JSObject ret = new JSObject();
+        Context ctx = getContext();
+        if (ctx == null) {
+            ret.put("granted", false);
+            ret.put("state", "prompt");
+            call.resolve(ret);
+            return;
+        }
+        boolean enabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            boolean permGranted = ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+            boolean granted = permGranted && enabled;
+            ret.put("granted", granted);
+            ret.put("state", granted ? "granted" : "prompt");
+        } else {
+            ret.put("granted", enabled);
+            ret.put("state", enabled ? "granted" : "denied");
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void requestNotificationPermission(PluginCall call) {
         JSObject ret = new JSObject();
         if (getActivity() == null) {
@@ -604,7 +627,7 @@ public class PipPlugin extends Plugin {
         }
 
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        String channelId = "elevate_updates_channel";
+        String channelId = "elevate_updates";
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
@@ -612,8 +635,9 @@ public class PipPlugin extends Plugin {
                 "Elevate Updates",
                 NotificationManager.IMPORTANCE_HIGH
             );
-            channel.setDescription("Academic curriculum updates, new lectures, and mock tests");
+            channel.setDescription("Academic curriculum updates, live classes, new lectures, and mock tests");
             channel.enableVibration(true);
+            channel.enableLights(true);
             if (manager != null) {
                 manager.createNotificationChannel(channel);
             }

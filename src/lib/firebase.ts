@@ -255,7 +255,7 @@ const firebaseAppName =
   APP_BRAND.isWebInstituteActive && APP_BRAND.instituteId
     ? `inst_${APP_BRAND.instituteId}`
     : undefined;
-const app = firebaseAppName
+export const app = firebaseAppName
   ? (getApps().find((a) => a.name === firebaseAppName) || initializeApp(firebaseConfig, firebaseAppName))
   : (!getApps().length ? initializeApp(firebaseConfig) : getApp());
 

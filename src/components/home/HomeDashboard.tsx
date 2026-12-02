@@ -649,7 +649,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   onSelectBatch(banner.batchId);
                 }
               }}
-              className={`relative rounded-[24px] overflow-hidden ${hasImage ? "bg-slate-950 dark:bg-black" : bTheme.container} border-0 shadow-[0_2px_8px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.04)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_6px_24px_rgba(0,0,0,0.5)] transition-all duration-300 select-none w-full aspect-[1200/500] ${banner.batchId ? 'cursor-pointer group/batch hover:ring-2 hover:ring-[#0b57d0]/40' : ''}`}
+              className={`relative rounded-[24px] overflow-hidden ${hasImage ? "bg-slate-950 dark:bg-black" : bTheme.container} border-0 shadow-[0_2px_8px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.04)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:shadow-[0_6px_20px_rgba(0,0,0,0.1)] dark:hover:shadow-[0_6px_24px_rgba(0,0,0,0.5)] transition-[transform,opacity,box-shadow] duration-300 select-none w-full aspect-[1200/500] ${banner.batchId ? 'cursor-pointer group/batch hover:ring-2 hover:ring-[#0b57d0]/40' : ''}`}
               style={{ aspectRatio: '1200 / 500' }}
               onMouseEnter={() => setIsSlidePaused(true)}
               onMouseLeave={() => setIsSlidePaused(false)}
@@ -663,7 +663,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     alt=""
                     aria-hidden="true"
                     className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-35 dark:opacity-25 scale-110 pointer-events-none select-none"
-                    loading="lazy"
+                    loading={idx === 0 && !isGrid ? 'eager' : 'lazy'}
+                    decoding="async"
                   />
                   <div className="absolute inset-0 bg-black/10 dark:bg-black/30 pointer-events-none" />
 
@@ -672,20 +673,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     alt={banner.title || 'Announcement Banner'}
                     className="relative z-10 w-full h-full object-cover rounded-[24px]"
                     style={{ aspectRatio: '1200 / 500' }}
-                    loading="lazy"
+                    loading={idx === 0 && !isGrid ? 'eager' : 'lazy'}
+                    fetchPriority={idx === 0 && !isGrid ? 'high' : undefined}
+                    decoding="async"
                   />
 
                   {/* Minimal Top-Left Badge (Batch or Expiry only) */}
                   {(bBatch || (isMaster && banner.expiresAt)) && (
                     <div className="absolute top-2.5 left-2.5 sm:top-3.5 sm:left-3.5 z-20 flex items-center gap-1.5 flex-wrap pointer-events-auto" onClick={(e) => e.stopPropagation()}>
                       {bBatch && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold border border-white/15">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/72 text-white text-[10px] sm:text-[11px] font-bold border border-white/15">
                           <BookOpen className="w-3 h-3" />
                           <span>{bBatch.title}</span>
                         </span>
                       )}
                       {isMaster && banner.expiresAt && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-bold border border-white/15">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/72 text-white text-[10px] font-bold border border-white/15">
                           <Clock className="w-3 h-3 text-amber-400" />
                           <span>{getRemainingTimeBadge(banner.expiresAt)}</span>
                         </span>
@@ -900,6 +903,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <img
                     src={getLectureThumbnailUrl(latestLecture)}
                     alt={latestLecture.title || 'Video Class'}
+                    decoding="async"
                     className="w-full h-full object-cover"
                     onError={(e) => {
                       const target = e.currentTarget as HTMLImageElement;
@@ -910,7 +914,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       }
                     }}
                   />
-                  <span className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 dark:bg-purple-900/60 dark:text-purple-300 font-bold text-[8.5px] sm:text-[9.5px] uppercase tracking-wider backdrop-blur-xs">
+                  <span className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2 px-2 py-0.5 rounded-full bg-pink-100/95 text-pink-700 dark:bg-purple-900/90 dark:text-purple-200 font-bold text-[8.5px] sm:text-[9.5px] uppercase tracking-wider">
                     Latest Class
                   </span>
                   <span className="absolute bottom-1.5 right-1.5 sm:bottom-2 sm:right-2 px-1.5 py-0.5 rounded-md bg-black/80 font-mono text-[9px] sm:text-[10.5px] text-white">
@@ -1047,15 +1051,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   ref={batchTrackRef}
                   className="flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-1"
                 >
-                  {displayedBatches.map((b) => (
+                  {displayedBatches.map((b, bIdx) => (
                     <div
                       key={b.id}
-                      className="w-full sm:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] shrink-0 snap-start"
+                      className={`w-full sm:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] shrink-0 snap-start ${bIdx >= 4 ? 'virtual-card-render' : ''}`}
                     >
                       <M3BatchCard
                         batch={b}
                         onSelect={() => handleSelectBatchItem(b.id)}
                         isEnrolled={isEnrolled(b.id)}
+                        belowFold={bIdx >= 4}
                       />
                     </div>
                   ))}
@@ -1336,15 +1341,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 };
 
 // Authentic Batch Card Component (Matches Activity & Performance / Test Card UI: rounded-3xl, border-0, default app buttons)
-const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: boolean }> = ({
+const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: boolean; belowFold?: boolean }> = ({
   batch,
   onSelect,
   isEnrolled,
+  belowFold = false,
 }) => {
   return (
     <div
       onClick={onSelect}
-      className="bg-white dark:bg-[#1e2024] rounded-3xl border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] overflow-hidden group cursor-pointer transition-all duration-200 flex flex-col justify-between"
+      className="bg-white dark:bg-[#1e2024] rounded-3xl border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] overflow-hidden group cursor-pointer transition-[transform,opacity,box-shadow] duration-200 flex flex-col justify-between"
     >
       <div
         className="relative w-full aspect-[1200/500] shrink-0 overflow-hidden bg-slate-900/10 dark:bg-black/40"
@@ -1353,31 +1359,33 @@ const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: bo
         <img
           src={batch.bannerUrl || batch.thumbnailUrl || DEFAULT_HIGH_RES_BANNER}
           alt={batch.title}
+          loading={belowFold ? 'lazy' : 'eager'}
+          decoding="async"
           className="w-full h-full object-cover"
           onError={(e) => {
             (e.currentTarget as HTMLImageElement).src = DEFAULT_HIGH_RES_BANNER;
           }}
         />
-        <span className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-black/75 backdrop-blur-md text-[#1f1f1f] dark:text-[#e3e3e3] text-[10px] sm:text-xs font-bold border-0 shadow-xs">
+        <span className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 px-2.5 py-1 rounded-full bg-white/95 dark:bg-[#14161a]/92 text-[#1f1f1f] dark:text-[#e3e3e3] text-[10px] sm:text-xs font-bold border-0 shadow-xs">
           {batch.category || 'Batch #01'}
         </span>
         {batch.isPublished === false ? (
-          <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 px-2.5 py-1 rounded-full bg-amber-500/90 backdrop-blur-md text-white font-bold text-[9px] sm:text-[10px] uppercase tracking-wider flex items-center space-x-1 border-0 shadow-xs">
+          <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 px-2.5 py-1 rounded-full bg-amber-600/95 text-white font-bold text-[9px] sm:text-[10px] uppercase tracking-wider flex items-center space-x-1 border-0 shadow-xs">
             <Lock className="w-3 h-3" />
             <span>Draft</span>
           </span>
         ) : batch.allowGuestAccess ? (
-          <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 px-2.5 py-1 rounded-full bg-emerald-600/90 backdrop-blur-md text-white font-bold text-[9px] sm:text-[10px] uppercase tracking-wider flex items-center space-x-1 border-0 shadow-xs">
+          <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 px-2.5 py-1 rounded-full bg-emerald-600/95 text-white font-bold text-[9px] sm:text-[10px] uppercase tracking-wider flex items-center space-x-1 border-0 shadow-xs">
             <Sparkles className="w-3 h-3" />
             <span>Guest Pass</span>
           </span>
         ) : null}
         <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:bottom-3 sm:left-3 sm:right-3 flex items-center justify-between text-[10px] sm:text-xs text-white">
-          <span className="flex items-center space-x-1 bg-black/65 backdrop-blur-xs px-2.5 py-0.5 rounded-full font-bold">
+          <span className="flex items-center space-x-1 bg-black/72 px-2.5 py-0.5 rounded-full font-bold">
             <Star className="w-3 sm:w-3.5 h-3 sm:h-3.5 text-amber-400 fill-current" />
             <span>{batch.rating}</span>
           </span>
-          <span className="flex items-center space-x-1 bg-black/65 backdrop-blur-xs px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-medium">
+          <span className="flex items-center space-x-1 bg-black/72 px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-medium">
             <Users className="w-3.5 h-3.5 text-slate-300" />
             <span>Interactive Cohort</span>
           </span>

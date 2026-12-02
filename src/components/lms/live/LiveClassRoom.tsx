@@ -27,6 +27,7 @@ import { getLiveApiBaseUrl, getLiveWsUrl } from '../../../lms/liveApiConfig';
 import { getActiveAppInstituteIdOrPrimary } from '../../../lib/masterWorkspace';
 import { getGuestDisplayName } from '../../../lib/guestIdentity';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
+import { usePlayerMorphTransition } from '../../../hooks/usePlayerMorphTransition';
 import { enterNativePip, isNativeAndroid, setNativePlaybackPlaying, syncNativeStatusBarTheme } from '../../../lib/nativeHardwareBridge';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
 import type { LiveChatMessage, LiveClassSession } from '../../../lms/types';
@@ -589,6 +590,15 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
     minute: '2-digit',
   });
 
+  const morph = usePlayerMorphTransition({
+    isMinimized,
+    isDisabled: isInNativePip || isTheatreFullscreen || isStreamEnded,
+    externalHostRef: theatreRef,
+    onMinimize: () => onMinimize?.(),
+    onExpand: () => onExpand?.(),
+    onDismiss: onBack,
+  });
+
   if (isStreamEnded) {
     return (
       <div className="max-w-3xl mx-auto px-4 pt-10 pb-20">
@@ -626,7 +636,15 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       )}
       <div
         ref={theatreRef}
-        onClick={isMinimized && !isInNativePip ? () => onExpand?.() : undefined}
+        {...(isMinimized && !isInNativePip ? morph.dragHandlers : {})}
+        onClick={
+          isMinimized && !isInNativePip
+            ? () => {
+                if (morph.shouldSuppressClick()) return;
+                morph.triggerExpand(() => onExpand?.());
+              }
+            : undefined
+        }
         style={
           viewportHeight && !isMinimized && !isInNativePip && !isTheatreFullscreen
             ? { height: `${viewportHeight}px`, bottom: 'auto' }
@@ -642,7 +660,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                 isBottomNavVisible
                   ? 'bottom-[calc(72px+env(safe-area-inset-bottom,0px))] md:bottom-5'
                   : 'bottom-[calc(16px+env(safe-area-inset-bottom,0px))] md:bottom-5'
-              } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-slate-200/90 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden cursor-pointer ${
+              } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-slate-200/90 dark:ring-white/10 border-0 border-none p-0 select-none overflow-hidden touch-none cursor-pointer ${
                 !isTestMode ? 'flex flex-col' : 'hidden'
               }`
             : `fixed inset-x-0 ${
@@ -680,8 +698,11 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               : 'shrink-0 lg:w-full lg:shrink lg:min-w-0 lg:max-w-[calc((100vh-11rem)*16/9)] flex flex-col lg:space-y-3'
           }
         >
-          {/* Video Player Frame */}
+          {/* Video Player Frame (Never unmounts — GPU FLIP & swipe morph target) */}
           <div
+            ref={morph.videoStageRef}
+            {...(!isMinimized && !isInNativePip && !isTheatreFullscreen ? morph.dragHandlers : {})}
+            style={!isMinimized && !isInNativePip && !isTheatreFullscreen ? { touchAction: 'pan-x' } : undefined}
             className={
               isInNativePip
                 ? 'w-full h-full bg-black flex items-center justify-center p-0 m-0 overflow-hidden'
@@ -714,7 +735,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onExpand?.();
+                      morph.triggerExpand(() => onExpand?.());
                     }}
                     className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
                     title="Expand Live Class"
@@ -766,7 +787,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
               autoPlay={true}
               isPlayingProp={isPlaying}
               onPlayStateChange={setIsPlaying}
-              onMinimize={onMinimize ? () => onMinimize() : undefined}
+              onMinimize={onMinimize ? () => morph.triggerMinimize(() => onMinimize()) : undefined}
               externalFullscreenContainerRef={isDesktop ? theatreRef : undefined}
               onFullscreenChange={(fs) => {
                 if (isDesktop) setIsTheatreFullscreen(fs);
@@ -778,7 +799,10 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
 
           {/* Minimized Bottom Strip */}
           {isMinimized && !isInNativePip && (
-            <div className="px-3 py-2 flex items-center justify-between gap-2 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white border-t border-slate-100 dark:border-white/5 transition-colors">
+            <div
+              ref={morph.miniStripRef}
+              className="px-3 py-2 flex items-center justify-between gap-2 bg-white dark:bg-[#16181d] text-slate-900 dark:text-white border-t border-slate-100 dark:border-white/5 transition-colors"
+            >
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold uppercase shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
@@ -793,7 +817,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onExpand?.();
+                    morph.triggerExpand(() => onExpand?.());
                   }}
                   className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-white border-none outline-none cursor-pointer bg-transparent transition"
                   aria-label="Expand Live Class"
@@ -806,7 +830,10 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
 
           {/* Compact Metadata & Status Card (Live Stream Active + End Class live here on Desktop) */}
           {!isTheatreFullscreen && !isMinimized && !isInNativePip && (
-            <div className="px-4 py-2.5 lg:px-4 lg:py-3 bg-white dark:bg-[#0b0c10] lg:dark:bg-[#1e2028] rounded-none lg:rounded-2xl border-b border-slate-100 dark:border-white/5 lg:border-none shrink-0">
+            <div
+              ref={morph.secondarySheetRef}
+              className="px-4 py-2.5 lg:px-4 lg:py-3 bg-white dark:bg-[#0b0c10] lg:dark:bg-[#1e2028] rounded-none lg:rounded-2xl border-b border-slate-100 dark:border-white/5 lg:border-none shrink-0"
+            >
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center space-x-2.5 min-w-0">
                   <h1 className="text-lg sm:text-xl lg:text-base font-extrabold text-slate-900 dark:text-white truncate">
@@ -846,6 +873,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
         {/* RIGHT / BOTTOM: White Card on Desktop (Fixed height, adapts remaining width), Plain White on Mobile */}
         {!isMinimized && !isInNativePip && (!isTheatreFullscreen || isFullscreenChatOpen) && (
           <div
+            ref={morph.sheetRef}
             style={
               isKeyboardOpen && viewportHeight && isDesktop
                 ? {

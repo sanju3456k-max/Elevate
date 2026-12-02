@@ -142,8 +142,8 @@ public class MainActivity extends BridgeActivity {
                 webView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
                 webView.setSoundEffectsEnabled(false);
 
-                // 1. Force hardware-accelerated layer for 60-120 FPS rendering
-                webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                // 1. Let Chromium's native GPU Viz compositor render directly to SurfaceFlinger without allocating an extra redundant whole-WebView offscreen FBO
+                webView.setLayerType(View.LAYER_TYPE_NONE, null);
 
                 // 2. High priority rendering thread (Android 8.0+ / Oreo+)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -167,7 +167,10 @@ public class MainActivity extends BridgeActivity {
                 } catch (Exception ignored) {}
             }
 
-            // Proactively verify & request essential permissions (Microphone, Camera, Images)
+            // Ensure high-priority FCM notification channel exists before any background push arrives
+            ensureUpdateNotificationChannel();
+
+            // Proactively verify & request essential permissions (Microphone, Camera, Media, Notifications)
             checkAndRequestAppPermissions();
             View decorView = getWindow().getDecorView();
             ViewCompat.setOnApplyWindowInsetsListener(decorView, (v, windowInsets) -> {
@@ -372,6 +375,24 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void ensureUpdateNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            android.app.NotificationManager manager = getSystemService(android.app.NotificationManager.class);
+            if (manager != null) {
+                android.app.NotificationChannel channel = new android.app.NotificationChannel(
+                    "elevate_updates",
+                    "Elevate Updates",
+                    android.app.NotificationManager.IMPORTANCE_HIGH
+                );
+                channel.setDescription("Live classes, new lectures, mock tests, and important announcements");
+                channel.enableVibration(true);
+                channel.enableLights(true);
+                manager.createNotificationChannel(channel);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void checkAndRequestAppPermissions() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
         List<String> needed = new ArrayList<>();
@@ -385,6 +406,9 @@ public class MainActivity extends BridgeActivity {
             needed.add(android.Manifest.permission.CAMERA);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                needed.add(android.Manifest.permission.POST_NOTIFICATIONS);
+            }
             if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 needed.add(android.Manifest.permission.READ_MEDIA_IMAGES);
             }
@@ -398,6 +422,23 @@ public class MainActivity extends BridgeActivity {
         }
         if (!needed.isEmpty()) {
             requestPermissions(needed.toArray(new String[0]), 1002);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1002 || requestCode == 101) {
+            try {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().post(() ->
+                        getBridge().getWebView().evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('elevateNativePermissionsSettled'));",
+                            null
+                        )
+                    );
+                }
+            } catch (Exception ignored) {}
         }
     }
 

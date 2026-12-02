@@ -181,6 +181,11 @@
     text-rendering: optimizeLegibility;
   }
 
+  button, a, [role="button"], summary, select {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   h1, h2, h3, h4, h5, h6, .font-heading {
     font-family: var(--font-heading);
   }
@@ -1435,6 +1440,21 @@ body.in-native-pip footer {
   100% { transform: translateX(250%); }
 }
 
+/* Physics-based CSS spring easing with cubic-bezier fallback and reduced-motion override */
+:root {
+  --elevate-spring-ease: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.3%, 1.041 21.8%, 1.045 24.4%, 1.018 32%, 1.001 40.3%, 0.998 51%, 1);
+}
+@supports not (animation-timing-function: linear(0, 1)) {
+  :root {
+    --elevate-spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --elevate-spring-ease: ease-out;
+  }
+}
+
 /* Modern Hardware Accelerated Scrolling & Viewport Optimization (60-120 FPS) */
 .smooth-gpu-scroll {
   -webkit-overflow-scrolling: touch;
@@ -1444,12 +1464,19 @@ body.in-native-pip footer {
 /* Offscreen List & Card Optimization: Skips offscreen layout & paint until scrolled into viewport */
 .virtual-item-render {
   content-visibility: auto;
-  contain-intrinsic-size: 0 140px;
+  contain-intrinsic-size: auto none auto 140px;
 }
 
 .virtual-card-render {
   content-visibility: auto;
-  contain-intrinsic-size: 0 240px;
+  contain-intrinsic-size: auto none auto 240px;
+}
+
+@supports not (content-visibility: auto) {
+  .virtual-item-render,
+  .virtual-card-render {
+    contain: layout style paint;
+  }
 }
 
 /* Responsive 2-Column Grid for All Tablets & Foldables (≥500px) */

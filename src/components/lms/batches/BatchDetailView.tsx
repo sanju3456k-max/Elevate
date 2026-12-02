@@ -1920,11 +1920,11 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                 )
               ) : (
                 <div className={`${isNativeAndroidApp ? '' : 'md:divide-y'} divide-slate-100 dark:divide-zinc-800/80 bg-transparent rounded-2xl`}>
-                  {folderLectures.map((lec) => (
+                  {folderLectures.map((lec, lecIdx) => (
                     <div
                       key={lec.id}
                       onClick={() => goToLectureView(lec.id)}
-                      className="group cursor-pointer bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors p-2.5 sm:p-3.5 rounded-2xl flex flex-row items-center justify-between gap-3 sm:gap-4 relative"
+                      className={`group cursor-pointer bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors p-2.5 sm:p-3.5 rounded-2xl flex flex-row items-center justify-between gap-3 sm:gap-4 relative ${lecIdx >= 8 ? 'virtual-item-render' : ''}`}
                     >
                       <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                         {/* 16:9 Thumbnail with Rounded-xl */}
@@ -1932,6 +1932,8 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                           <img
                             src={getLectureThumbnailUrl(lec)}
                             alt={lec.title}
+                            loading={lecIdx >= 8 ? 'lazy' : 'eager'}
+                            decoding="async"
                             className="w-full h-full object-cover"
                             onError={(e) => {
                               const target = e.currentTarget as HTMLImageElement;

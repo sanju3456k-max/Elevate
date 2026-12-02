@@ -22,6 +22,7 @@ import { CloakedVideoPlayer } from './CloakedVideoPlayer';
 import { useApp } from '../../../lms/LmsContext';
 import { formatDuration, getLectureThumbnailUrl } from '../../../lms/security';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
+import { usePlayerMorphTransition } from '../../../hooks/usePlayerMorphTransition';
 import { enterNativePip, isNativeAndroid, setNativePlaybackPlaying, unlockOrientationPortrait, showNativeStatusBar } from '../../../lib/nativeHardwareBridge';
 import type { TimelineMilestone, Lecture } from '../../../lms/types';
 
@@ -124,16 +125,50 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
     };
   }, [playback, onClose]);
 
+  // Track system-level Android OS Picture-in-Picture window transitions
+  const [isInNativePip, setIsInNativePip] = useState(false);
+  const wasInNativePipRef = useRef(false);
+
+  const isTestMode = activeTab === 'take-test' || activeTab === 'omr-test';
+  const isBottomNavVisible = !isInsideBatch && ['home', 'batches', 'tests', 'analytics'].includes(activeTab);
+  const isMinimized = playback?.isMinimized ?? true;
+
+  const applyMinimize = useCallback(() => {
+    if (isBrowserFullscreen()) {
+      exitBrowserFullscreen();
+    }
+    onUpdatePlayback((prev) => (prev ? { ...prev, isMinimized: true } : null));
+  }, [onUpdatePlayback]);
+
+  const applyExpand = useCallback(() => {
+    onUpdatePlayback((prev) => (prev ? { ...prev, isMinimized: false } : null));
+  }, [onUpdatePlayback]);
+
+  const applyClose = useCallback(() => {
+    unlockOrientationPortrait().catch(() => {});
+    showNativeStatusBar();
+    onClose();
+  }, [onClose]);
+
+  const morph = usePlayerMorphTransition({
+    isMinimized,
+    isDisabled: isInNativePip || isTestMode,
+    onMinimize: applyMinimize,
+    onExpand: applyExpand,
+    onDismiss: applyClose,
+  });
+
   // Auto-dock to MiniPlayer if user navigates away to another main tab (Home, Batches, Tests, Analytics)
   const prevActiveTabRef = useRef(activeTab);
   useEffect(() => {
     if (prevActiveTabRef.current !== activeTab) {
       prevActiveTabRef.current = activeTab;
       if (playback && !playback.isMinimized) {
+        morph.captureBeforeTransition();
         onUpdatePlayback((prev) => (prev ? { ...prev, isMinimized: true } : null));
       }
     }
-  }, [activeTab, playback, onUpdatePlayback]);
+  }, [activeTab, playback, onUpdatePlayback, morph]);
 
   // Back handler when expanded: If fullscreen, exit fullscreen first; otherwise minimize to strip (YouTube style)
   useBackHandler({
@@ -145,7 +180,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
         exitBrowserFullscreen();
         return;
       }
-      onUpdatePlayback((prev) => (prev ? { ...prev, isMinimized: true } : null));
+      morph.triggerMinimize(applyMinimize);
     },
   });
 
@@ -153,10 +188,6 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
   useEffect(() => {
     setNativePlaybackPlaying(Boolean(playback && playback.isPlaying));
   }, [playback?.isPlaying]);
-
-  // Track system-level Android OS Picture-in-Picture window transitions
-  const [isInNativePip, setIsInNativePip] = useState(false);
-  const wasInNativePipRef = useRef(false);
 
   useEffect(() => {
     const handleNativePip = (e: any) => {
@@ -166,29 +197,24 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
       if (wasInNativePipRef.current && !inPip) {
         // User tapped the expand / fullscreen button on the native Android PiP window!
         // Redirect directly to the full video player page in the app instead of staying in mini-player.
+        morph.captureBeforeTransition();
         onUpdatePlayback((prev) => (prev ? { ...prev, isMinimized: false } : null));
       }
       wasInNativePipRef.current = inPip;
     };
     window.addEventListener('nativePipChanged', handleNativePip);
     return () => window.removeEventListener('nativePipChanged', handleNativePip);
-  }, [onUpdatePlayback]);
-
-  const isTestMode = activeTab === 'take-test' || activeTab === 'omr-test';
-  const isBottomNavVisible = !isInsideBatch && ['home', 'batches', 'tests', 'analytics'].includes(activeTab);
-  const isMinimized = playback?.isMinimized ?? true;
+  }, [onUpdatePlayback, morph]);
 
   const handleMinimize = useCallback((e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (isBrowserFullscreen()) {
-      exitBrowserFullscreen();
-    }
-    onUpdatePlayback((prev) => (prev ? { ...prev, isMinimized: true } : null));
-  }, [onUpdatePlayback]);
+    morph.triggerMinimize(applyMinimize);
+  }, [morph, applyMinimize]);
 
   const handleExpand = useCallback(() => {
-    onUpdatePlayback((prev) => (prev ? { ...prev, isMinimized: false } : null));
-  }, [onUpdatePlayback]);
+    if (morph.shouldSuppressClick()) return;
+    morph.triggerExpand(applyExpand);
+  }, [morph, applyExpand]);
 
   // Desktop Miniplayer Controls Decay Timer (Keeps controls & bottom cloak active for 5s after play/pause/hover)
   const [isMiniControlsActive, setIsMiniControlsActive] = useState(false);
@@ -448,6 +474,8 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
       )}
       <div
         id="global-persistent-player-host"
+        ref={morph.hostRef}
+        {...(isMinimized && !isInNativePip ? morph.dragHandlers : {})}
         className={
           isInNativePip
             ? 'is-native-pip fixed inset-0 w-full h-full z-[99999] bg-black overflow-hidden flex items-center justify-center p-0 m-0'
@@ -456,7 +484,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 isBottomNavVisible
                   ? 'bottom-[calc(72px+env(safe-area-inset-bottom,0px))] md:bottom-5'
                   : 'bottom-[calc(16px+env(safe-area-inset-bottom,0px))] md:bottom-5'
-              } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-[#16181d] text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-black/10 dark:ring-white/10 border-0 border-none p-0 transition-all duration-300 select-none overflow-hidden ${
+              } w-[280px] xs:w-[300px] sm:w-[340px] md:w-[380px] z-50 bg-[#16181d] text-white rounded-2xl md:rounded-3xl shadow-2xl ring-1 ring-black/10 dark:ring-white/10 border-0 border-none p-0 select-none overflow-hidden touch-none cursor-pointer ${
                 !isTestMode ? 'flex flex-col' : 'hidden'
               }`
             : `is-expanded fixed inset-x-0 bottom-0 w-full ${
@@ -472,8 +500,11 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
       }
       onClick={isMinimized && !isInNativePip ? handleExpand : undefined}
     >
-      {/* 1. THE PERSISTENT VIDEO PLAYER FRAME (NEVER UNMOUNTS) */}
+      {/* 1. THE PERSISTENT VIDEO PLAYER FRAME (NEVER UNMOUNTS — GPU FLIP & SWIPE MORPH TARGET) */}
       <div
+        ref={morph.videoStageRef}
+        {...(!isMinimized && !isInNativePip ? morph.dragHandlers : {})}
+        style={!isMinimized && !isInNativePip ? { touchAction: 'pan-x' } : undefined}
         className={
           isInNativePip
             ? 'w-full h-full bg-black flex items-center justify-center p-0 m-0 overflow-hidden'
@@ -623,9 +654,10 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
         </div>
       </div>
 
-      {/* 2. In Minimized View: Unified PiP Bottom Metadata Card & Glowing Progress Bar */}
+      {/* 2. In Minimized View: Unified PiP Bottom Metadata Card & GPU Scale Progress Bar */}
       {isMinimized && !isInNativePip && (
         <div
+          ref={morph.miniStripRef}
           className="px-3 py-2.5 sm:px-3.5 sm:py-2.5 flex items-center justify-between gap-2.5 bg-white dark:bg-[#1a1c22] cursor-pointer relative"
           onClick={handleExpand}
         >
@@ -655,15 +687,15 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             <ChevronUp className="w-4 h-4 sm:w-4.5 sm:h-4.5 stroke-[2.2]" />
           </button>
 
-          {/* Embedded linear progress bar */}
+          {/* Embedded linear progress bar (compositor-only transform: scaleX) */}
           <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-slate-200 dark:bg-zinc-800 overflow-hidden pointer-events-none">
             <div
-              className="h-full bg-[#0b57d0] dark:bg-[#a8c7fa] transition-all duration-200"
+              className="w-full h-full bg-[#0b57d0] dark:bg-[#a8c7fa] origin-left transition-transform duration-200 ease-linear"
               style={{
-                width: `${(() => {
+                transform: `scaleX(${(() => {
                   const effectiveDur = totalDuration > 0 ? totalDuration : ((playback.durationMinutes || 0) * 60);
-                  return effectiveDur > 0 ? Math.min(100, Math.max(0, (currentPlaybackSec / effectiveDur) * 100)) : 0;
-                })()}%`,
+                  return effectiveDur > 0 ? Math.min(1, Math.max(0, currentPlaybackSec / effectiveDur)) : 0;
+                })()})`,
               }}
             />
           </div>
@@ -677,7 +709,10 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
           style={{ overscrollBehavior: 'contain', overscrollBehaviorY: 'contain' }}
         >
           {/* Main/Left Column: Title, Badges & Overview */}
-          <div className="space-y-3.5 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-2 w-full min-w-0 pt-1 lg:pt-1.5 pb-0 lg:pb-20">
+          <div
+            ref={morph.sheetRef}
+            className="space-y-3.5 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-2 w-full min-w-0 pt-1 lg:pt-1.5 pb-0 lg:pb-20"
+          >
             {/* Title & Actions row */}
             <div className="space-y-2.5 pt-1 sm:pt-2">
               <div className="flex items-start justify-between gap-3">
@@ -758,7 +793,10 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
           </div>
 
           {/* Right/Secondary Column (More in this Course + Lecture Notes) */}
-          <div className="space-y-4 sm:space-y-5 lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9 lg:row-start-1 lg:row-span-2 w-full min-w-0 pb-0 lg:pb-20">
+          <div
+            ref={morph.secondarySheetRef}
+            className="space-y-4 sm:space-y-5 lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9 lg:row-start-1 lg:row-span-2 w-full min-w-0 pb-0 lg:pb-20"
+          >
           {/* YouTube-style Course Playlist Queue (Top on Desktop) */}
           {batchLectures.length > 0 && (
             <div className="bg-white dark:bg-[#1e2024] rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 border-0 w-full min-w-0">

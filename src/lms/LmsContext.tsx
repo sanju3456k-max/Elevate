@@ -2534,7 +2534,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     publishTestToBatchCatalog(batchId, fullTestPaper).catch(() => {});
-    syncBatchTestToFirestore(batchId, fullTestPaper).catch(() => {});
+    syncBatchTestToFirestore(batchId, fullTestPaper)
+      .then(() => {
+        triggerAdminPushBroadcast({
+          title: 'New Mock Test Published',
+          body: newTestCard.title,
+          batchId,
+          data: { actionTab: 'batches', batchId, testId: cleanTestId },
+        }).catch(() => {});
+      })
+      .catch(() => {});
     window.dispatchEvent(new CustomEvent('batch-tests-updated', { detail: { batchId, testId: cleanTestId } }));
     return {
       success: true,
@@ -2860,12 +2869,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, error: data.error || 'Failed to start live class' };
       }
       await refreshLiveClasses();
-      const targetBatch = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds[0] : undefined;
+      const targetBatches = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds : undefined;
       triggerAdminPushBroadcast({
         title: `🔴 LIVE NOW: ${params.title}`,
         body: params.description || `${params.instructorName || 'Faculty'} started a live class.`,
-        batchId: targetBatch,
-        data: { actionTab: 'live-classes' },
+        batchId: targetBatches?.[0],
+        batchIds: targetBatches,
+        data: { actionTab: 'live-classes', ...(targetBatches?.[0] ? { batchId: targetBatches[0] } : {}) },
       }).catch(() => {});
       return { success: true, liveClass: data.liveClass as LiveClassSession };
     } catch {
