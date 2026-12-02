@@ -437,35 +437,35 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
     const screenshots = sp.screenshots || [];
 
     return (
-      <div className={`${isEditorCapable ? 'rounded-3xl border border-slate-200/80 dark:border-zinc-800 overflow-hidden bg-white text-slate-800' : 'min-h-screen w-full bg-white text-slate-800'} antialiased`}>
-        {/* Sticky Minimal Top Navigation (or Master Console Editor Toolbar) */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/60">
-          <div className="max-w-[1400px] mx-auto px-4 sm:px-8 lg:px-10 h-14 flex items-center justify-between gap-3">
+      <div className={`${isEditorCapable ? 'flex flex-col h-full w-full overflow-hidden sm:rounded-b-3xl sm:border-x sm:border-b border-slate-200/80 dark:border-zinc-800 bg-white dark:bg-[#16181f] text-slate-800 dark:text-zinc-100' : 'min-h-screen w-full bg-white text-slate-800'} antialiased`}>
+        {/* Top Action Strip: Fixed flush in Master Console editor so scrolled body never leaks above or behind */}
+        <header className={`${isEditorCapable ? 'shrink-0 z-30 bg-white dark:bg-[#16181f] border-b border-slate-200/80 dark:border-zinc-800' : 'sticky top-0 z-30 bg-white/95 border-b border-slate-200/60 backdrop-blur-md'}`}>
+          <div className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-2 min-h-11 flex flex-wrap items-center justify-between gap-2">
             {isEditorCapable ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsEditing(false)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                     !isEditing
-                      ? 'bg-[#0b57d0] text-white'
-                      : 'bg-slate-100/90 hover:bg-slate-200/80 text-slate-700'
+                      ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]'
+                      : 'bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200'
                   }`}
                 >
-                  <Eye className="w-3.5 h-3.5" />
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
                   <span>Preview</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsEditing(true)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                     isEditing
-                      ? 'bg-[#0b57d0] text-white'
-                      : 'bg-slate-100/90 hover:bg-slate-200/80 text-slate-700'
+                      ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]'
+                      : 'bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200'
                   }`}
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit Page</span>
+                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Edit</span>
                 </button>
               </div>
             ) : (
@@ -473,7 +473,7 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectInstituteSlug(null)}
-                  className="px-3.5 py-1.5 rounded-full bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 text-xs font-medium flex items-center gap-1.5 border-0 cursor-pointer transition-colors shrink-0"
+                  className="px-3.5 py-1.5 rounded-full bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 text-xs font-medium flex items-center gap-1.5 border-0 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>All Apps</span>
@@ -485,7 +485,7 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
               </div>
             )}
 
-            <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
               {isEditorCapable && (
                 <>
                   {!isPrimary && (
@@ -498,59 +498,61 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
                           ? 'Click to remove this app from the public Elevate Labs Apps store'
                           : 'Allow and publish this institute app to the Elevate Labs Apps store'
                       }
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors disabled:opacity-50 ${
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 ${
                         draftStorePage.publishedToAppStore
-                          ? 'bg-blue-50 text-[#0b57d0] hover:bg-blue-100 ring-1 ring-[#0b57d0]/25'
+                          ? 'bg-blue-50 text-[#0b57d0] hover:bg-blue-100 dark:bg-blue-950/60 dark:text-[#a8c7fa] ring-1 ring-[#0b57d0]/25'
                           : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white'
                       }`}
                     >
                       {draftStorePage.publishedToAppStore ? (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       ) : (
-                        <Globe className="w-3.5 h-3.5" />
+                        <Globe className="w-3.5 h-3.5 shrink-0" />
                       )}
                       <span>
                         {draftStorePage.publishedToAppStore
-                          ? 'Listed in App Store'
-                          : 'Allow in App Store'}
+                          ? 'Listed'
+                          : 'List App'}
                       </span>
                     </button>
                   )}
                   <button
+                    id="storefront-save-publish-btn"
                     type="button"
                     onClick={handleSaveChanges}
                     disabled={isSaving}
-                    className="px-4 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors disabled:opacity-50"
+                    className="px-3 sm:px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 border-0 cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
-                    {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                    <span>{isSaving ? 'Publishing...' : 'Save & Publish'}</span>
+                    {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Save className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{isSaving ? 'Saving...' : 'Save & Publish'}</span>
                   </button>
                   <a
                     href={`/apps/${activeApp.slug}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-full bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 text-xs font-medium hidden sm:inline-flex items-center gap-1.5 no-underline"
+                    className="px-3 py-1.5 rounded-full bg-slate-100/90 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium hidden sm:inline-flex items-center gap-1.5 no-underline whitespace-nowrap shrink-0"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Live Page</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>Live</span>
                   </a>
                 </>
               )}
 
               <button
+                id="storefront-share-btn"
                 type="button"
                 onClick={() => handleCopyShareLink(activeApp.slug)}
-                className="px-3.5 py-1.5 rounded-full bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 text-xs font-medium flex items-center gap-1.5 border-0 cursor-pointer transition-colors"
+                className="px-3 py-1.5 rounded-full bg-slate-100/90 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5 border-0 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'Link Copied' : 'Share Page'}</span>
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <Share2 className="w-3.5 h-3.5 shrink-0" />}
+                <span>{copiedLink ? 'Copied' : 'Share'}</span>
               </button>
 
               {!isEditorCapable && (
                 <button
                   type="button"
                   onClick={onNavigateHome}
-                  className="px-3.5 py-1.5 rounded-full bg-transparent hover:bg-slate-100 text-slate-600 text-xs font-medium border-0 cursor-pointer transition-colors"
+                  className="px-3.5 py-1.5 rounded-full bg-transparent hover:bg-slate-100 text-slate-600 text-xs font-medium border-0 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
                   Home
                 </button>
@@ -559,8 +561,12 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
           </div>
         </header>
 
+        <div
+          id={isEditorCapable ? 'mc-storefront-scroll-container' : undefined}
+          className={isEditorCapable ? 'flex-1 overflow-y-auto [scrollbar-width:thin]' : undefined}
+        >
         {saveToast && (
-          <div className="max-w-[1400px] mx-auto px-4 sm:px-8 lg:px-10 pt-4">
+          <div className="max-w-[1400px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-4">
             <div className="px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between">
               <span>{saveToast}</span>
               <button
@@ -575,13 +581,13 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
         )}
 
         {/* Main Responsive Container: Wide Desktop View with App Info pinned right */}
-        <main className="max-w-[1400px] mx-auto px-4 sm:px-8 lg:px-10 py-8 sm:py-10">
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px] gap-8 lg:gap-10 items-start">
+        <main className="max-w-[1400px] mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_340px] gap-6 lg:gap-10 items-start">
             {/* Left Primary Column */}
-            <div className="min-w-0 space-y-9">
+            <div className="min-w-0 space-y-7 sm:space-y-9">
               {/* Hero App Header */}
-              <section className="flex items-start sm:items-center gap-4 pb-7 border-b border-slate-200/60">
-                {renderAppIcon(activeApp, 'w-18 h-18 sm:w-20 sm:h-20')}
+              <section className={`flex items-start sm:items-center gap-3.5 sm:gap-4 pb-5 sm:pb-7 border-b ${isEditorCapable ? 'border-slate-200/70 dark:border-zinc-800' : 'border-slate-200/60'}`}>
+                {renderAppIcon(activeApp, 'w-16 h-16 sm:w-20 sm:h-20')}
                 <div className="space-y-1.5 min-w-0 flex-1">
                   {isEditing ? (
                     <div className="space-y-2.5">
@@ -590,7 +596,7 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
                         value={draftAppName}
                         onChange={(e) => setDraftAppName(e.target.value)}
                         placeholder="App display name..."
-                        className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-lg font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0b57d0]"
+                        className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-base sm:text-lg font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0b57d0]"
                       />
                       <input
                         type="text"
@@ -599,23 +605,23 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
                           setDraftStorePage((prev) => ({ ...prev, tagline: e.target.value }))
                         }
                         placeholder="Short tagline..."
-                        className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0b57d0]"
+                        className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-xs sm:text-sm text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-[#0b57d0]"
                       />
                     </div>
                   ) : (
                     <>
-                      <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight leading-snug">
+                      <h1 className={`text-lg sm:text-2xl font-semibold tracking-tight leading-snug ${isEditorCapable ? 'text-slate-900 dark:text-white' : 'text-slate-900'}`}>
                         {displayName}
                       </h1>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#0b57d0] font-medium">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#0b57d0] dark:text-[#a8c7fa] font-medium">
                         <span>{isPrimary ? 'Elevate Labs' : `${activeApp.name} • Powered by Elevate Labs`}</span>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
                           <ShieldCheck className="w-3 h-3" />
                           Verified Official Build
                         </span>
                       </div>
                       {sp.tagline?.trim() && (
-                        <p className="text-xs sm:text-sm text-slate-500">
+                        <p className={`text-xs sm:text-sm ${isEditorCapable ? 'text-slate-500 dark:text-zinc-400' : 'text-slate-500'}`}>
                           {sp.tagline}
                         </p>
                       )}
@@ -652,21 +658,21 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 gap-5 sm:gap-8 text-center sm:text-left">
+                  <div className="grid grid-cols-3 gap-4 sm:gap-8 text-center sm:text-left">
                     <div>
-                      <div className="text-sm sm:text-base font-semibold text-slate-900">
+                      <div className={`text-sm sm:text-base font-semibold ${isEditorCapable ? 'text-slate-900 dark:text-white' : 'text-slate-900'}`}>
                         v{activeApp.apkVersion || '1.0'}
                       </div>
                       <div className="text-[11px] text-slate-400">Version</div>
                     </div>
-                    <div className="border-l border-slate-200/70 pl-5 sm:pl-8">
-                      <div className="text-sm sm:text-base font-semibold text-slate-900">
+                    <div className={`border-l pl-4 sm:pl-8 ${isEditorCapable ? 'border-slate-200/70 dark:border-zinc-800' : 'border-slate-200/70'}`}>
+                      <div className={`text-sm sm:text-base font-semibold ${isEditorCapable ? 'text-slate-900 dark:text-white' : 'text-slate-900'}`}>
                         {sp.apkSizeLabel || '13.0 MB'}
                       </div>
                       <div className="text-[11px] text-slate-400">Download size</div>
                     </div>
-                    <div className="border-l border-slate-200/70 pl-5 sm:pl-8">
-                      <div className="text-sm sm:text-base font-semibold text-slate-900">
+                    <div className={`border-l pl-4 sm:pl-8 ${isEditorCapable ? 'border-slate-200/70 dark:border-zinc-800' : 'border-slate-200/70'}`}>
+                      <div className={`text-sm sm:text-base font-semibold ${isEditorCapable ? 'text-slate-900 dark:text-white' : 'text-slate-900'}`}>
                         Android 7.0+
                       </div>
                       <div className="text-[11px] text-slate-400">Compatibility</div>
@@ -695,7 +701,7 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
               {/* Minimal Screenshots / App Preview */}
               <section className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-semibold text-slate-900">App Preview</h2>
+                  <h2 className={`text-base font-semibold ${isEditorCapable ? 'text-slate-900 dark:text-white' : 'text-slate-900'}`}>App Preview</h2>
                   <div className="flex items-center gap-2">
                     {screenshots.length > 1 && !isEditing && (
                       <div className="flex items-center gap-1.5">
@@ -896,8 +902,8 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
               )}
 
               {/* About This App & Minimal Key Features */}
-              <section className="space-y-4 pt-6 border-t border-slate-200/60">
-                <h2 className="text-base font-semibold text-slate-900">About this app</h2>
+              <section className={`space-y-4 pt-6 border-t ${isEditorCapable ? 'border-slate-200/70 dark:border-zinc-800' : 'border-slate-200/60'}`}>
+                <h2 className={`text-base font-semibold ${isEditorCapable ? 'text-slate-900 dark:text-white' : 'text-slate-900'}`}>About this app</h2>
                 {isEditing ? (
                   <textarea
                     rows={4}
@@ -906,10 +912,10 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
                       setDraftStorePage((prev) => ({ ...prev, description: e.target.value }))
                     }
                     placeholder="Describe what your app offers..."
-                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0b57d0]"
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-sm text-slate-800 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-[#0b57d0]"
                   />
                 ) : (
-                  <p className="text-sm text-slate-600 leading-relaxed">
+                  <p className={`text-sm leading-relaxed ${isEditorCapable ? 'text-slate-600 dark:text-zinc-300' : 'text-slate-600'}`}>
                     {sp.description ||
                       `${displayName} provides students with structured batch learning, mock tests, and performance analytics in a dedicated, isolated Android environment.`}
                   </p>
@@ -982,7 +988,7 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
             </div>
 
             {/* Right Sticky Sidebar: Transparent Minimal Contact & App Info */}
-            <aside className="w-full lg:sticky lg:top-20">
+            <aside className={`w-full lg:sticky ${isEditorCapable ? 'lg:top-6' : 'lg:top-20'}`}>
               <div className="p-5 sm:p-6 rounded-3xl bg-transparent border border-slate-200/70 space-y-4">
                 <h3 className="text-sm font-semibold text-slate-900">App Info &amp; Support</h3>
                 {isEditing ? (
@@ -1108,6 +1114,7 @@ export const InstituteAppStorePage: React.FC<InstituteAppStorePageProps> = ({
             </aside>
           </div>
         </main>
+        </div>
       </div>
     );
   }

@@ -21,6 +21,7 @@ import {
 } from '../../lib/masterWorkspace';
 import { APP_BRAND, clearWebInstituteSession } from '../../config/appBrand';
 import { isNativeAndroid } from '../../lib/nativeHardwareBridge';
+import { isLocalhostBrowser } from '../../lib/platformSecurityGuard';
 import { PRIMARY_WORKSPACE_ID } from '../../lib/masterWorkspace';
 import { getInstituteFirebaseServices } from '../../lib/tenantFirebase';
 import { getGuestDisplayName, setGuestDisplayName } from '../../lib/guestIdentity';
@@ -163,6 +164,8 @@ export const InstitutePortalGate: React.FC<InstitutePortalGateProps> = ({
   onOpenAppStore,
 }) => {
   const isNativeEnv = isNativeAndroid() || APP_BRAND.isLockedApk;
+  const isLocalhostDev = !isNativeEnv && isLocalhostBrowser();
+  const canContinueAsGuest = isNativeEnv || isLocalhostDev;
   const [showGuestNamePrompt, setShowGuestNamePrompt] = useState(false);
   const [guestNameInput, setGuestNameInput] = useState(() => getGuestDisplayName());
   const [guestNameError, setGuestNameError] = useState('');
@@ -249,7 +252,7 @@ export const InstitutePortalGate: React.FC<InstitutePortalGateProps> = ({
                 Welcome to {APP_BRAND.isWhiteLabel ? (selectedWorkspace?.name || APP_BRAND.name) : 'Elevate Labs'}
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 max-w-xs mx-auto leading-relaxed">
-                {isNativeEnv
+                {canContinueAsGuest
                   ? 'Sign in to access your enrolled batches & tests, or explore public courses in Guest Mode.'
                   : isIosStandalone
                   ? 'Sign in with Google to access your enrolled batches & tests on iOS.'
@@ -303,11 +306,11 @@ export const InstitutePortalGate: React.FC<InstitutePortalGateProps> = ({
                     <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
                     <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
                   </svg>
-                  <span>{isSigningIn ? 'Signing in...' : (isNativeEnv || isIosStandalone) ? 'Sign in with Google' : 'Admin Sign in with Google'}</span>
+                  <span>{isSigningIn ? 'Signing in...' : (canContinueAsGuest || isIosStandalone) ? 'Sign in with Google' : 'Admin Sign in with Google'}</span>
                 </button>
               )}
 
-              {isNativeEnv && !showGuestNamePrompt && (
+              {canContinueAsGuest && !showGuestNamePrompt && (
                 <button
                   type="button"
                   onClick={() => {
@@ -327,7 +330,7 @@ export const InstitutePortalGate: React.FC<InstitutePortalGateProps> = ({
                 </button>
               )}
 
-              {isNativeEnv && showGuestNamePrompt && (
+              {canContinueAsGuest && showGuestNamePrompt && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();

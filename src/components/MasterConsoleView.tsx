@@ -771,6 +771,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   // 1. Adaptive Remedial Engine State
   // ==========================================
   const [selectedSourceTestIds, setSelectedSourceTestIds] = useState<string[]>([]);
+  const [remedialTestSearch, setRemedialTestSearch] = useState<string>('');
   const [selectedCategories, setSelectedCategories] = useState<('wrong' | 'unattempted' | 'marked' | 'unmarked')[]>(['wrong', 'unattempted', 'marked']);
   const [customTitle, setCustomTitle] = useState<string>('Custom Practice Set');
   const [timeLimitMinutes, setTimeLimitMinutes] = useState<number>(30);
@@ -847,6 +848,16 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       return next.length === prev.length ? prev : next;
     });
   }, [selectedBatchId, isAllBatchesSelected, activeBatchScopedTests]);
+
+  const filteredRemedialSourceTests = useMemo(() => {
+    const q = remedialTestSearch.trim().toLowerCase();
+    if (!q) return activeBatchScopedTests;
+    return activeBatchScopedTests.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        (t.topic || '').toLowerCase().includes(q)
+    );
+  }, [activeBatchScopedTests, remedialTestSearch]);
 
   const selectedSourceTests = useMemo(() => {
     return activeBatchScopedTests
@@ -1844,63 +1855,74 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
 
         {/* Center Viewport */}
         <div className="flex-1 overflow-hidden relative">
-          {/* TAB 0: GLOBAL STUDENT DIRECTORY & HARDWARE DEVICE CENTER */}
+          {/* TAB 0: MINIMAL STUDENT DIRECTORY */}
           {activeTab === 'roster' && (
-            <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-6 [scrollbar-width:thin]">
-              <div className="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-6">
-                {/* Header Card */}
-                <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#16181f] border-0 flex items-center justify-between gap-3 flex-wrap shadow-xs">
-                  <div>
-                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
-                      <Users className="w-4 h-4 text-emerald-500" />
-                      <span>
-                        {directoryViewScope === 'batch' && !isAllBatchesSelected
-                          ? `${currentBatch.title} Student Directory & Hardware Devices (${resolvedEnrolledStudentsCount.toLocaleString()})`
-                          : `Platform Global Student Directory & Hardware Devices (${globalStudentsList.length.toLocaleString()})`}
+            <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3 sm:py-4 space-y-3 sm:space-y-4 [scrollbar-width:thin]">
+              <div className="max-w-[1600px] mx-auto w-full space-y-3 sm:space-y-4">
+                {/* Compact Toolbar: Scope Pills + Search + Single Add Student */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="order-1">
+                    {!isAllBatchesSelected ? (
+                      <div className="flex items-center gap-1 p-1 rounded-full bg-slate-100 dark:bg-zinc-800/80">
+                        <button
+                          type="button"
+                          onClick={() => setDirectoryViewScope('batch')}
+                          className={`px-3 py-1 rounded-full text-xs font-bold transition border-0 cursor-pointer ${
+                            directoryViewScope === 'batch'
+                              ? 'bg-white dark:bg-[#16181f] text-[#0b57d0] dark:text-[#a8c7fa] shadow-xs'
+                              : 'bg-transparent text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          {currentBatch.title} ({resolvedEnrolledStudentsCount.toLocaleString()})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDirectoryViewScope('all')}
+                          className={`px-3 py-1 rounded-full text-xs font-bold transition border-0 cursor-pointer ${
+                            directoryViewScope === 'all'
+                              ? 'bg-white dark:bg-[#16181f] text-[#0b57d0] dark:text-[#a8c7fa] shadow-xs'
+                              : 'bg-transparent text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          All Batches ({globalStudentsList.length.toLocaleString()})
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-xs font-bold text-slate-700 dark:text-zinc-300 px-1">
+                        All Students ({globalStudentsList.length.toLocaleString()})
                       </span>
-                    </h3>
-                    <p className="text-xs text-slate-700 dark:text-zinc-300 mt-0.5">
-                      {directoryViewScope === 'batch' && !isAllBatchesSelected
-                        ? `Overview of registered students in "${currentBatch.title}" (${resolvedEnrolledStudentsCount.toLocaleString()} total enrolled), single-device hardware locks, and academic 360° analytics.`
-                        : `Platform-wide overview of registered students across all batches, test attempts, and single-device hardware locks.`}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {!isAllBatchesSelected && (
-                    <div className="flex items-center gap-1 p-1 rounded-full bg-slate-100 dark:bg-zinc-800/80">
-                      <button
-                        type="button"
-                        onClick={() => setDirectoryViewScope('batch')}
-                        className={`px-3 py-1 rounded-full text-xs font-bold transition border-0 cursor-pointer ${
-                          directoryViewScope === 'batch'
-                            ? 'bg-white dark:bg-[#16181f] text-[#0b57d0] dark:text-[#a8c7fa] shadow-xs'
-                            : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
-                        }`}
-                      >
-                        {currentBatch.title} ({resolvedEnrolledStudentsCount.toLocaleString()})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDirectoryViewScope('all')}
-                        className={`px-3 py-1 rounded-full text-xs font-bold transition border-0 cursor-pointer ${
-                          directoryViewScope === 'all'
-                            ? 'bg-white dark:bg-[#16181f] text-[#0b57d0] dark:text-[#a8c7fa] shadow-xs'
-                            : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
-                        }`}
-                      >
-                        All Batches ({globalStudentsList.length.toLocaleString()})
-                      </button>
-                    </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setIsAddStudentModalOpen(true)}
-                      className="h-9.5 px-4.5 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-bold border-0 cursor-pointer flex items-center gap-2 shadow-none transition active:scale-95"
-                    >
-                      <UserPlus className="w-4 h-4" />
-                      <span>+ Add Student / User</span>
-                    </button>
                   </div>
+
+                  <div className="order-3 sm:order-2 relative w-full sm:w-auto sm:flex-1 sm:max-w-xs sm:ml-auto">
+                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-zinc-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={rosterSearch}
+                      onChange={(e) => setRosterSearch(e.target.value)}
+                      placeholder="Search students..."
+                      className="w-full h-9.5 pl-9.5 pr-8 rounded-full bg-slate-100/90 dark:bg-zinc-800/80 hover:bg-slate-200/70 dark:hover:bg-zinc-700/70 focus:bg-white dark:focus:bg-[#1e2026] text-xs font-medium text-slate-800 dark:text-zinc-200 placeholder:text-slate-500 dark:placeholder:text-zinc-400 border-0 outline-none focus:ring-2 focus:ring-[#0b57d0]/25 transition"
+                    />
+                    {rosterSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setRosterSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#f0f4f9] dark:bg-[#1e1f20] hover:bg-[#e1e7f0] dark:hover:bg-[#2a2b2c] flex items-center justify-center text-slate-600 dark:text-zinc-300 border-0 cursor-pointer transition"
+                        title="Clear search"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsAddStudentModalOpen(true)}
+                    className="order-2 sm:order-3 h-9 px-3.5 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-bold border-0 cursor-pointer inline-flex items-center gap-1.5 transition active:scale-95 shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Add Student</span>
+                  </button>
                 </div>
 
                 {/* Pending Device Unlock Requests Banner */}
@@ -1955,27 +1977,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   </div>
                 )}
 
-                {/* Search Bar - Material 3 Minimal Rounded Pill */}
-                <div className="relative max-w-md w-full">
-                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-zinc-300 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={rosterSearch}
-                    onChange={(e) => setRosterSearch(e.target.value)}
-                    placeholder="Search students by name, email or phone across all batches..."
-                    className="w-full h-11 pl-10 pr-9 rounded-full bg-slate-100/90 dark:bg-zinc-800/80 hover:bg-slate-200/70 dark:hover:bg-zinc-700/70 focus-within:bg-white dark:focus-within:bg-[#1e2026] text-xs font-medium text-slate-800 dark:text-zinc-200 placeholder:text-slate-700 dark:placeholder:text-zinc-400 border-0 outline-none focus:ring-2 focus:ring-[#0b57d0]/25 transition shadow-none"
-                  />
-                  {rosterSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setRosterSearch('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#f0f4f9] dark:bg-[#1e1f20] hover:bg-[#e1e7f0] dark:hover:bg-[#2a2b2c] flex items-center justify-center text-slate-600 dark:text-zinc-300 border-0 cursor-pointer transition"
-                      title="Clear search"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
+                {/* Search placeholder kept minimal above; remove duplicate standalone Search Bar */}
 
                 {/* Global Students Cards (Mobile) & Table (Tablet/Desktop) */}
                 <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#16181f] border-0 shadow-xs">
@@ -2162,26 +2164,10 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
             </div>
           )}
 
-          {/* TAB: PLATFORM SECURITY, DRM & INSTITUTIONAL POLICIES */}
+          {/* TAB: PLATFORM SECURITY & POLICIES */}
           {activeTab === 'settings' && (
-            <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-6 [scrollbar-width:thin]">
-              <div className="max-w-4xl mx-auto w-full space-y-5 sm:space-y-6">
-                {/* Header Row */}
-                <div className="p-3 sm:p-4 rounded-2xl bg-transparent border-0 flex items-center justify-between gap-4 flex-wrap">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                      <ShieldCheck className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
-                        Platform Security, Visual DRM & Institutional Policies
-                      </h3>
-                      <p className="text-xs text-slate-700 dark:text-zinc-300">
-                        Institution-wide DRM protection, local data encryption, and global guest visitor access policies.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+            <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-5 [scrollbar-width:thin]">
+              <div className="max-w-4xl mx-auto w-full space-y-4 sm:space-y-5">
 
                 {/* Global Guest Mode Institutional Policy */}
                 <div className="space-y-2.5 bg-transparent p-1 sm:p-2">
@@ -2595,21 +2581,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
 
           {/* TAB 1: ADAPTIVE REMEDIAL ENGINE */}
           {activeTab === 'remedial' && (
-            <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-6 [scrollbar-width:thin]">
-              <div className="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-6">
-            
-            {/* Batch Context Banner */}
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-500/15 to-indigo-500/15 border-0 text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-between flex-wrap gap-2 text-xs">
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-[#0b57d0] dark:text-[#a8c7fa]">Target Batch:</span>
-                <span className="font-extrabold">{currentBatch.title}</span>
-                <span className="text-[11px] opacity-75">• {resolvedEnrolledStudentsCount.toLocaleString()} enrolled students</span>
-              </div>
-              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-2.5 py-0.5 rounded-full">
-                Batch Error Isolation Active
-              </span>
-            </div>
-
+            <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-5 [scrollbar-width:thin]">
+              <div className="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-5">
             {/* Top Responsive Grid: Configuration (Left: Tests & Categories | Right: Dispatch Settings) */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-start">
               
@@ -2623,14 +2596,9 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       <span className="w-7 h-7 rounded-full bg-[#0b57d0] text-white font-bold text-xs flex items-center justify-center shadow-xs">
                         1
                       </span>
-                      <div>
-                        <h2 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
-                          Select Source Mock Tests
-                        </h2>
-                        <p className="text-[11px] text-slate-700 dark:text-zinc-300 mt-0.5">
-                          Pick source tests to scan for student mistakes, skipped questions, or doubt flags.
-                        </p>
-                      </div>
+                      <h2 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
+                        Select Source Mock Tests
+                      </h2>
                     </div>
                     
                     <div className="flex items-center gap-2">
@@ -2672,6 +2640,31 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     </div>
                   </div>
 
+                  {/* Search Bar for Remedial Source Tests */}
+                  {activeBatchScopedTests.length > 0 && (
+                    <div className="relative w-full">
+                      <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-zinc-400 pointer-events-none" />
+                      <input
+                        id="remedial-test-search-input"
+                        type="text"
+                        value={remedialTestSearch}
+                        onChange={(e) => setRemedialTestSearch(e.target.value)}
+                        placeholder="Search tests by title or topic..."
+                        className="w-full h-9.5 pl-9.5 pr-8 rounded-full bg-[#f0f4f9] dark:bg-[#141619] hover:bg-slate-200/70 dark:hover:bg-zinc-800/80 focus:bg-white dark:focus:bg-[#16181f] text-xs font-medium text-slate-800 dark:text-zinc-200 placeholder:text-slate-500 dark:placeholder:text-zinc-400 border-0 outline-none focus:ring-2 focus:ring-[#0b57d0]/25 transition"
+                      />
+                      {remedialTestSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setRemedialTestSearch('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/80 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 flex items-center justify-center text-slate-600 dark:text-zinc-300 border-0 cursor-pointer transition"
+                          title="Clear test search"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {/* Source Tests Multi-Select Grid: 2 columns on tablet (md:grid-cols-2) */}
                   {activeBatchScopedTests.length === 0 ? (
                     <div className="p-6 text-center rounded-[20px] bg-[#f0f4f9] dark:bg-[#141619] space-y-2">
@@ -2682,9 +2675,22 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         Publish tests to this batch in &quot;Publish to Students&quot;, or switch Active Batch Context to &quot;All Batches (Global View)&quot;.
                       </p>
                     </div>
+                  ) : filteredRemedialSourceTests.length === 0 ? (
+                    <div className="p-5 text-center rounded-[20px] bg-[#f0f4f9] dark:bg-[#141619] space-y-1.5">
+                      <p className="text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
+                        No tests matching &quot;{remedialTestSearch.trim()}&quot;
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setRemedialTestSearch('')}
+                        className="text-[11px] font-semibold text-[#0b57d0] dark:text-[#a8c7fa] hover:underline bg-transparent border-0 cursor-pointer"
+                      >
+                        Clear search
+                      </button>
+                    </div>
                   ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 gap-2.5 sm:gap-3 pt-1 max-h-[460px] overflow-y-auto pr-1 [scrollbar-width:thin]">
-                    {activeBatchScopedTests.map((test) => {
+                  <div id="remedial-source-tests-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 gap-2.5 sm:gap-3 pt-1 max-h-[460px] overflow-y-auto pr-1 [scrollbar-width:thin]">
+                    {filteredRemedialSourceTests.map((test) => {
                       const isSelected = selectedSourceTestIds.includes(test.id);
                       const hydrated = hydratedTestsMap[test.id];
                       const qCount = hydrated?.questions?.length || test.questions?.length || (test as any).questionCount || 50;
@@ -3360,21 +3366,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
         {/* TAB 2: PER-TEST PERFORMANCE ANALYTICS                        */}
         {/* ============================================================ */}
         {activeTab === 'analytics' && (
-          <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-6 [scrollbar-width:thin]">
-            <div className="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-6">
-            
-            {/* Batch Context Banner */}
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-500/15 to-indigo-500/15 border-0 text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-between flex-wrap gap-2 text-xs">
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-[#0b57d0] dark:text-[#a8c7fa]">Batch Scope:</span>
-                <span className="font-extrabold">{currentBatch.title}</span>
-                <span className="text-[11px] opacity-75">• Student Roster: {resolvedEnrolledStudentsCount.toLocaleString()}</span>
-              </div>
-              <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-500/15 px-2.5 py-0.5 rounded-full">
-                {combinedAnalyticsAttempts.length} Batch Attempts Filtered
-              </span>
-            </div>
-
+          <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-5 [scrollbar-width:thin]">
+            <div className="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-5">
             {/* Top: Test Selector Dropdown */}
             <div className="p-4 sm:p-5 rounded-[24px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3.5">
               <div className="flex items-center justify-between flex-wrap gap-3">
@@ -3382,14 +3375,9 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   <div className="w-8 h-8 rounded-full bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 flex items-center justify-center text-[#0b57d0] dark:text-[#a8c7fa]">
                     <BarChart3 className="w-4 h-4" />
                   </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
-                      Select Test for Cohort Performance Mapping
-                    </h2>
-                    <p className="text-[11px] text-slate-700 dark:text-zinc-300 mt-0.5">
-                      View every student who attempted this test and examine question error distributions.
-                    </p>
-                  </div>
+                  <h2 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
+                    Select Test
+                  </h2>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
@@ -3866,43 +3854,20 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
         {/* TAB 3: PUBLISHING & MASTER TEST BANK                         */}
         {/* ============================================================ */}
         {activeTab === 'publishing' && (
-          <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-6 [scrollbar-width:thin]">
-            <div className="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-6">
-            
-            {/* Batch Context Banner */}
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/15 to-blue-500/15 border border-emerald-500/20 text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-between flex-wrap gap-2 text-xs">
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">Target Batch Catalog:</span>
-                <span className="font-extrabold">{concreteBatch.title}</span>
-                {isAllBatchesSelected && (
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                    Global View active — switch batch in sidebar to target another batch
-                  </span>
-                )}
-                <span className="text-[11px] opacity-75">• 750 KB Bin-Packed Chunk Engine</span>
-              </div>
-              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-2.5 py-0.5 rounded-full">
-                {concreteBatchTests.length} Tests in {concreteBatch.title}
-              </span>
-            </div>
-
+          <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 space-y-4 sm:space-y-5 [scrollbar-width:thin]">
+            <div className="max-w-[1600px] mx-auto w-full space-y-4 sm:space-y-5">
             <div className="p-4 sm:p-5 rounded-[24px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3.5">
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                     <Send className="w-4 h-4" />
                   </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-2">
-                      <span>Publish Mock Tests to Batch: <strong>{concreteBatch.title}</strong></span>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-0">
-                        {concreteBatchTests.length} Batch Tests Live
-                      </span>
-                    </h2>
-                    <p className="text-[11px] text-slate-700 dark:text-zinc-300 mt-0.5">
-                      Tests are bin-packed into 750 KB safe question catalog chunks for {concreteBatch.title}. Enrolled students receive 1-read manifest hydration.
-                    </p>
-                  </div>
+                  <h2 className="text-sm font-bold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-2">
+                    <span>Publish to {concreteBatch.title}</span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-0">
+                      {concreteBatchTests.length} Live
+                    </span>
+                  </h2>
                 </div>
 
                 <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
@@ -4055,7 +4020,11 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
         </div>
       )}
 
-      {activeTab === 'ux_audit' && <McbUxAuditPanel />}
+      {activeTab === 'ux_audit' && (
+        <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 [scrollbar-width:thin]">
+          <McbUxAuditPanel />
+        </div>
+      )}
 
       {activeTab === 'storefront' && (() => {
         const regMatch = STATIC_INSTITUTES_REGISTRY.find((r) => r.id === activeWorkspace.id);
@@ -4066,28 +4035,34 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
           apkDownloadUrl: activeWorkspace.apkDownloadUrl || './elevate.apk',
         };
         return (
-          <InstituteAppStorePage
-            selectedSlug={storefrontInst.slug}
-            editorMode={{
-              enabled: true,
-              institute: storefrontInst,
-              userEmail: currentUserEmail || MASTER_ADMIN_EMAIL,
-            }}
-          />
+          <div className="w-full h-full overflow-hidden flex flex-col px-0 sm:px-6 md:px-8 pt-0 pb-0 sm:pb-4">
+            <div className="max-w-[1400px] mx-auto w-full h-full flex flex-col min-h-0">
+              <InstituteAppStorePage
+                selectedSlug={storefrontInst.slug}
+                editorMode={{
+                  enabled: true,
+                  institute: storefrontInst,
+                  userEmail: currentUserEmail || MASTER_ADMIN_EMAIL,
+                }}
+              />
+            </div>
+          </div>
         );
       })()}
 
       {activeTab === 'team' && (
-        <MasterTeamAccessPanel
-          workspaces={workspaces}
-          activeWorkspace={activeWorkspace}
-          currentUserEmail={currentUserEmail || MASTER_ADMIN_EMAIL}
-          onSelectWorkspace={(wsId) => {
-            setActiveWorkspaceId(wsId);
-            setPreferredWorkspaceId(wsId);
-          }}
-          onNotify={(msg, type) => showNotification(msg, type)}
-        />
+        <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3.5 sm:py-5 [scrollbar-width:thin]">
+          <MasterTeamAccessPanel
+            workspaces={workspaces}
+            activeWorkspace={activeWorkspace}
+            currentUserEmail={currentUserEmail || MASTER_ADMIN_EMAIL}
+            onSelectWorkspace={(wsId) => {
+              setActiveWorkspaceId(wsId);
+              setPreferredWorkspaceId(wsId);
+            }}
+            onNotify={(msg, type) => showNotification(msg, type)}
+          />
+        </div>
       )}
 
       </div>

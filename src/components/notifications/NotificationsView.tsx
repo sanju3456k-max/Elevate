@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   X,
   ChevronRight,
-  RotateCcw,
   CheckCheck,
   Check,
   Megaphone,
@@ -23,9 +22,6 @@ import {
   deriveRealBatchNotifications,
   markNotificationIdAsRead,
   markAllNotificationIdsAsRead,
-  dismissNotificationId,
-  clearAllNotificationIds,
-  resetDismissedNotifications,
   NOTIFICATIONS_EVENT,
 } from '../../lib/notifications';
 import {
@@ -507,34 +503,27 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           </div>
         )}
 
-        {/* Permission Request Prompt Banner if notifications not yet enabled */}
+        {/* Compact Permission Prompt Bar */}
         {hasCheckedPermission && notifPermission !== 'granted' && (
-          <div className="mb-3.5 p-3 sm:p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/40 flex items-center justify-between gap-3 transition-all">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 flex items-center justify-center shrink-0 text-[#0b57d0] dark:text-[#a8c7fa]">
-                <Bell className="w-4 h-4 stroke-[2.2]" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 dark:text-zinc-100 leading-tight">
-                  Allow Real-Time Notifications
-                </p>
-                <p className="text-[11px] text-slate-600 dark:text-zinc-400 truncate">
-                  Get instant device alerts for newly published lectures and mock tests.
-                </p>
-              </div>
+          <div className="mb-3 px-3 py-2 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100/80 dark:border-blue-900/40 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0 stroke-[2.2]" />
+              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200 truncate">
+                Enable push alerts for lectures & tests
+              </span>
             </div>
             <button
               type="button"
               onClick={handleEnableNotifications}
               disabled={isRequestingPermission}
-              className="h-7 px-3.5 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] text-xs font-bold shrink-0 transition active:scale-95 cursor-pointer border-0 shadow-xs"
+              className="h-7 px-3 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] text-xs font-bold shrink-0 transition active:scale-95 cursor-pointer border-0"
             >
               {isRequestingPermission ? 'Enabling...' : 'Allow'}
             </button>
           </div>
         )}
 
-        {/* Real Batch Updates Feed - Transparent Cards with Optimized Full Width & Round Icons */}
+        {/* Minimal Updates Feed */}
         {filteredNotifications.length > 0 ? (
           <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 pt-1">
             {filteredNotifications.map((notif) => {
@@ -561,135 +550,124 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 <div
                   key={notif.id}
                   onClick={() => handleItemClick(notif)}
-                  className="cv-auto-row group relative px-2.5 sm:px-3.5 py-3 rounded-2xl bg-transparent dark:bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 border-0 transition-[background-color,opacity,transform] duration-150 cursor-pointer flex items-start gap-2.5 sm:gap-3.5 touch-manipulation"
+                  className="cv-auto-row group relative px-2.5 sm:px-3.5 py-3 rounded-2xl bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 border-0 transition-colors duration-150 cursor-pointer flex items-start gap-2.5 sm:gap-3.5 touch-manipulation"
                 >
-                  {/* Category Icon Badge with Round Icon Shape */}
-                  <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full ${meta.badgeBg} flex items-center justify-center shrink-0 mt-0.5 border-0 shadow-2xs`}>
-                    <IconComp className="w-4.5 h-4.5 sm:w-5 sm:h-5 stroke-[2.2]" />
+                  <div className={`w-9 h-9 rounded-full ${meta.badgeBg} flex items-center justify-center shrink-0 mt-0.5 border-0`}>
+                    <IconComp className="w-4 h-4 stroke-[2.2]" />
                   </div>
 
-                  {/* Middle Content - Maximized Width to Fill Empty Space */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-bold text-[#0b57d0] dark:text-[#a8c7fa] text-[11px] sm:text-xs uppercase tracking-wide truncate">
+                        <span className="font-bold text-[#0b57d0] dark:text-[#a8c7fa] text-[11px] uppercase tracking-wide truncate">
                           {meta.label}
                         </span>
-                        {!notif.read && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] text-[10px] font-bold shadow-xs shrink-0">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white dark:bg-[#041e49]" />
-                            New
+                        {notif.authorName && (
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+                            • {notif.authorName}
                           </span>
                         )}
+                        {!notif.read && (
+                          <span className="w-2 h-2 rounded-full bg-[#0b57d0] dark:bg-[#a8c7fa] shrink-0" title="Unread" />
+                        )}
                       </div>
-                      <span className="text-slate-500 dark:text-zinc-400 font-semibold text-[11px] sm:text-xs whitespace-nowrap shrink-0">
+                      <span className="text-slate-500 dark:text-zinc-400 font-medium text-[11px] whitespace-nowrap shrink-0">
                         {formatRelativeTime(notif.timestamp)}
                       </span>
                     </div>
 
-                    <h3 className={`text-sm sm:text-base tracking-tight leading-snug mt-1 font-bold ${
+                    <h3 className={`text-sm sm:text-[15px] tracking-tight leading-snug mt-0.5 font-bold ${
                       !notif.read ? 'text-slate-900 dark:text-white' : 'text-slate-800 dark:text-zinc-200'
                     }`}>
                       {displayTitle}
                     </h3>
 
-                    {/* Location line: starts with Batch name in blue, partition blue dot, folder name, and further subfolders */}
-                    <div className="text-xs sm:text-[13px] text-slate-700 dark:text-zinc-300 leading-relaxed mt-0.5 font-normal line-clamp-2">
-                      {loc.batch ? (
-                        <span className="inline-flex items-center flex-wrap">
-                          <span className="text-[#0b57d0] dark:text-[#a8c7fa] font-bold">
-                            {loc.batch}
+                    {(loc.batch || loc.rawFallback || notif.message) && (
+                      <div className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed mt-0.5 line-clamp-2">
+                        {loc.batch ? (
+                          <span className="inline-flex items-center flex-wrap">
+                            <span className="text-[#0b57d0] dark:text-[#a8c7fa] font-semibold">
+                              {loc.batch}
+                            </span>
+
+                            {loc.folders.map((segment, idx) => (
+                              <React.Fragment key={idx}>
+                                <span className="text-slate-400 mx-1 select-none">•</span>
+                                <span className="text-slate-600 dark:text-zinc-300 font-medium">
+                                  {segment}
+                                </span>
+                              </React.Fragment>
+                            ))}
+
+                            {loc.duration ? (
+                              <span className="text-slate-500 dark:text-zinc-400 ml-1.5">
+                                {loc.duration}
+                              </span>
+                            ) : null}
+
+                            {loc.details ? (
+                              <span className="text-slate-500 dark:text-zinc-400 inline-flex items-center">
+                                <span className="text-slate-400 mx-1 select-none">•</span>
+                                {loc.details}
+                              </span>
+                            ) : null}
                           </span>
+                        ) : (
+                          <span>{loc.rawFallback || notif.message}</span>
+                        )}
+                      </div>
+                    )}
 
-                          {loc.folders.map((segment, idx) => (
-                            <React.Fragment key={idx}>
-                              <span className="text-[#0b57d0] dark:text-[#a8c7fa] font-black mx-1 sm:mx-1.5 select-none">
-                                •
-                              </span>
-                              <span className="text-slate-700 dark:text-zinc-300 font-medium">
-                                {segment}
-                              </span>
-                            </React.Fragment>
-                          ))}
-
-                          {loc.duration ? (
-                            <span className="text-slate-500 dark:text-zinc-400 font-normal ml-1.5">
-                              {loc.duration}
-                            </span>
-                          ) : null}
-
-                          {loc.details ? (
-                            <span className="text-slate-500 dark:text-zinc-400 font-normal inline-flex items-center">
-                              <span className="text-[#0b57d0] dark:text-[#a8c7fa] font-black mx-1 sm:mx-1.5 select-none">•</span>
-                              {loc.details}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : (
-                        <span>{loc.rawFallback || notif.message}</span>
-                      )}
-                    </div>
-
-                    {/* Attached Image Preview (if present) */}
                     {notif.imageUrl && (
-                      <div className="mt-2 rounded-xl overflow-hidden border border-slate-200/80 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900 max-h-60 sm:max-h-80">
+                      <div className="mt-2 rounded-xl overflow-hidden bg-slate-100 dark:bg-zinc-900 max-h-56 sm:max-h-72">
                         <img
                           src={notif.imageUrl}
                           alt={notif.title}
-                          className="w-full h-auto max-h-60 sm:max-h-80 object-cover rounded-xl"
+                          className="w-full h-auto max-h-56 sm:max-h-72 object-cover rounded-xl"
                           loading="lazy"
                         />
                       </div>
                     )}
 
-                    {/* Author badge if available */}
-                    {notif.authorName && (
-                      <div className="mt-1 flex items-center gap-1.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
-                        <span>By {notif.authorName}</span>
+                    {(notif.actionLabel || (isMaster && notif.announcementId)) && (
+                      <div className="mt-2 flex items-center justify-between">
+                        {isMaster && notif.announcementId ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (window.confirm('Delete this broadcast post?')) {
+                                deleteAnnouncement(notif.announcementId!);
+                              }
+                            }}
+                            className="p-1.5 rounded-full text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors border-0 bg-transparent cursor-pointer"
+                            title="Delete post"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : <span />}
+
+                        {notif.actionLabel && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 px-3 py-1 rounded-full group-hover:bg-[#0b57d0] group-hover:text-white dark:group-hover:bg-[#a8c7fa] dark:group-hover:text-[#062e6f] transition-all">
+                            {notif.actionLabel}
+                            <ChevronRight className="w-3 h-3 stroke-[2.5]" />
+                          </span>
+                        )}
                       </div>
                     )}
-
-                    {/* Action Pill Chip set to the far right corner & optional Master Delete */}
-                    <div className="mt-2 flex items-center justify-between">
-                      {isMaster && notif.announcementId ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (window.confirm('Delete this broadcast post?')) {
-                              deleteAnnouncement(notif.announcementId!);
-                            }
-                          }}
-                          className="p-1.5 rounded-full text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
-                          title="Delete broadcast post"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      ) : <span />}
-
-                      {notif.actionLabel && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 px-3 py-1 rounded-full group-hover:bg-[#0b57d0] group-hover:text-white dark:group-hover:bg-[#a8c7fa] dark:group-hover:text-[#062e6f] transition-all">
-                          {notif.actionLabel}
-                          <ChevronRight className="w-3 h-3 stroke-[2.5]" />
-                        </span>
-                      )}
-                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
         ) : (
-          /* Clean Empty State */
-          <div className="py-24 text-center space-y-3 bg-transparent border-0 shadow-none">
-            <div className="w-12 h-12 rounded-full bg-[#f0f4f9] dark:bg-zinc-800/80 flex items-center justify-center mx-auto text-slate-500 dark:text-zinc-400">
-              <Bell className="w-6 h-6 stroke-[2]" />
+          /* Minimal Empty State */
+          <div className="py-20 text-center space-y-2.5 bg-transparent border-0 shadow-none">
+            <div className="w-11 h-11 rounded-full bg-[#f0f4f9] dark:bg-zinc-800/80 flex items-center justify-center mx-auto text-slate-500 dark:text-zinc-400">
+              <Bell className="w-5 h-5 stroke-[2]" />
             </div>
             <p className="text-sm font-bold text-slate-800 dark:text-zinc-200">
-              {selectedFilter === 'unread' ? 'No unread updates' : 'No batch updates yet'}
-            </p>
-            <p className="text-xs text-slate-600 dark:text-zinc-400 max-w-xs mx-auto font-medium">
-              When new curriculum lectures, batch announcements, or mock tests are scheduled, they will appear here.
+              {selectedFilter === 'unread' ? 'No unread updates' : 'No updates yet'}
             </p>
           </div>
         )}

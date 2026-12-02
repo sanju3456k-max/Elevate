@@ -33,7 +33,7 @@ import { DeviceLockedModal } from './components/auth/DeviceLockedModal';
 import { NativeAppOnlyGuard } from './components/auth/NativeAppOnlyGuard';
 import { InstitutePortalGate } from './components/auth/InstitutePortalGate';
 import { InstituteAppStorePage } from './components/storefront/InstituteAppStorePage';
-import { checkPlatformAccess } from './lib/platformSecurityGuard';
+import { checkPlatformAccess, isLocalhostBrowser } from './lib/platformSecurityGuard';
 import {
   computePaperStructureSignature,
   doesAttemptBelongToTestPaper,
@@ -2980,6 +2980,7 @@ export default function App() {
         : null;
   const isUserSignedIn = Boolean(activeWebUser);
   const isNativeAppEnv = isNativeAndroid() || APP_BRAND.isLockedApk;
+  const isLocalhostWeb = !isNativeAppEnv && isLocalhostBrowser();
   const isAuthorizedWebAdmin = isUserSignedIn && isMasterUser(activeWebUser, selectedInstituteId);
   void workspaceCatalogRevision;
   const isAuthorizedIosPwaStudent =
@@ -2993,7 +2994,7 @@ export default function App() {
 
   const isGateBlocked = isNativeAppEnv
     ? !effectiveNativeInstituteId || (!isUserSignedIn && !isInstituteGuestMode)
-    : !selectedInstituteId || (!isAuthorizedWebAdmin && !isAuthorizedIosPwaStudent);
+    : !selectedInstituteId || (!isAuthorizedWebAdmin && !isAuthorizedIosPwaStudent && !(isLocalhostWeb && isInstituteGuestMode));
 
   if (isGateBlocked) {
     return (

@@ -2,7 +2,6 @@ import React, { useState, useRef } from 'react';
 import {
   Megaphone,
   ChevronLeft,
-  X,
   Image as ImageIcon,
   Trash2,
   Send,
@@ -16,14 +15,14 @@ import {
   Check,
   Clock,
   Calendar,
+  BookOpen,
+  Upload,
 } from 'lucide-react';
 import { useApp } from '../../lms/LmsContext';
 import { compressImageToDataUrl } from '../../lib/diagramPresets';
 import { PLAIN_BANNER_TEMPLATES } from '../../lib/bannerTemplates';
-import type { User } from 'firebase/auth';
 import type { Announcement, Batch } from '../../lms/types';
 import { DEFAULT_HIGH_RES_BANNER } from '../lms/batches/BatchThumbnailPicker';
-import { BookOpen } from 'lucide-react';
 
 const THEME_OPTIONS = [
   { id: 'yellow', label: 'Plain Yellow', bg: 'bg-[#fbc404]', swatch: 'from-[#ffd000] to-[#fbc404]' },
@@ -66,8 +65,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const processImageFile = async (file: File | undefined | null) => {
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
@@ -93,6 +91,10 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       setIsCompressing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    void processImageFile(e.target.files?.[0]);
   };
 
   const handleAddUrl = () => {
@@ -191,182 +193,104 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-white dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 font-sans antialiased flex flex-col overflow-hidden">
-      {/* FULL-PAGE HEADER MATCHING NATIVE PAGE ARCHITECTURE */}
-      <div className="w-full shrink-0 z-30 bg-white dark:bg-[#0b0c10] border-b border-slate-100 dark:border-zinc-800/80">
-        <div className="max-w-4xl mx-auto w-full px-3.5 sm:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-4 pb-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Minimal Single-Row Header */}
+      <header className="w-full shrink-0 z-30 bg-white dark:bg-[#0b0c10] border-b border-slate-100 dark:border-zinc-800/80">
+        <div className="max-w-5xl mx-auto w-full px-3.5 sm:px-6 lg:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-3.5 pb-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               id="back-from-broadcast-btn"
               type="button"
               onClick={onClose}
-              title="Back to App"
+              title="Back"
               aria-label="Back"
               className="p-1.5 -ml-1.5 rounded-full text-slate-900 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-colors active:scale-95 cursor-pointer shrink-0 border-none bg-transparent outline-none"
             >
               <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
             </button>
 
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-orange-500/20 to-amber-500/25 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-              <Megaphone className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.2]" />
+            <div className="w-8 h-8 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Megaphone className="w-4 h-4 stroke-[2.2]" />
             </div>
 
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight truncate">
-                Broadcast Post & Announcement
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium truncate">
-                Publish Campus Post, Broadcast Course Batch, or Send Notification
-              </p>
-            </div>
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-tight truncate">
+              Broadcast Post
+            </h2>
           </div>
 
-          <button
-            id="close-broadcast-btn"
-            type="button"
-            onClick={onClose}
-            title="Close"
-            aria-label="Close"
-            className="hidden md:flex w-9 h-9 rounded-full items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-zinc-200 bg-slate-100/80 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors cursor-pointer shrink-0 border-none outline-none"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {/* Desktop Top Quick Action */}
+          <div className="hidden lg:flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-1.5 rounded-full border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-300 transition-colors cursor-pointer bg-transparent"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
-      </div>
+      </header>
 
-      {/* FULL-PAGE SCROLLABLE FORM BODY */}
+      {/* Responsive 2-Column Studio on Desktop, Clean Vertical Flow on Mobile */}
       <form
         onSubmit={handlePublish}
-        className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-8 py-5 pb-28 sm:pb-24 [webkit-overflow-scrolling:touch]"
+        className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-6 lg:px-8 py-5 pb-28 sm:pb-12 [webkit-overflow-scrolling:touch]"
         data-scrollable="true"
       >
-        <div className="max-w-4xl mx-auto w-full space-y-4">
-            {/* 1. BROADCAST DESTINATION MODE CARDS */}
+        <div className="max-w-5xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
+          {/* Left Column: Post Type, Audience, Duration, Copy */}
+          <div className="lg:col-span-7 space-y-5">
+            {/* 1. Compact Segmented Post Type */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
-                Broadcast Destination
+              <label className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-wider block">
+                Post Type
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
-                {/* Option A: Home Screen Hero Banner */}
-                <div
-                  onClick={() => setPostMode('banner')}
-                  className={`p-2.5 sm:p-3 rounded-2xl border-2 cursor-pointer transition-all flex items-start gap-2 relative ${
-                    postMode === 'banner'
-                      ? 'border-orange-500 bg-orange-500/10 dark:bg-orange-950/30 shadow-xs'
-                      : 'border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50'
-                  }`}
-                >
-                  <div
-                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                      postMode === 'banner'
-                        ? 'bg-orange-500 text-white'
-                        : 'bg-slate-200 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
-                    }`}
-                  >
-                    <Megaphone className="w-3.5 h-3.5 stroke-[2.2]" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                        Custom Banner
-                      </h4>
-                      {postMode === 'banner' && (
-                        <CheckCircle2 className="w-4 h-4 text-orange-500 shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-[10px] text-slate-600 dark:text-zinc-400 leading-tight mt-1">
-                      Announcements with 1200x500 banner.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Option B: Broadcast a Course Batch */}
-                <div
-                  onClick={() => {
-                    setPostMode('broadcast_batch');
-                    if (batches.length > 0) {
-                      const initial = batches.find(b => b.id === selectedBatchId) || batches[0];
-                      handleSelectBatchForBroadcast(initial);
-                    }
-                  }}
-                  className={`p-2.5 sm:p-3 rounded-2xl border-2 cursor-pointer transition-all flex items-start gap-2 relative ${
-                    postMode === 'broadcast_batch'
-                      ? 'border-emerald-500 bg-emerald-500/10 dark:bg-emerald-950/30 shadow-xs'
-                      : 'border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50'
-                  }`}
-                >
-                  <div
-                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                      postMode === 'broadcast_batch'
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-slate-200 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
-                    }`}
-                  >
-                    <BookOpen className="w-3.5 h-3.5 stroke-[2.2]" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                        Broadcast a Batch
-                      </h4>
-                      {postMode === 'broadcast_batch' && (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-[10px] text-slate-600 dark:text-zinc-400 leading-tight mt-1">
-                      Pin course batch. Tapping it navigates to batch!
-                    </p>
-                  </div>
-                </div>
-
-                {/* Option C: Notification Only */}
-                <div
-                  onClick={() => setPostMode('notification')}
-                  className={`p-2.5 sm:p-3 rounded-2xl border-2 cursor-pointer transition-all flex items-start gap-2 relative ${
-                    postMode === 'notification'
-                      ? 'border-[#0b57d0] dark:border-[#a8c7fa] bg-blue-500/10 dark:bg-blue-950/30 shadow-xs'
-                      : 'border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50'
-                  }`}
-                >
-                  <div
-                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                      postMode === 'notification'
-                        ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49]'
-                        : 'bg-slate-200 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
-                    }`}
-                  >
-                    <Bell className="w-3.5 h-3.5 stroke-[2.2]" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                        Notification Only
-                      </h4>
-                      {postMode === 'notification' && (
-                        <CheckCircle2 className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-[10px] text-slate-600 dark:text-zinc-400 leading-tight mt-1">
-                      Alert sent to Updates feed only.
-                    </p>
-                  </div>
-                </div>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { id: 'banner', label: 'Banner', icon: Megaphone, active: 'border-orange-500 bg-orange-500/10 text-orange-700 dark:text-orange-300' },
+                  { id: 'broadcast_batch', label: 'Course Batch', icon: BookOpen, active: 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
+                  { id: 'notification', label: 'Notification', icon: Bell, active: 'border-[#0b57d0] dark:border-[#a8c7fa] bg-blue-500/10 text-[#0b57d0] dark:text-[#a8c7fa]' },
+                ] as const).map((mode) => {
+                  const Icon = mode.icon;
+                  const isSelected = postMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        setPostMode(mode.id);
+                        if (mode.id === 'broadcast_batch' && batches.length > 0) {
+                          const initial = batches.find((b) => b.id === selectedBatchId) || batches[0];
+                          handleSelectBatchForBroadcast(initial);
+                        }
+                      }}
+                      className={`px-3 py-2.5 rounded-2xl border text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                        isSelected
+                          ? `${mode.active} shadow-xs`
+                          : 'border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{mode.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-                        {/* Dedicated Batch Selector for 'Broadcast a Batch' Mode */}
+            {/* 2. Course Batch Selector */}
             {postMode === 'broadcast_batch' && (
-              <div className="space-y-2 p-3.5 rounded-2xl bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/20">
+              <div className="space-y-2 p-3 rounded-2xl bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/20">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Select Course Batch to Broadcast</span>
+                    <span>Select Batch</span>
                   </label>
-                  <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
-                    {batches.find(b => b.id === selectedBatchId)?.title || 'Select a batch'}
+                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 truncate max-w-[200px]">
+                    {batches.find((b) => b.id === selectedBatchId)?.title || 'None selected'}
                   </span>
                 </div>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 max-h-48 overflow-y-auto pr-1">
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
                   {batches.map((b) => {
                     const isSelected = selectedBatchId === b.id;
                     const thumb = b.bannerUrl || b.thumbnailUrl || DEFAULT_HIGH_RES_BANNER;
@@ -377,426 +301,334 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                         onClick={() => handleSelectBatchForBroadcast(b)}
                         className={`p-2 rounded-xl flex items-center gap-2.5 text-left border transition-all cursor-pointer ${
                           isSelected
-                            ? 'border-emerald-500 bg-white dark:bg-zinc-800 shadow-sm ring-2 ring-emerald-500/30'
-                            : 'border-slate-200/80 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-white/50 dark:bg-zinc-900/50'
+                            ? 'border-emerald-500 bg-white dark:bg-zinc-800 shadow-xs'
+                            : 'border-slate-200/80 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-white/60 dark:bg-zinc-900/50'
                         }`}
                       >
                         <img
                           src={thumb}
                           alt={b.title}
-                          className="w-12 h-7.5 object-cover rounded-lg shrink-0 border border-black/5"
+                          className="w-12 h-7 object-cover rounded-lg shrink-0"
                         />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {b.title}
-                          </p>
-                          <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
-                            {b.category || 'Course'} • {b.instructor?.name || 'Faculty'}
-                          </p>
-                        </div>
-                        {isSelected && (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                        )}
+                        <span className="text-xs font-bold text-slate-900 dark:text-white truncate flex-1">
+                          {b.title}
+                        </span>
+                        {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
                       </button>
                     );
                   })}
                 </div>
-                <p className="text-[10px] text-slate-500 dark:text-zinc-400 pt-0.5">
-                  💡 This batch's <strong>1200×500 thumbnail</strong> will be pinned to the Home Screen. When students tap it, they will be taken straight into the batch curriculum.
-                </p>
               </div>
             )}
 
-            {/* Banner Theme Background Color Picker (When Home Screen Banner is selected) */}
-            {postMode === 'banner' && (
-              <div className="space-y-3 p-3.5 rounded-2xl bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/20 dark:border-amber-500/15">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
-                    <Palette className="w-3.5 h-3.5 text-amber-500" />
-                    <span>Banner Theme Color</span>
-                  </label>
-                  <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 capitalize">
-                    {THEME_OPTIONS.find((t) => t.id === themeColor)?.label || 'Golden Amber'} {themeColor === 'yellow' ? '(Default)' : ''}
-                  </span>
-                </div>
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 pt-0.5">
-                  {THEME_OPTIONS.map((theme) => {
-                    const isSelected = themeColor === theme.id;
+            {/* 3. Title & Message */}
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-wider block">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Announcement headline (optional)"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-wider block">
+                  Message
+                </label>
+                <textarea
+                  rows={4}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Write announcement details..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500 resize-none"
+                />
+              </div>
+            </div>
+
+            {/* 4. Audience & Duration */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-wider">
+                  <Users className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
+                  <span>Audience</span>
+                </label>
+                <select
+                  value={selectedBatchId}
+                  onChange={(e) => setSelectedBatchId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                >
+                  <option value="">All Students</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-zinc-400 uppercase tracking-wider">
+                  <Clock className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Duration</span>
+                </label>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {([
+                    { id: 'permanent', label: 'Always' },
+                    { id: '1h', label: '1h' },
+                    { id: '6h', label: '6h' },
+                    { id: '12h', label: '12h' },
+                    { id: '24h', label: '24h' },
+                    { id: '3d', label: '3d' },
+                    { id: '7d', label: '7d' },
+                    { id: 'custom', label: 'Custom' },
+                  ] as const).map((item) => {
+                    const isSelected = durationMode === item.id;
                     return (
                       <button
-                        key={theme.id}
+                        key={item.id}
                         type="button"
-                        onClick={() => setThemeColor(theme.id)}
-                        className={`group flex flex-col items-center gap-1.5 p-1.5 rounded-xl transition-all cursor-pointer border ${
+                        onClick={() => setDurationMode(item.id)}
+                        className={`px-2.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer border ${
                           isSelected
-                            ? 'border-amber-500 bg-white dark:bg-zinc-800 shadow-sm scale-105'
-                            : 'border-transparent hover:bg-black/5 dark:hover:bg-white/5 opacity-75 hover:opacity-100'
+                            ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs'
+                            : 'bg-slate-50 dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 border-slate-200/80 dark:border-zinc-800 hover:border-amber-400'
                         }`}
-                        title={`${theme.label} theme`}
                       >
-                        <div
-                          className={`w-7 h-7 rounded-full bg-gradient-to-br ${theme.swatch} shadow-xs flex items-center justify-center text-white transition-transform ${
-                            isSelected ? 'scale-110 ring-2 ring-amber-500/50 ring-offset-1 dark:ring-offset-zinc-900' : ''
-                          }`}
-                        >
-                          {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                        </div>
-                        <span className="text-[10px] font-semibold text-slate-700 dark:text-zinc-300 truncate max-w-full text-center">
-                          {theme.label.split(' ')[0]}
-                        </span>
+                        {item.label}
                       </button>
                     );
                   })}
                 </div>
+              </div>
+            </div>
 
-                {/* Banner Dimensions Guide for External Graphic Designers & Admin */}
-                <div className="mt-1 pt-2 border-t border-amber-500/15 text-slate-700 dark:text-zinc-300 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      Universal Banner Dimensions Guide
-                    </span>
-                    <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                      Mobile • Tablet • Desktop Fit
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 rounded-xl bg-white/80 dark:bg-zinc-900/80 border border-slate-200/60 dark:border-zinc-800/80">
-                      <span className="text-slate-400 dark:text-zinc-500 text-[10px] font-medium block">Standard Banner Size</span>
-                      <strong className="text-slate-900 dark:text-zinc-100 font-extrabold text-xs block mt-0.5">1200 × 500 px</strong>
-                      <span className="text-[9.5px] text-amber-600 dark:text-amber-400 font-semibold block mt-0.5">2.4 : 1 Aspect Ratio</span>
-                    </div>
-                    <div className="p-2 rounded-xl bg-white/80 dark:bg-zinc-900/80 border border-slate-200/60 dark:border-zinc-800/80">
-                      <span className="text-slate-400 dark:text-zinc-500 text-[10px] font-medium block">Safe Content Area</span>
-                      <strong className="text-emerald-600 dark:text-emerald-400 font-extrabold text-xs block mt-0.5">1000 × 420 px</strong>
-                      <span className="text-[9.5px] text-slate-500 dark:text-zinc-400 font-medium block mt-0.5">Centered (Logo & Text)</span>
-                    </div>
-                  </div>
-
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 leading-tight">
-                    💡 <em>Tip:</em> Share this standard size (1200×500) with your graphic designer. Keeping important text and logos within the 1000×420 center zone guarantees zero cropping across all mobile screens, iPads, and wide desktop monitors.
-                  </p>
-                </div>
+            {durationMode === 'custom' && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-600 dark:text-zinc-400 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Expiry Date & Time</span>
+                </label>
+                <input
+                  type="datetime-local"
+                  value={customExpiryDate}
+                  min={new Date().toISOString().slice(0, 16)}
+                  onChange={(e) => setCustomExpiryDate(e.target.value)}
+                  className="w-full sm:w-auto px-3 py-2 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs font-semibold text-slate-800 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
               </div>
             )}
+          </div>
 
-            {/* Target Audience Selector */}
-            <div className="space-y-1.5">
-              <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-zinc-300">
-                <Users className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
-                <span>Target Audience</span>
-              </label>
-              <select
-                value={selectedBatchId}
-                onChange={(e) => setSelectedBatchId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs sm:text-sm font-semibold text-slate-800 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-orange-500"
-              >
-                <option value="">All Students (Global Broadcast)</option>
-                {batches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    Batch: {b.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Banner Live Duration / Auto-Expiry Control */}
-            <div className="space-y-2 p-3 sm:p-3.5 rounded-2xl bg-gradient-to-br from-amber-500/10 via-orange-500/5 to-transparent border border-amber-500/25 dark:border-amber-500/30">
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-zinc-200">
-                  <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  <span>Banner Live Duration (प्रसारण अवधि)</span>
-                </label>
-                <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 shrink-0">
-                  Auto-Expiry Control
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                तय करें कि यह बैनर कितनी देर तक लाइव रहेगा। समय पूरा होते ही यह अपने आप होम स्क्रीन से हट जाएगा।
-              </p>
-
-              {/* Quick Preset Duration Chips */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
-                {[
-                  { id: 'permanent', label: '⚡ Always Live', sub: 'Until Deleted' },
-                  { id: '1h', label: '1 Hour', sub: 'Flash Alert' },
-                  { id: '6h', label: '6 Hours', sub: 'Half Day' },
-                  { id: '12h', label: '12 Hours', sub: 'Day Event' },
-                  { id: '24h', label: '24 Hours', sub: '1 Full Day' },
-                  { id: '3d', label: '3 Days', sub: 'Short Notice' },
-                  { id: '7d', label: '7 Days', sub: '1 Full Week' },
-                  { id: 'custom', label: '🗓️ Custom', sub: 'Pick Date/Time' },
-                ].map((item) => {
-                  const isSelected = durationMode === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setDurationMode(item.id as any)}
-                      className={`p-2 rounded-xl text-left transition-all border cursor-pointer ${
-                        isSelected
-                          ? 'bg-amber-500 text-slate-950 font-black border-amber-500 shadow-sm shadow-amber-500/25 ring-2 ring-amber-400/40'
-                          : 'bg-white/90 dark:bg-zinc-800/80 text-slate-700 dark:text-zinc-300 border-slate-200/70 dark:border-zinc-700/60 hover:border-amber-300 dark:hover:border-amber-500/50'
-                      }`}
-                    >
-                      <span className={`text-[11px] font-extrabold block leading-tight ${isSelected ? 'text-slate-950' : 'text-slate-900 dark:text-zinc-100'}`}>
-                        {item.label}
-                      </span>
-                      <span className={`text-[9.5px] block leading-tight mt-0.5 ${isSelected ? 'text-slate-900/80' : 'text-slate-400 dark:text-zinc-500'}`}>
-                        {item.sub}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Custom Date/Time Picker */}
-              {durationMode === 'custom' && (
-                <div className="pt-1.5 space-y-1 animate-fade-in">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1">
-                    <Calendar className="w-3 h-3 text-amber-500" />
-                    <span>Select Exact Expiry Date & Time:</span>
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={customExpiryDate}
-                    min={new Date().toISOString().slice(0, 16)}
-                    onChange={(e) => setCustomExpiryDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-800 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
-                </div>
-              )}
-
-              {/* Status pill showing current auto-expiry time */}
-              <div className="p-2 rounded-xl bg-white/80 dark:bg-zinc-900/80 border border-slate-200/60 dark:border-zinc-800 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-zinc-400 font-medium">Auto-Expiry:</span>
-                <span className="font-extrabold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
-                  {durationMode === 'permanent' && (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      <span>Permanent (Always Live until deleted)</span>
-                    </>
-                  )}
-                  {durationMode === '1h' && 'Live for 1 Hour (Flash)'}
-                  {durationMode === '6h' && 'Live for 6 Hours'}
-                  {durationMode === '12h' && 'Live for 12 Hours'}
-                  {durationMode === '24h' && 'Live for 24 Hours (1 Day)'}
-                  {durationMode === '3d' && 'Live for 3 Days'}
-                  {durationMode === '7d' && 'Live for 7 Days (1 Week)'}
-                  {durationMode === 'custom' && (
-                    customExpiryDate
-                      ? `Expires: ${new Date(customExpiryDate).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
-                      : 'Please choose expiry date above'
-                  )}
-                </span>
-              </div>
-            </div>
-
-            {/* Post Title */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-zinc-300 flex items-center justify-between">
-                <span>Post Title</span>
-                <span className="text-[11px] font-normal text-slate-400 dark:text-zinc-500">(Optional)</span>
-              </label>
+          {/* Right Column (Sticky on Desktop): Always-Available Banner Upload, Preview & Style */}
+          <div className="lg:col-span-5 lg:sticky lg:top-0 space-y-4">
+            <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-zinc-900/60 border border-slate-200/70 dark:border-zinc-800/80 space-y-3.5">
+              {/* Hidden file input always mounted so Upload / Replace works in every mode */}
               <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Special Batch / Important Notice (Optional)"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleImageFileChange}
+                className="hidden"
               />
-            </div>
 
-            {/* Post Message */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-zinc-300 flex items-center justify-between">
-                <span>Message Details</span>
-                <span className="text-[11px] font-normal text-slate-400 dark:text-zinc-500">(Optional if uploading poster)</span>
-              </label>
-              <textarea
-                rows={3}
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Write your announcement, instructions, or exam tips here (Optional if sharing a poster)..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 font-medium focus:outline-none focus:ring-2 focus:ring-orange-500 resize-none"
-              />
-            </div>
-
-            {/* Image Attachment Section */}
-            {/* Quick 1-Click Plain Templates (Official 1200x500 Minimal Style) */}
-            <div className="space-y-2 p-3 rounded-2xl bg-slate-50 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Choose Plain Template (1200 × 500 px)</span>
-                </span>
-                <span className="text-[10px] text-slate-500 dark:text-zinc-400 font-medium">
-                  {PLAIN_BANNER_TEMPLATES.find(t => t.dataUrl === imageUrl)?.name || 'Optional 1-Click Canvas'}
-                </span>
-              </div>
-              <div className="grid grid-cols-5 gap-2 pt-0.5">
-                {PLAIN_BANNER_TEMPLATES.map((tmpl) => {
-                  const isSelected = imageUrl === tmpl.dataUrl;
-                  return (
-                    <button
-                      key={tmpl.id}
-                      type="button"
-                      onClick={() => {
-                        if (isSelected) {
-                          setImageUrl('');
-                        } else {
-                          setImageUrl(tmpl.dataUrl);
-                          setThemeColor(tmpl.themeColor);
-                        }
-                      }}
-                      className={`group flex flex-col items-center gap-1.5 p-1 rounded-xl transition-all cursor-pointer border ${
-                        isSelected
-                          ? 'border-orange-500 bg-white dark:bg-zinc-800 shadow-sm ring-2 ring-orange-500/50 scale-102'
-                          : 'border-slate-200/70 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 bg-white/50 dark:bg-zinc-800/50'
-                      }`}
-                      title={`Apply ${tmpl.name} (1200x500) plain template`}
-                    >
-                      <div
-                        className="w-full aspect-[1200/500] rounded-lg shadow-2xs relative overflow-hidden flex items-end justify-end p-0.5 border border-black/5"
-                        style={{ backgroundColor: tmpl.colorHex }}
-                      >
-                        
-                        {isSelected && (
-                          <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                            <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
-                          </div>
-                        )}
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-700 dark:text-zinc-300 truncate max-w-full text-center">
-                        {tmpl.name.split(' ')[0]}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-zinc-300">
-                  <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Attach Banner Image (Standard 1200x500px, 12:5 ratio)</span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-zinc-300 uppercase tracking-wider">
+                  <ImageIcon className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Banner Image (1200×500)</span>
                 </label>
-                {!imageUrl && (
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    id="broadcast-upload-banner-btn"
+                    type="button"
+                    disabled={isCompressing}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-7.5 px-3 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#c2e7ff] text-white dark:text-[#041e49] text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer border-0 active:scale-95 disabled:opacity-50"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>{imageUrl ? 'Replace Banner' : 'Upload Banner'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setShowUrlInput(!showUrlInput)}
-                    className="text-[11px] font-semibold text-[#0b57d0] dark:text-[#a8c7fa] hover:underline flex items-center gap-1"
+                    className="h-7.5 px-2.5 rounded-full bg-white dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-[#0b57d0] dark:text-[#a8c7fa] text-[11px] font-semibold flex items-center gap-1 border border-slate-200 dark:border-zinc-700 cursor-pointer transition"
                   >
                     <Link2 className="w-3 h-3" />
-                    <span>{showUrlInput ? 'Hide URL input' : 'Paste Image URL'}</span>
+                    <span>{showUrlInput ? 'Hide' : 'URL'}</span>
                   </button>
-                )}
+                </div>
               </div>
 
-              {/* Paste URL Input */}
-              {showUrlInput && !imageUrl && (
+              {showUrlInput && (
                 <div className="flex items-center gap-2">
                   <input
                     type="url"
                     value={urlInputVal}
                     onChange={(e) => setUrlInputVal(e.target.value)}
-                    placeholder="https://example.com/banner-1200x500.png"
-                    className="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-orange-500"
+                    placeholder="https://example.com/banner.png"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-orange-500"
                   />
                   <button
                     type="button"
                     onClick={handleAddUrl}
-                    className="px-3 py-2 rounded-xl bg-slate-200 dark:bg-zinc-800 hover:bg-slate-300 dark:hover:bg-zinc-700 text-xs font-bold text-slate-800 dark:text-white transition-colors"
+                    className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-zinc-800 hover:bg-slate-300 dark:hover:bg-zinc-700 text-xs font-bold text-slate-800 dark:text-white transition-colors border-0 cursor-pointer"
                   >
-                    Add
+                    Apply
                   </button>
                 </div>
               )}
 
-              {/* Image Preview / File Picker (Strictly 1200x500 Aspect Ratio) */}
+              {/* Preview / Drag & Drop Upload Box */}
               {imageUrl ? (
                 <div
-                  className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900 group w-full aspect-[1200/500] flex items-center justify-center"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void processImageFile(e.dataTransfer.files?.[0]);
+                  }}
+                  className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-950 w-full aspect-[1200/500]"
                   style={{ aspectRatio: '1200 / 500' }}
                 >
                   <img
                     src={imageUrl}
-                    alt="Banner preview 1200x500"
-                    className="w-full h-full object-cover rounded-2xl"
+                    alt="Banner preview"
+                    className="w-full h-full object-cover"
                   />
-                  <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-[10px] text-white font-medium select-none">
-                    1200 × 500 px · Full View (No side cutting)
-                  </div>
                   <button
                     type="button"
                     onClick={handleRemoveImage}
-                    className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-red-600 text-white transition-colors shadow-md cursor-pointer"
-                    title="Remove image"
+                    className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-red-600 text-white transition-colors shadow-md cursor-pointer border-0"
+                    title="Remove banner"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
-                <div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageFileChange}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={isCompressing}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-3.5 px-4 rounded-xl border-2 border-dashed border-slate-200 dark:border-zinc-800 hover:border-orange-500 dark:hover:border-orange-400 bg-slate-50/50 dark:bg-zinc-900/50 flex items-center justify-center gap-2 text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:text-orange-600 dark:hover:text-orange-400 transition-all cursor-pointer"
-                  >
-                    {isCompressing ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
-                        <span>Optimizing 1200x500 banner for lightning-fast loading...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ImageIcon className="w-4 h-4" />
-                        <span>Choose 1200x500 banner image from device</span>
-                      </>
-                    )}
-                  </button>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 pl-1">
-                    Standard dimension: <strong>1200 × 500 px</strong> (2.4:1 ratio). Displayed in full without side cropping across phone, tablet, and desktop.
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  disabled={isCompressing}
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void processImageFile(e.dataTransfer.files?.[0]);
+                  }}
+                  className="w-full aspect-[1200/500] rounded-2xl border border-dashed border-slate-300 dark:border-zinc-700 hover:border-orange-500 dark:hover:border-orange-400 bg-white/70 dark:bg-zinc-950/60 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:text-orange-600 dark:hover:text-orange-400 transition-all cursor-pointer p-4"
+                  style={{ aspectRatio: '1200 / 500' }}
+                >
+                  {isCompressing ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin text-orange-500" />
+                      <span>Optimizing banner...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-5 h-5" />
+                      <span>Click or drop banner image</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {/* Theme Color & Plain Templates (Banner Mode) */}
+              {postMode === 'banner' && (
+                <>
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-zinc-800/70 flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-xs font-bold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
+                      <Palette className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Theme</span>
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {THEME_OPTIONS.map((theme) => {
+                        const isSelected = themeColor === theme.id;
+                        return (
+                          <button
+                            key={theme.id}
+                            type="button"
+                            onClick={() => setThemeColor(theme.id)}
+                            title={theme.label}
+                            className={`w-6 h-6 rounded-full bg-gradient-to-br ${theme.swatch} flex items-center justify-center text-white transition cursor-pointer border-0 ${
+                              isSelected ? 'ring-2 ring-amber-500 ring-offset-2 dark:ring-offset-zinc-900 scale-110' : 'opacity-75 hover:opacity-100'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-zinc-800/70 space-y-2">
+                    <span className="text-xs font-bold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Templates</span>
+                    </span>
+                    <div className="grid grid-cols-5 gap-2">
+                      {PLAIN_BANNER_TEMPLATES.map((tmpl) => {
+                        const isSelected = imageUrl === tmpl.dataUrl;
+                        return (
+                          <button
+                            key={tmpl.id}
+                            type="button"
+                            onClick={() => {
+                              if (isSelected) {
+                                setImageUrl('');
+                              } else {
+                                setImageUrl(tmpl.dataUrl);
+                                setThemeColor(tmpl.themeColor);
+                              }
+                            }}
+                            title={tmpl.name}
+                            className={`p-1 rounded-xl transition cursor-pointer border ${
+                              isSelected
+                                ? 'border-orange-500 bg-white dark:bg-zinc-800 ring-1 ring-orange-500/40'
+                                : 'border-slate-200/70 dark:border-zinc-800 hover:border-slate-300'
+                            }`}
+                          >
+                            <div
+                              className="w-full aspect-[1200/500] rounded-lg relative overflow-hidden"
+                              style={{ backgroundColor: tmpl.colorHex }}
+                            >
+                              {isSelected && (
+                                <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
+                                  <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
               )}
             </div>
 
-            {/* Master Credentials footer pill */}
-            <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                <span>Posting as: <strong className="text-slate-800 dark:text-zinc-200">{currentUser?.email || 'Master Console'}</strong></span>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100 dark:border-zinc-800/80">
+            {/* Publish Actions */}
+            <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-full border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-300 transition-colors cursor-pointer"
+                className="lg:hidden px-4 py-2.5 rounded-full border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-300 transition-colors cursor-pointer bg-transparent"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={(!title.trim() && !message.trim() && !imageUrl.trim()) || isCompressing}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 disabled:from-slate-300 disabled:to-slate-300 dark:disabled:from-zinc-800 dark:disabled:to-zinc-800 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold shadow-md shadow-orange-500/20 active:scale-95 transition-all cursor-pointer"
+                className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 disabled:from-slate-300 disabled:to-slate-300 dark:disabled:from-zinc-800 dark:disabled:to-zinc-800 disabled:text-slate-500 text-white text-xs sm:text-sm font-bold shadow-sm active:scale-95 transition-all cursor-pointer border-0"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{postMode === 'broadcast_batch' ? 'Broadcast Batch Banner' : postMode === 'banner' ? 'Publish Post & Banner' : 'Send Notification'}</span>
+                <span>{postMode === 'broadcast_batch' ? 'Publish Batch' : postMode === 'banner' ? 'Publish Banner' : 'Send Notification'}</span>
               </button>
             </div>
+          </div>
         </div>
       </form>
     </div>

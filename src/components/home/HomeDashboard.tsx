@@ -26,7 +26,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
-  Megaphone,
   Plus,
   X,
   Trash2,
@@ -607,6 +606,40 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           const hasMessage = Boolean(banner.message?.trim());
           const hasText = hasTitle || hasMessage;
 
+          const renderMasterActions = (isOverlay: boolean) => (
+            <div className={`flex items-center gap-1.5 ${
+              isOverlay
+                ? 'bg-black/65 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/20 shadow-md text-white'
+                : 'bg-black/5 dark:bg-white/10 px-2.5 py-1 rounded-full text-slate-700 dark:text-zinc-200'
+            }`}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateAnnouncement(banner.id, { isHeroBanner: false });
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold hover:opacity-80 transition cursor-pointer border-0 bg-transparent text-current outline-none"
+                title="Unpin from Home"
+              >
+                <PinOff className="w-3 h-3" />
+                <span>Unpin</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (window.confirm('Delete this post?')) {
+                    deleteAnnouncement(banner.id);
+                  }
+                }}
+                className="p-0.5 rounded-full opacity-80 hover:text-red-500 hover:opacity-100 transition cursor-pointer border-0 bg-transparent text-current outline-none"
+                title="Delete post"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+
           return (
             <div
               id={`hero-campus-banner-card-${idx}`}
@@ -624,9 +657,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               onTouchEnd={handleTouchEnd}
             >
               {hasImage ? (
-                /* BANNER WITH IMAGE: Strict 1200x500px Dimension Ratio - 100% Full Image with ZERO side cutting */
                 <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
-                  {/* Subtle ambient backdrop layer matching image colors */}
                   <img
                     src={banner.imageUrl}
                     alt=""
@@ -636,57 +667,33 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   />
                   <div className="absolute inset-0 bg-black/10 dark:bg-black/30 pointer-events-none" />
 
-                  {/* Authentic 1200x500 Full Banner Graphic - object-contain guarantees full image without cutting sides */}
                   <img
                     src={banner.imageUrl}
-                    alt={banner.title || 'Campus Banner'}
+                    alt={banner.title || 'Announcement Banner'}
                     className="relative z-10 w-full h-full object-cover rounded-[24px]"
                     style={{ aspectRatio: '1200 / 500' }}
                     loading="lazy"
                   />
 
-                  {/* Floating Header Badges - Master Badges or Course Badge */}
-                  {isMaster ? (
-                    <div className="absolute top-2 left-2 sm:top-3.5 sm:left-3.5 z-20 flex items-center gap-1.5 flex-wrap pointer-events-auto" onClick={(e) => e.stopPropagation()}>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[9.5px] sm:text-[10.5px] font-black uppercase tracking-wider select-none border border-white/20 shadow-sm">
-                        <Megaphone className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current text-amber-400" />
-                        <span>Campus Announcement</span>
-                      </span>
+                  {/* Minimal Top-Left Badge (Batch or Expiry only) */}
+                  {(bBatch || (isMaster && banner.expiresAt)) && (
+                    <div className="absolute top-2.5 left-2.5 sm:top-3.5 sm:left-3.5 z-20 flex items-center gap-1.5 flex-wrap pointer-events-auto" onClick={(e) => e.stopPropagation()}>
                       {bBatch && (
-                        <span className="text-[9.5px] sm:text-[11px] font-bold text-white bg-black/60 backdrop-blur-md border border-white/20 px-2 py-0.5 rounded-full shadow-sm">
-                          {bBatch.title}
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold border border-white/15">
+                          <BookOpen className="w-3 h-3" />
+                          <span>{bBatch.title}</span>
                         </span>
                       )}
-                      {!banner.batchId && (
-                        <span className="text-[9.5px] sm:text-[11px] font-bold text-white bg-black/60 backdrop-blur-md border border-white/20 px-2 py-0.5 rounded-full shadow-sm">
-                          All Students
-                        </span>
-                      )}
-                      {/* Live duration / remaining time badge - Matching Campus Announcement pill style without border rings */}
-                      {banner.expiresAt ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[9.5px] sm:text-[10.5px] font-bold select-none border border-white/20 shadow-sm">
-                          <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-400" />
+                      {isMaster && banner.expiresAt && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-bold border border-white/15">
+                          <Clock className="w-3 h-3 text-amber-400" />
                           <span>{getRemainingTimeBadge(banner.expiresAt)}</span>
                         </span>
-                      ) : (
-                        isMaster && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[9.5px] sm:text-[10.5px] font-bold select-none border border-white/20 shadow-sm">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            <span>Always Live</span>
-                          </span>
-                        )
                       )}
                     </div>
-                  ) : bBatch ? (
-                    <div className="absolute top-2 left-2 sm:top-3.5 sm:left-3.5 z-20 flex items-center gap-1.5 flex-wrap pointer-events-auto" onClick={(e) => e.stopPropagation()}>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0b57d0]/90 backdrop-blur-md text-white text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wider select-none border border-white/20 shadow-sm">
-                        <BookOpen className="w-3 h-3 fill-current" />
-                        <span>Course: {bBatch.title}</span>
-                      </span>
-                    </div>
-                  ) : null}
+                  )}
 
-                  {/* Interactive Bottom-Right Action Buttons: Open Course CTA & Master Unpin Controls */}
+                  {/* Interactive Bottom-Right Actions */}
                   <div className="absolute bottom-2.5 right-2.5 sm:bottom-3.5 sm:right-3.5 z-30 flex items-center gap-2 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
                     {bBatch && (
                       <button
@@ -702,95 +709,43 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       </button>
                     )}
 
-                    {isMaster && (
-                      <div className="flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-2.5 py-1 sm:py-1.5 rounded-full border border-white/20 shadow-md">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateAnnouncement(banner.id, { isHeroBanner: false });
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/90 hover:text-white transition-colors cursor-pointer border-0 shadow-none outline-none"
-                          title="Unpin from Home feed"
-                        >
-                          <PinOff className="w-3 h-3" />
-                          <span>Unpin</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (window.confirm('Delete this broadcast post?')) {
-                              deleteAnnouncement(banner.id);
-                            }
-                          }}
-                          className="p-1 rounded-full text-white/70 hover:text-red-400 transition-colors cursor-pointer border-0 shadow-none outline-none"
-                          title="Delete broadcast post"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
+                    {isMaster && renderMasterActions(true)}
                   </div>
 
-                  {/* If text is provided, display bottom scrim overlay so 1200x500 banner is never squished or cut */}
+                  {/* Clean Scrim Text Overlay */}
                   {hasText && (
-                    <div className="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-2.5 sm:p-4 md:p-5 pt-6 sm:pt-10 rounded-b-[24px] pointer-events-none">
-                      <div className="space-y-0.5 sm:space-y-1 max-w-[55%] sm:max-w-[62%]">
+                    <div className="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-3 sm:p-4 md:p-5 pt-6 sm:pt-10 rounded-b-[24px] pointer-events-none">
+                      <div className="space-y-0.5 max-w-[58%] sm:max-w-[65%]">
                         {hasTitle && (
-                          <h2 className="text-xs sm:text-base md:text-lg font-bold text-white leading-tight line-clamp-1 drop-shadow-sm">
+                          <h2 className="text-xs sm:text-base md:text-lg font-bold text-white leading-tight line-clamp-1">
                             {banner.title}
                           </h2>
                         )}
                         {hasMessage && (
-                          <p className="text-[10px] sm:text-xs md:text-[13px] text-zinc-200 line-clamp-1 sm:line-clamp-2 leading-tight drop-shadow-xs">
+                          <p className="text-[10px] sm:text-xs md:text-[13px] text-zinc-200 line-clamp-1 sm:line-clamp-2 leading-tight">
                             {banner.message}
                           </p>
                         )}
-                      </div>
-                      <div className="pt-0.5 sm:pt-1 flex items-center justify-between text-[9.5px] sm:text-xs text-zinc-300">
-                        <div className="flex items-center gap-1 font-medium">
-                          <Crown className="w-3 h-3 text-amber-400 fill-amber-400" />
-                          <span>{banner.authorName || 'Master Academic Head'}</span>
-                        </div>
                       </div>
                     </div>
                   )}
                 </div>
               ) : (
-                /* TEXT-ONLY TEMPLATE: Respects 1200x500 Aspect Ratio with comfortable layout */
-                <div className="flex flex-col justify-between h-full p-4 sm:p-5 md:p-6 lg:p-7 relative overflow-hidden">
-
-                  <div className="space-y-1 sm:space-y-2">
-                    {isMaster && (
+                /* Minimal Text-Only Announcement Card */
+                <div className="flex flex-col justify-between h-full p-4 sm:p-5 md:p-6 relative overflow-hidden">
+                  <div className="space-y-1.5 sm:space-y-2">
+                    {(bBatch || (isMaster && banner.expiresAt)) && (
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full ${bTheme.badge} text-[10px] sm:text-[10.5px] font-black uppercase tracking-wider select-none border-0`}>
-                          <Megaphone className="w-3 h-3 fill-current" />
-                          <span>Campus Announcement</span>
-                        </span>
                         {bBatch && (
-                          <span className={`text-[10px] sm:text-[11px] font-bold ${bTheme.batchBadge} px-2.5 py-0.5 rounded-full border-0`}>
+                          <span className={`text-[10.5px] font-bold ${bTheme.batchBadge} px-2.5 py-0.5 rounded-full border-0`}>
                             {bBatch.title}
                           </span>
                         )}
-                        {!banner.batchId && (
-                          <span className="text-[10px] sm:text-[11px] font-bold text-slate-700 dark:text-zinc-300 bg-black/5 dark:bg-white/10 px-2.5 py-0.5 rounded-full border-0">
-                            All Students
-                          </span>
-                        )}
-                        {/* Live duration / remaining time badge */}
-                        {banner.expiresAt ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 border-0 px-2.5 py-0.5 rounded-full">
+                        {isMaster && banner.expiresAt && (
+                          <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 border-0 px-2.5 py-0.5 rounded-full">
                             <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                             <span>{getRemainingTimeBadge(banner.expiresAt)}</span>
                           </span>
-                        ) : (
-                          isMaster && (
-                            <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border-0 px-2.5 py-0.5 rounded-full">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                              <span>Always Live</span>
-                            </span>
-                          )
                         )}
                       </div>
                     )}
@@ -800,41 +755,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       </h2>
                     )}
                     {hasMessage && (
-                      <p className="text-xs sm:text-[13px] md:text-sm text-slate-900 dark:text-zinc-300 font-medium leading-relaxed line-clamp-2 sm:line-clamp-3 md:line-clamp-4">
+                      <p className="text-xs sm:text-[13px] md:text-sm text-slate-900 dark:text-zinc-300 font-medium leading-relaxed line-clamp-2 sm:line-clamp-3">
                         {banner.message}
                       </p>
                     )}
                   </div>
                   <div className="pt-1.5 flex items-center justify-between text-xs text-slate-600 dark:text-zinc-400">
-                    <div className="flex items-center gap-1.5 font-medium text-[11px] sm:text-xs">
-                      <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                      <span>{banner.authorName || 'Master Academic Head'}</span>
-                    </div>
-                    {isMaster && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => updateAnnouncement(banner.id, { isHeroBanner: false })}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/20 text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer border-0 shadow-none outline-none"
-                          title="Unpin from Home feed"
-                        >
-                          <PinOff className="w-3 h-3" />
-                          <span>Unpin from Home</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm('Delete this broadcast post?')) {
-                              deleteAnnouncement(banner.id);
-                            }
-                          }}
-                          className="p-1.5 rounded-full text-slate-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer border-0 shadow-none outline-none"
-                          title="Delete broadcast post"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
+                    <span className="text-[11px] font-medium truncate">
+                      {banner.authorName || 'Master Admin'}
+                    </span>
+                    {isMaster && renderMasterActions(false)}
                   </div>
                 </div>
               )}

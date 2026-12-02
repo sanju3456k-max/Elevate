@@ -56,8 +56,7 @@ if (!(happyWin as any).matchMedia) {
 });
 (globalThis as any).localStorage.setItem('elevate_offline_local_only_mode', 'true');
 
-import React from 'react';
-import { createRoot } from 'react-dom/client';
+// React and react-dom/client are loaded dynamically inside runUiBot() after happyWin globals exist.
 
 let checks = 0;
 function assert(cond: boolean, msg: string) {
@@ -72,6 +71,8 @@ function assert(cond: boolean, msg: string) {
 const flush = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 
 async function runUiBot() {
+  const React = (await import('react')).default;
+  const { createRoot } = await import('react-dom/client');
   const { AppProvider } = await import('../src/lms/LmsContext');
   const { Navbar } = await import('../src/components/Navbar');
   const { MasterConsoleView } = await import('../src/components/MasterConsoleView');
@@ -192,7 +193,24 @@ async function runUiBot() {
       null,
       React.createElement(MasterConsoleView, {
         onBack: () => { exitClicks++; },
-        tests: [],
+        tests: [
+          {
+            id: 'bot_remedial_t1',
+            title: 'Calculus Mock 1',
+            topic: 'Calculus',
+            difficulty: 'Medium',
+            questions: [],
+            timeLimitMinutes: 30,
+          } as any,
+          {
+            id: 'bot_remedial_t2',
+            title: 'Algebra Sprint 2',
+            topic: 'Algebra',
+            difficulty: 'Easy',
+            questions: [],
+            timeLimitMinutes: 20,
+          } as any,
+        ],
         attempts: [],
         currentUserEmail: 'sanju3456k@gmail.com',
         currentUserName: 'Sanju Master',
@@ -228,6 +246,12 @@ async function runUiBot() {
   assert(allConsoleText.includes('Students & Access'), 'MasterConsoleView renders Students & Access group');
   assert(allConsoleText.includes('Tests & Insights'), 'MasterConsoleView renders Tests & Insights group');
   assert(allConsoleText.includes('Platform'), 'MasterConsoleView renders Platform group');
+  assert(!allConsoleText.includes('Student Directory & Hardware Devices'), 'Roster removes bloated Student Directory & Hardware Devices heading');
+  assert(!allConsoleText.includes('Overview of registered students'), 'Roster removes verbose enrolled overview description');
+  const addStudentBtns = Array.from(container.querySelectorAll('button')).filter(
+    (b) => (b.textContent || '').trim() === 'Add Student'
+  );
+  assert(addStudentBtns.length === 1, `Roster renders single clean Add Student button (found ${addStudentBtns.length})`);
 
   // Verify switching to Team & Access updates desktop breadcrumb
   const teamBtn = Array.from(container.querySelectorAll('button')).find(
@@ -252,11 +276,154 @@ async function runUiBot() {
   assert(!securityText.includes('Decoupled Architecture'), 'Security tab removes Decoupled Architecture promo banner');
   assert(!securityText.includes('Open Course Batches Catalog'), 'Security tab removes Open Course Batches Catalog button');
 
+  // Verify App Store tab inside MasterConsoleView has a scrollable container and responsive Save & Share buttons
+  const storefrontBtn = Array.from(container.querySelectorAll('button')).find(
+    (b) => (b.textContent || '').includes('App Store Page')
+  ) as HTMLButtonElement | undefined;
+  assert(Boolean(storefrontBtn), 'App Store Page nav button exists');
+  storefrontBtn!.click();
+  await flush(80);
+  const storefrontScroller = document.getElementById('mc-storefront-scroll-container');
+  assert(Boolean(storefrontScroller), 'MasterConsoleView storefront tab renders inside scrollable container');
+  assert(
+    (storefrontScroller?.className || '').includes('overflow-y-auto'),
+    'MasterConsoleView storefront container has overflow-y-auto'
+  );
+  const savePublishBtn = document.getElementById('storefront-save-publish-btn');
+  const shareBtn = document.getElementById('storefront-share-btn');
+  assert(Boolean(savePublishBtn), 'Storefront toolbar renders Save & Publish button');
+  assert(Boolean(shareBtn), 'Storefront toolbar renders Share button');
+  assert(
+    Boolean(storefrontScroller && savePublishBtn && !storefrontScroller.contains(savePublishBtn)),
+    'Storefront toolbar is fixed above #mc-storefront-scroll-container so background never leaks above it'
+  );
+
+  // Verify Remedial tab has search bar for selecting tests (in All Batches global view)
+  const { ALL_BATCHES_CONTEXT_ID } = await import('../src/lib/masterAccount');
+  const batchSelect = container.querySelector('select[aria-label="Select Active Batch Context"]') as HTMLSelectElement | null;
+  if (batchSelect) {
+    const selectSetter = Object.getOwnPropertyDescriptor(happyWin.HTMLSelectElement.prototype, 'value')?.set;
+    selectSetter?.call(batchSelect, ALL_BATCHES_CONTEXT_ID);
+    batchSelect.dispatchEvent(new happyWin.Event('change', { bubbles: true }) as any);
+    await flush(60);
+  }
+  const remedialBtn = Array.from(container.querySelectorAll('button')).find(
+    (b) => (b.textContent || '').includes('Adaptive Remedial')
+  ) as HTMLButtonElement | undefined;
+  assert(Boolean(remedialBtn), 'Adaptive Remedial nav button exists');
+  remedialBtn!.click();
+  await flush(80);
+  const remedialSearch = document.getElementById('remedial-test-search-input') as HTMLInputElement | null;
+  assert(Boolean(remedialSearch), 'Remedial tab renders #remedial-test-search-input search bar');
+  if (remedialSearch) {
+    const nativeSetter = Object.getOwnPropertyDescriptor(happyWin.HTMLInputElement.prototype, 'value')?.set;
+    nativeSetter?.call(remedialSearch, 'Algebra');
+    remedialSearch.dispatchEvent(new happyWin.Event('input', { bubbles: true }) as any);
+    await flush(60);
+    const gridText = document.getElementById('remedial-source-tests-grid')?.textContent || '';
+    assert(
+      gridText.includes('Algebra Sprint 2') && !gridText.includes('Calculus Mock 1'),
+      `Remedial search bar filters test selection grid accurately (got: ${gridText})`
+    );
+  }
+
   // Verify single Exit & Theme clicks fire cleanly
   themeButtons[0].click();
   exitButtons[0].click();
   assert(themeClicks === 1, 'Single Theme toggle button fires onToggleTheme');
   assert(exitClicks === 1, 'Single Exit button fires onBack');
+
+  console.log('--- 4. <CreatePostModal /> & <NotificationsView /> Minimal English UI ---');
+  const { CreatePostModal } = await import('../src/components/admin/CreatePostModal');
+  const { NotificationsView } = await import('../src/components/notifications/NotificationsView');
+
+  root.render(
+    React.createElement(
+      AppProvider,
+      null,
+      React.createElement(CreatePostModal, {
+        isOpen: true,
+        onClose: () => {},
+        currentUser: mockMasterUser,
+      })
+    )
+  );
+  await flush(80);
+
+  const postText = container.textContent || '';
+  assert(!/[\u0900-\u097F]/.test(postText), 'CreatePostModal contains zero Hindi/Devanagari text');
+  assert(!document.getElementById('close-broadcast-btn'), 'CreatePostModal removes duplicate close X button');
+  assert(Boolean(document.getElementById('back-from-broadcast-btn')), 'CreatePostModal keeps single Back button');
+  assert(!postText.includes('Universal Banner Dimensions Guide'), 'CreatePostModal removes bloated Universal Banner Dimensions Guide');
+  assert(!postText.includes('Auto-Expiry Control'), 'CreatePostModal removes redundant Auto-Expiry Control subheading');
+  assert(!postText.includes('Publish Campus Post'), 'CreatePostModal removes verbose header subtitle');
+  assert(Boolean(document.getElementById('broadcast-upload-banner-btn')), 'CreatePostModal shows always-available Upload Banner button in Banner mode');
+  assert(Boolean(container.querySelector('input[type="file"][accept="image/*"]')), 'CreatePostModal mounts image file input in Banner mode');
+
+  // Switch to Course Batch & Notification modes and verify Upload Banner remains visible
+  const batchModeBtn = Array.from(container.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === 'Course Batch') as HTMLButtonElement | undefined;
+  assert(Boolean(batchModeBtn), 'CreatePostModal has Course Batch mode button');
+  batchModeBtn!.click();
+  await flush(40);
+  assert(Boolean(document.getElementById('broadcast-upload-banner-btn')), 'CreatePostModal keeps Upload/Replace Banner button visible in Course Batch mode');
+  assert(Boolean(container.querySelector('input[type="file"][accept="image/*"]')), 'CreatePostModal keeps image file input in Course Batch mode');
+
+  const notifModeBtn = Array.from(container.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === 'Notification') as HTMLButtonElement | undefined;
+  assert(Boolean(notifModeBtn), 'CreatePostModal has Notification mode button');
+  notifModeBtn!.click();
+  await flush(40);
+  assert(Boolean(document.getElementById('broadcast-upload-banner-btn')), 'CreatePostModal keeps Upload/Replace Banner button visible in Notification mode');
+  assert(Boolean(container.querySelector('input[type="file"][accept="image/*"]')), 'CreatePostModal keeps image file input in Notification mode');
+
+  root.render(
+    React.createElement(
+      AppProvider,
+      null,
+      React.createElement(NotificationsView, {
+        onBack: () => {},
+        onNavigateTab: () => {},
+        onOpenCreatePost: () => {},
+      })
+    )
+  );
+  await flush(80);
+  const updatesText = container.textContent || '';
+  assert(!/[\u0900-\u097F]/.test(updatesText), 'NotificationsView contains zero Hindi/Devanagari text');
+  assert(!updatesText.includes('Allow Real-Time Notifications'), 'NotificationsView replaces verbose notification prompt with compact bar');
+
+  console.log('--- 5. <InstitutePortalGate /> Localhost-only Guest Mode Guard ---');
+  const { InstitutePortalGate } = await import('../src/components/auth/InstitutePortalGate');
+  const { PRIMARY_WORKSPACE_ID } = await import('../src/lib/masterWorkspace');
+
+  // On localhost:3000 -> Continue as Guest MUST be visible
+  happyWin.location.href = 'http://localhost:3000/';
+  root.render(
+    React.createElement(InstitutePortalGate, {
+      selectedInstituteId: PRIMARY_WORKSPACE_ID,
+      onInstituteSelected: () => {},
+      onContinueAsGuest: () => {},
+      onSignIn: () => {},
+    })
+  );
+  await flush(60);
+  const localhostGateText = container.textContent || '';
+  assert(localhostGateText.includes('Continue as Guest'), 'InstitutePortalGate allows Continue as Guest on localhost');
+
+  // On production domain -> Continue as Guest MUST NOT be visible
+  happyWin.location.href = 'https://labselevate.vercel.app/';
+  root.render(
+    React.createElement(InstitutePortalGate, {
+      selectedInstituteId: PRIMARY_WORKSPACE_ID,
+      onInstituteSelected: () => {},
+      onContinueAsGuest: () => {},
+      onSignIn: () => {},
+    })
+  );
+  await flush(60);
+  const prodGateText = container.textContent || '';
+  assert(!prodGateText.includes('Continue as Guest'), 'InstitutePortalGate blocks Continue as Guest on production web domain');
+  assert(prodGateText.includes('Admin Sign in with Google'), 'InstitutePortalGate keeps Admin Sign in with Google on production web domain');
+  happyWin.location.href = 'http://localhost:3000/';
 
   console.log(`\n🎉 MASTER CONSOLE & SIDE DRAWER BOT VERIFIED (${checks}/${checks} CHECKS PASSED)!`);
   root.unmount();

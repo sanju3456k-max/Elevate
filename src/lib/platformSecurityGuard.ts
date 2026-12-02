@@ -5,6 +5,12 @@ export const WEB_BYPASS_KEY_PARAM = 'web_access';
 export const WEB_BYPASS_SECRET_VALUE = 'elevate_admin_pass';
 export const STORAGE_WEB_AUTHORIZED_KEY = 'elevate_web_access_authorized_v1';
 
+export function isLocalhostBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = (window.location?.hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local');
+}
+
 export interface PlatformGuardStatus {
   isBlocked: boolean;
   isNativeAndroid: boolean;
