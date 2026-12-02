@@ -31,6 +31,9 @@ import {
   cfSeedEnrollments,
   cfFetchBatchManifest,
   cfDeleteCatalogTest,
+  cfFetchBatchCurriculum,
+  cfSaveBatchCurriculum,
+  cfSavePublicBootstrap,
 } from './cloudflareApiClient';
 
 export const cleanKeyForFirestore = (str: string): string => {
@@ -43,7 +46,7 @@ export const cleanKeyForFirestore = (str: string): string => {
 export const BATCH_CACHE_KEY = 'math_mock_batches_cache';
 export const BATCH_CACHE_TIME_KEY = 'math_mock_batches_cache_time';
 export const BATCH_CACHE_BEACON_KEY = 'math_mock_batches_beacon';
-export const BATCH_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes fresh L1 TTL
+export const BATCH_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes fresh L1 TTL
 
 export const ALL_ENROLLMENTS_CACHE_KEY = 'math_mock_all_enrollments_cache';
 export const ALL_ENROLLMENTS_CACHE_TIME_KEY = 'math_mock_all_enrollments_time';
@@ -115,6 +118,9 @@ export async function touchBatchCatalogBeacon(batchId?: string): Promise<void> {
         lastUpdatedAt: nowIso,
         updatedAt: nowMs,
       }, { merge: true });
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ catalogMetaUpdatedAt: nowIso }).catch(() => {});
+      }
     }
   } catch (e) {
     console.warn('Silent notice: batch catalog beacon touch:', e);
@@ -681,12 +687,12 @@ export async function fetchStudentEnrollmentsFromFirestore(
   const cacheTimeKey = `${cacheKey}_time`;
   const now = Date.now();
 
-  // Tier 1: Fresh in-memory / local storage check (< 3 mins)
+  // Tier 1: Fresh in-memory / local storage check (< 30 mins)
   if (!options?.forceRefresh && typeof window !== 'undefined' && window.localStorage) {
     try {
       const cachedStr = localStorage.getItem(cacheKey);
       const cacheTimeStr = localStorage.getItem(cacheTimeKey);
-      if (cachedStr && cacheTimeStr && (now - Number(cacheTimeStr) < 3 * 60 * 1000)) {
+      if (cachedStr && cacheTimeStr && (now - Number(cacheTimeStr) < 30 * 60 * 1000)) {
         return JSON.parse(cachedStr);
       }
     } catch {}
@@ -1160,15 +1166,31 @@ export function mapLecturesSnapshot(batchId: string, lecturesSnap: any): Lecture
  * 9. Fetch curriculum (chapters and lectures) for a specific batch from Cloud Firestore
  */
 export async function fetchBatchCurriculumFromFirestore(
-  batchId: string
+  batchId: string,
+  guestOnly = false
 ): Promise<{ chapters: Chapter[]; lectures: Lecture[] }> {
   if (!batchId) return { chapters: [], lectures: [] };
   try {
+    // Prefer Cloudflare D1 Edge Cache curriculum (avoids Firestore chapters/lectures collection scans)
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      const cfCurr = await cfFetchBatchCurriculum(batchId, guestOnly).catch(() => null);
+      if (cfCurr && (cfCurr.chapters.length > 0 || cfCurr.lectures.length > 0)) {
+        return {
+          chapters: cfCurr.chapters as Chapter[],
+          lectures: cfCurr.lectures as Lecture[],
+        };
+      }
+    }
+
+    const lecturesPromise = guestOnly
+      ? getDocs(query(collection(db, 'batches', batchId, 'lectures'), where('isFreePreview', '==', true)))
+      : getDocs(collection(db, 'batches', batchId, 'lectures')).catch(() =>
+          getDocs(query(collection(db, 'batches', batchId, 'lectures'), where('isFreePreview', '==', true)))
+        );
+
     const [chaptersSnap, lecturesSnap] = await Promise.all([
       getDocs(collection(db, 'batches', batchId, 'chapters')),
-      getDocs(collection(db, 'batches', batchId, 'lectures')).catch(() =>
-        getDocs(query(collection(db, 'batches', batchId, 'lectures'), where('isFreePreview', '==', true)))
-      ),
+      lecturesPromise,
     ]);
     const cloudChapters = mapChaptersSnapshot(batchId, chaptersSnap);
     const cloudLectures = mapLecturesSnapshot(batchId, lecturesSnap);
@@ -1457,6 +1479,12 @@ export async function syncBatchCurriculumToFirestore(
     // Sync lectures
     for (const lec of lectures.filter((l) => l.batchId === batchId)) {
       await syncLectureToFirestore(batchId, lec);
+    }
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      await cfSaveBatchCurriculum(batchId, {
+        chapters: chapters.filter((c) => c.batchId === batchId),
+        lectures: lectures.filter((l) => l.batchId === batchId),
+      }).catch(() => {});
     }
   } catch (error) {
     console.warn(`Failed to sync curriculum for batch ${batchId}:`, error);

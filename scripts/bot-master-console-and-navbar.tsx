@@ -396,7 +396,7 @@ async function runUiBot() {
   const { PRIMARY_WORKSPACE_ID } = await import('../src/lib/masterWorkspace');
 
   // On localhost:3000 -> Continue as Guest MUST be visible
-  happyWin.location.href = 'http://localhost:3000/';
+  happyWin.happyDOM.setURL('http://localhost:3000/');
   root.render(
     React.createElement(InstitutePortalGate, {
       selectedInstituteId: PRIMARY_WORKSPACE_ID,
@@ -410,7 +410,7 @@ async function runUiBot() {
   assert(localhostGateText.includes('Continue as Guest'), 'InstitutePortalGate allows Continue as Guest on localhost');
 
   // On production domain -> Continue as Guest MUST NOT be visible
-  happyWin.location.href = 'https://labselevate.vercel.app/';
+  happyWin.happyDOM.setURL('https://labselevate.vercel.app/');
   root.render(
     React.createElement(InstitutePortalGate, {
       selectedInstituteId: PRIMARY_WORKSPACE_ID,
@@ -423,7 +423,7 @@ async function runUiBot() {
   const prodGateText = container.textContent || '';
   assert(!prodGateText.includes('Continue as Guest'), 'InstitutePortalGate blocks Continue as Guest on production web domain');
   assert(prodGateText.includes('Admin Sign in with Google'), 'InstitutePortalGate keeps Admin Sign in with Google on production web domain');
-  happyWin.location.href = 'http://localhost:3000/';
+  happyWin.happyDOM.setURL('http://localhost:3000/');
 
   console.log(`\n🎉 MASTER CONSOLE & SIDE DRAWER BOT VERIFIED (${checks}/${checks} CHECKS PASSED)!`);
   root.unmount();

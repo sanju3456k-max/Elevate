@@ -359,6 +359,30 @@ let cachedAccessToken: string | null = null;
 let gisScriptLoadingPromise: Promise<boolean> | null = null;
 let activeSilentRefreshPromise: Promise<string | null> | null = null;
 let isDaemonInitialized = false;
+let lastSilentRefreshFailureAt = 0;
+const SILENT_REFRESH_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
+
+/** Removes any legacy YouTube Live Chat OAuth cache keys left from before Cloudflare Workers chat migration. */
+function cleanupLegacyYouTubeTokenStorage(uid?: string | null): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith('mockmc_yt_token_') || k.startsWith('mockmc_yt_token_exp_'))) {
+        keysToRemove.push(k);
+      }
+    }
+    if (uid) {
+      keysToRemove.push(`mockmc_yt_token_${uid.trim()}`, `mockmc_yt_token_exp_${uid.trim()}`);
+    }
+    keysToRemove.forEach((k) => {
+      try {
+        localStorage.removeItem(k);
+      } catch {}
+    });
+  } catch {}
+}
 
 // Helpers to get account-scoped token keys
 function getDriveTokenStorageKey(uid?: string | null): string {
@@ -462,11 +486,13 @@ export function isGoogleDriveTokenExpired(uid?: string | null): boolean {
  */
 export function clearGoogleDriveAuth(clearUserScoped: boolean = true): void {
   cachedAccessToken = null;
+  lastSilentRefreshFailureAt = 0;
   try {
     const effectiveUid = auth.currentUser?.uid;
     sessionStorage.removeItem('mockmc_google_access_token');
     sessionStorage.removeItem('mockmc_google_token_time');
     localStorage.removeItem('mockmc_had_google_auth');
+    cleanupLegacyYouTubeTokenStorage(effectiveUid);
     if (clearUserScoped && effectiveUid && effectiveUid !== 'guest-user' && effectiveUid !== 'anonymous') {
       localStorage.removeItem(getDriveTokenStorageKey(effectiveUid));
       localStorage.removeItem(getDriveTokenTimeStorageKey(effectiveUid));
@@ -518,6 +544,7 @@ export function setCachedGoogleAccessToken(
   const targetEmail = email || auth.currentUser?.email;
   try {
     if (token) {
+      lastSilentRefreshFailureAt = 0;
       sessionStorage.setItem('mockmc_google_access_token', token);
       sessionStorage.setItem('mockmc_google_token_time', Date.now().toString());
       localStorage.setItem('mockmc_had_google_auth', 'true');
@@ -543,14 +570,19 @@ export function setCachedGoogleAccessToken(
 }
 
 /**
- * Silently refreshes the Google Drive OAuth2 token via Google Identity Services
- * using an invisible background prompt without interrupting the user.
+ * On-demand Google Drive OAuth2 token refresh via Google Identity Services.
+ * Uses include_granted_scopes: false so legacy YouTube scopes are never merged
+ * with Drive scopes, and enforces a failure cooldown to avoid repeated popups.
  */
 export async function refreshGoogleDriveTokenSilently(userEmail?: string): Promise<string | null> {
   if (typeof window === 'undefined') return null;
 
   const user = auth.currentUser;
   if (!user || user.isAnonymous) {
+    return null;
+  }
+
+  if (lastSilentRefreshFailureAt && Date.now() - lastSilentRefreshFailureAt < SILENT_REFRESH_FAILURE_COOLDOWN_MS) {
     return null;
   }
 
@@ -577,6 +609,7 @@ export async function refreshGoogleDriveTokenSilently(userEmail?: string): Promi
         const timeoutTimer = setTimeout(() => {
           if (!isSettled) {
             isSettled = true;
+            lastSilentRefreshFailureAt = Date.now();
             console.warn('Google Drive silent token refresh timed out (15s).');
             resolve(null);
           }
@@ -586,6 +619,8 @@ export async function refreshGoogleDriveTokenSilently(userEmail?: string): Promi
           const client = (window as any).google.accounts.oauth2.initTokenClient({
             client_id: GOOGLE_OAUTH_CLIENT_ID,
             scope: GOOGLE_DRIVE_SCOPES,
+            // Never merge previously granted scopes (e.g. legacy youtube.force-ssl) into Drive token requests
+            include_granted_scopes: false,
             callback: (response: any) => {
               if (isSettled) return;
               isSettled = true;
@@ -595,6 +630,7 @@ export async function refreshGoogleDriveTokenSilently(userEmail?: string): Promi
                 setCachedGoogleAccessToken(response.access_token, user.uid, expiresIn, email);
                 resolve(response.access_token);
               } else {
+                lastSilentRefreshFailureAt = Date.now();
                 console.warn('Silent refresh returned without access token:', response);
                 resolve(null);
               }
@@ -603,6 +639,7 @@ export async function refreshGoogleDriveTokenSilently(userEmail?: string): Promi
               if (isSettled) return;
               isSettled = true;
               clearTimeout(timeoutTimer);
+              lastSilentRefreshFailureAt = Date.now();
               console.warn('Google Identity Services silent token request error:', err);
               resolve(null);
             },
@@ -616,6 +653,7 @@ export async function refreshGoogleDriveTokenSilently(userEmail?: string): Promi
           if (!isSettled) {
             isSettled = true;
             clearTimeout(timeoutTimer);
+            lastSilentRefreshFailureAt = Date.now();
             console.warn('Failed to initialize Google token client:', initErr);
             resolve(null);
           }
@@ -651,6 +689,8 @@ export async function requestGoogleDriveTokenInteractive(userEmail?: string): Pr
       const client = (window as any).google.accounts.oauth2.initTokenClient({
         client_id: GOOGLE_OAUTH_CLIENT_ID,
         scope: GOOGLE_DRIVE_SCOPES,
+        // Keep Drive consent isolated from any legacy YouTube scopes granted on this account
+        include_granted_scopes: false,
         callback: (response: any) => {
           if (isSettled) return;
           isSettled = true;
@@ -827,57 +867,19 @@ export async function connectGoogleDrive(preferredEmail?: string): Promise<strin
 }
 
 /**
- * Starts the continuous background daemon that proactively refreshes Drive tokens
- * at minute 50 to guarantee continuous access across the entire app session.
+ * Initializes Google Identity Services idle pre-loading and cleans up legacy YouTube
+ * token entries. Background interval/visibility popups are intentionally disabled
+ * because GIS requestAccessToken always opens a browser popup window; Drive tokens
+ * are refreshed strictly on demand via ensureValidGoogleDriveToken().
  */
 export function initGoogleDriveAutoRefreshDaemon(): void {
   if (typeof window === 'undefined' || isDaemonInitialized) return;
   isDaemonInitialized = true;
 
+  cleanupLegacyYouTubeTokenStorage(auth.currentUser?.uid);
+
   // Pre-load Google Identity Services script in idle time
   loadGoogleIdentityServices().catch(() => {});
-
-  // Proactive check every 60 seconds
-  setInterval(() => {
-    const user = auth.currentUser;
-    if (!user || user.isAnonymous) return;
-
-    const hadAuth =
-      localStorage.getItem('mockmc_had_google_auth') === 'true' ||
-      localStorage.getItem(getDriveTokenStorageKey(user.uid)) !== null;
-    if (!hadAuth) return;
-
-    const timeKey = getDriveTokenTimeStorageKey(user.uid);
-    const storedTimeStr = localStorage.getItem(timeKey) || sessionStorage.getItem('mockmc_google_token_time');
-    if (!storedTimeStr) return;
-
-    const storedTime = parseInt(storedTimeStr, 10);
-    const ageMs = Date.now() - storedTime;
-
-    // Refresh proactively at 50 minutes (10 minutes before the 60-minute Google OAuth expiry)
-    if (ageMs >= 50 * 60 * 1000) {
-      refreshGoogleDriveTokenSilently(user.email || undefined).catch((e) => {
-        console.warn('Background auto-refresh silent attempt warning:', e);
-      });
-    }
-  }, 60 * 1000);
-
-  // Tab focus / visibility change handler
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      const user = auth.currentUser;
-      if (!user || user.isAnonymous) return;
-
-      const timeKey = getDriveTokenTimeStorageKey(user.uid);
-      const storedTimeStr = localStorage.getItem(timeKey) || sessionStorage.getItem('mockmc_google_token_time');
-      if (storedTimeStr) {
-        const storedTime = parseInt(storedTimeStr, 10);
-        if (Date.now() - storedTime >= 50 * 60 * 1000) {
-          refreshGoogleDriveTokenSilently(user.email || undefined).catch(() => {});
-        }
-      }
-    }
-  });
 }
 
 // Operation Types for error logging
@@ -2564,21 +2566,8 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
         isGuest: false,
       });
       if (cfRes) {
-        // Keep owner-only personal attempt history backup synced on Firestore
-        if (currentUid && currentUid !== 'guest-user' && currentUid !== 'anonymous') {
-          const studentHistoryRef = doc(db, 'users', currentUid, 'profile', 'history');
-          setDoc(studentHistoryRef, {
-            attempts: arrayUnion({
-              testId: canonicalId,
-              testTitle: attempt.testTitle || '',
-              score: newEntry.score,
-              totalPoints: newEntry.totalPoints,
-              percentage: newEntry.percentage,
-              completedAt: newEntry.completedAt || new Date().toISOString(),
-            }),
-            updatedAt: new Date().toISOString(),
-          }, { merge: true }).catch(() => {});
-        }
+        // Primary attempt document is already saved at users/{uid}/attempts/{validId} via saveAttemptToFirestore;
+        // skipping redundant write-only profile/history document halves Firestore writes per test submission.
         return;
       }
     } catch {}

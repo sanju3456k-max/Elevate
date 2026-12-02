@@ -32,6 +32,8 @@ import {
   isCloudflareApiConfigured,
   cfFetchAnnouncements,
   cfSaveAnnouncements,
+  cfFetchPublicBootstrap,
+  cfSavePublicBootstrap,
 } from '../lib/cloudflareApiClient';
 import { listenerManager } from '../lib/listenerManager';
 import { triggerAdminPushBroadcast } from '../lib/pushNotificationBridge';
@@ -448,6 +450,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         secureStorage.setItem(STORAGE_KEYS.SECURITY_SETTINGS, JSON.stringify(next));
       } catch {}
       setDoc(doc(db, 'master_catalog', 'lms_security_config'), next, { merge: true }).catch(() => {});
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ securityConfig: next }).catch(() => {});
+      }
       return next;
     });
     showSecurityToast('Security policy updated');
@@ -477,6 +482,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         secureStorage.setItem(STORAGE_KEYS.STUDENT_FEATURE_ACCESS, JSON.stringify(next));
       } catch {}
       setDoc(doc(db, 'master_catalog', 'student_feature_access'), next, { merge: true }).catch(() => {});
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ studentFeatureAccess: next as unknown as Record<string, unknown> }).catch(() => {});
+      }
       return next;
     });
     showSecurityToast('Student module access updated');
@@ -500,12 +508,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
-    // Enterprise 1-Document Revision Beacon Listener:
-    // Listens strictly to lightweight metadata doc /master_catalog/batch_catalog_meta (1 doc read instead of N collection reads)
-    // Equipped with singleton deduplication & visibility-aware background pausing via listenerManager.
-    // When faculty publishes a course, edits prices, or modifies syllabus, beacon triggers instant refresh.
-    // When individual students enroll, batch counters update without triggering catalog beacon, eliminating 99% of wasteful reads.
-    const unsubBatchCatalogBeacon = listenerManager.subscribeDocument(
+    const useCfBootstrap = isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured();
+    const attachFirestoreBootListeners = !useCfBootstrap || isMasterUser(auth.currentUser);
+
+    if (useCfBootstrap) {
+      cfFetchPublicBootstrap()
+        .then((boot) => {
+          if (!boot) return;
+          if (boot.announcements && Array.isArray(boot.announcements.list) && boot.announcements.list.length > 0) {
+            const deletedSet = new Set([
+              ...(boot.announcements.deletedIds || []).map(String),
+              ...getLocalDeletedAnnouncementIds(),
+            ]);
+            (boot.announcements.deletedIds || []).forEach((d) => {
+              if (d) addLocalDeletedAnnouncementId(String(d));
+            });
+            setAnnouncements((prev) => {
+              const map = new Map<string, Announcement>();
+              boot.announcements.list.forEach((item: Announcement) => {
+                if (item?.id && !deletedSet.has(String(item.id))) map.set(item.id, item);
+              });
+              prev.forEach((item) => {
+                if (item?.id && !deletedSet.has(String(item.id)) && !map.has(item.id)) map.set(item.id, item);
+              });
+              return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            });
+          }
+
+          const cfg = boot.config;
+          if (cfg?.guestPolicy?.globalGuestAccessMode) {
+            const mode = cfg.guestPolicy.globalGuestAccessMode;
+            if (mode === 'specific_batches' || mode === 'all_batches' || mode === 'none') {
+              setGlobalGuestAccessModeState(mode);
+              try { secureStorage.setItem(STORAGE_KEYS.GUEST_ACCESS_MODE, mode); } catch {}
+            }
+          }
+          if (cfg?.securityConfig) {
+            setSecuritySettings((prev) => ({ ...prev, ...cfg.securityConfig }));
+            try { secureStorage.setItem(STORAGE_KEYS.SECURITY_SETTINGS, JSON.stringify(cfg.securityConfig)); } catch {}
+          }
+          if (cfg?.studentFeatureAccess) {
+            setStudentFeatureAccess((prev) => ({ ...prev, ...cfg.studentFeatureAccess }));
+            try { secureStorage.setItem(STORAGE_KEYS.STUDENT_FEATURE_ACCESS, JSON.stringify(cfg.studentFeatureAccess)); } catch {}
+          }
+          if (cfg?.catalogMetaUpdatedAt) {
+            const localBeacon = getCachedBatchCatalogBeacon();
+            if (localBeacon && cfg.catalogMetaUpdatedAt !== localBeacon) {
+              fetchBatchesFromFirestore({ forceRefresh: true })
+                .then((cloudBatches) => {
+                  if (cloudBatches && cloudBatches.length > 0) {
+                    setBatches(cloudBatches);
+                    setCachedBatchCatalogBeacon(cfg.catalogMetaUpdatedAt!);
+                  }
+                })
+                .catch(() => {});
+            } else if (!localBeacon) {
+              setCachedBatchCatalogBeacon(cfg.catalogMetaUpdatedAt);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+
+    const noop = () => {};
+    const unsubBatchCatalogBeacon = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
       'master_catalog/batch_catalog_meta',
       () => doc(db, 'master_catalog', 'batch_catalog_meta'),
       (snap) => {
@@ -533,11 +599,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .catch(() => {});
         }
       }
-    );
+    ) : noop;
 
     // Real-time live listener for global guest policy across Master and Guest browsers
     // Equipped with singleton deduplication & visibility-aware background pausing
-    const unsubPolicy = listenerManager.subscribeDocument(
+    const unsubPolicy = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
       'master_catalog/lms_guest_policy',
       () => doc(db, 'master_catalog', 'lms_guest_policy'),
       (snap) => {
@@ -554,10 +620,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (err) => {
         console.warn('LMS policy live listener notice:', err);
       }
-    );
+    ) : noop;
 
     // Live listener for Master Console security configuration
-    const unsubSecurity = listenerManager.subscribeDocument(
+    const unsubSecurity = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
       'master_catalog/lms_security_config',
       () => doc(db, 'master_catalog', 'lms_security_config'),
       (snap) => {
@@ -574,10 +640,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (err) => {
         console.warn('LMS security config live listener notice:', err);
       }
-    );
+    ) : noop;
 
     // Live listener for Master Console student feature access configuration
-    const unsubStudentFeatures = listenerManager.subscribeDocument(
+    const unsubStudentFeatures = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
       'master_catalog/student_feature_access',
       () => doc(db, 'master_catalog', 'student_feature_access'),
       (snap) => {
@@ -594,33 +660,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (err) => {
         console.warn('LMS student feature access live listener notice:', err);
       }
-    );
+    ) : noop;
 
-    // Edge-cached D1 announcements hydration on mount
-    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-      cfFetchAnnouncements()
-        .then((res) => {
-          if (!res || !Array.isArray(res.list) || res.list.length === 0) return;
-          const deletedSet = new Set([...(res.deletedIds || []).map(String), ...getLocalDeletedAnnouncementIds()]);
-          (res.deletedIds || []).forEach((d) => {
-            if (d) addLocalDeletedAnnouncementId(String(d));
-          });
-          setAnnouncements((prev) => {
-            const map = new Map<string, Announcement>();
-            res.list.forEach((item: Announcement) => {
-              if (item?.id && !deletedSet.has(String(item.id))) map.set(item.id, item);
-            });
-            prev.forEach((item) => {
-              if (item?.id && !deletedSet.has(String(item.id)) && !map.has(item.id)) map.set(item.id, item);
-            });
-            return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-          });
-        })
-        .catch(() => {});
-    }
-
-    // Live listener for global announcements and master broadcast posts (Real-time student & admin sync)
-    const unsubAnnouncements = listenerManager.subscribeDocument(
+    // Live listener for global announcements (admin/offline fallback; students hydrate from Edge-cached /api/bootstrap/public)
+    const unsubAnnouncements = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
       'master_catalog/lms_announcements',
       () => doc(db, 'master_catalog', 'lms_announcements'),
       (snap) => {
@@ -694,7 +737,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (err) => {
         console.warn('LMS announcements live listener notice:', err);
       }
-    );
+    ) : noop;
 
     return () => {
       unsubBatchCatalogBeacon();
@@ -705,9 +748,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Proactively fetch tests for all active batches from Firestore on startup & batch changes
+  // Proactively fetch tests for all active batches on startup with 15-minute SWR cache
   useEffect(() => {
     if (!batches || batches.length === 0) return;
+
+    const BATCH_TESTS_SYNC_TTL_MS = 15 * 60 * 1000;
+    const syncTimeKey = `${STORAGE_KEYS.BATCH_TESTS}_sync_time`;
+    try {
+      const lastSync = Number(localStorage.getItem(syncTimeKey) || 0);
+      if (lastSync > 0 && Date.now() - lastSync < BATCH_TESTS_SYNC_TTL_MS && batchTests.length > 0) {
+        return;
+      }
+    } catch {}
 
     let isMounted = true;
     const syncActiveBatchTests = async () => {
@@ -756,6 +808,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } catch {}
         }
 
+        if (isMounted) {
+          try {
+            localStorage.setItem(syncTimeKey, String(Date.now()));
+          } catch {}
+        }
         if (isMounted && hasUpdates) {
           const cleanList = currentTests.filter((t) => !isDeprecatedTest(t));
           setBatchTests(cleanList);
@@ -1413,7 +1470,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const curriculumDebounceTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const activeCurriculumPromises = useRef<Map<string, Promise<void>>>(new Map());
 
-  const CURRICULUM_TTL_MS = 30 * 60 * 1000; // 30m TTL fallback for manual console edits
+  const CURRICULUM_TTL_MS = 4 * 60 * 60 * 1000; // 4h TTL (invalidated immediately on admin edit)
 
   const loadCurriculumForBatch = useCallback(async (batchId: string, forceRefresh = false) => {
     if (!batchId) return;
@@ -1422,7 +1479,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isEnrolled(batchId) || isGuestAllowedForBatch(batchId)
     );
 
-    // Skip redundant Firestore collection scans if local cache is fresh (<30m),
+    // Skip redundant Firestore collection scans if local cache is fresh (<4h),
     // access permissions haven't changed, and no beacon revision bump requested a refresh.
     if (!forceRefresh) {
       const inFlight = activeCurriculumPromises.current.get(batchId);
@@ -1445,7 +1502,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const executeLoad = async () => {
       try {
-        const { chapters: cloudChaps, lectures: cloudLecs } = await fetchBatchCurriculumFromFirestore(batchId);
+        const guestOnly = user.role !== 'admin' && !isEnrolled(batchId);
+        const { chapters: cloudChaps, lectures: cloudLecs } = await fetchBatchCurriculumFromFirestore(batchId, guestOnly);
         try {
           secureStorage.setItem(`math_mock_batch_curr_time_${batchId}`, String(Date.now()));
           secureStorage.setItem(`math_mock_batch_curr_access_${batchId}`, currentAccessKey);
@@ -1841,7 +1899,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     try {
       const policyRef = doc(db, 'master_catalog', 'lms_guest_policy');
-      await setDoc(policyRef, { globalGuestAccessMode: mode, updatedAt: new Date().toISOString() }, { merge: true });
+      const nowIso = new Date().toISOString();
+      await setDoc(policyRef, { globalGuestAccessMode: mode, updatedAt: nowIso }, { merge: true });
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ guestPolicy: { globalGuestAccessMode: mode, updatedAt: nowIso } }).catch(() => {});
+      }
     } catch (policyErr) {
       console.warn('Failed to sync global guest mode to Firestore:', policyErr);
     }
@@ -2502,79 +2564,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
   const notifiedLiveIdsRef = useRef<Set<string>>(new Set());
+  const batchesRef = useRef(batches);
+  batchesRef.current = batches;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const isEnrolledRef = useRef(isEnrolled);
+  isEnrolledRef.current = isEnrolled;
+  const lastLiveRefreshAtRef = useRef<number>(0);
+  const inFlightLiveRefreshRef = useRef<Promise<void> | null>(null);
 
-  const refreshLiveClasses = useCallback(async () => {
-    try {
-      const effectiveRole =
-        isMasterUser(auth.currentUser) || user.role === 'admin' || (user as any)?.role === 'teacher'
-          ? 'admin'
-          : 'student';
-      const enrolledSet = new Set<string>(user.enrolledBatchIds || []);
-      for (const b of batches) {
-        if (isEnrolled(b.id)) {
-          enrolledSet.add(b.id);
-        }
-      }
-      const idToken =
-        auth.currentUser && !auth.currentUser.isAnonymous
-          ? await auth.currentUser.getIdToken().catch(() => null)
-          : null;
-      const batchParam = encodeURIComponent(Array.from(enrolledSet).join(','));
-      const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
-      const res = await fetch(
-        `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`,
-        {
-          headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
-        }
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      const fetched: LiveClassSession[] = Array.isArray(data.liveClasses) ? data.liveClasses : [];
-      setLiveClasses(fetched);
-
-      const activeLiveAnnIds = new Set(fetched.map((lc) => `live_ann_${lc.id}`));
-      setAnnouncements((prev) => {
-        // Remove ended live class notifications and ensure active ones exist for enrolled/guest batches
-        const cleaned = prev.filter((a) => !a.id.startsWith('live_ann_') || activeLiveAnnIds.has(a.id));
-        const toAdd: Announcement[] = [];
-        for (const lc of fetched) {
-          const annId = `live_ann_${lc.id}`;
-          if (!notifiedLiveIdsRef.current.has(lc.id)) {
-            notifiedLiveIdsRef.current.add(lc.id);
-          }
-          if (!cleaned.some((a) => a.id === annId)) {
-            const matchedBatchId = lc.batchIds.find((bid) => isEnrolled(bid)) || lc.batchIds[0];
-            const matchedBatch = batches.find((b) => b.id === matchedBatchId);
-            toAdd.push({
-              id: annId,
-              title: `🔴 LIVE NOW: ${lc.title}`,
-              message: `${lc.instructorName} is live right now in ${matchedBatch?.title || 'your batch'}. Tap the Live Banner to join!`,
-              date: lc.startedAt || new Date().toISOString(),
-              createdAt: lc.startedAt ? Date.parse(lc.startedAt) || Date.now() : Date.now(),
-              batchId: matchedBatchId,
-              instituteId: matchedBatch?.instituteId,
-              isImportant: true,
-              themeColor: 'rose',
-            });
-          }
-        }
-        return toAdd.length > 0 ? [...toAdd, ...cleaned] : cleaned.length !== prev.length ? cleaned : prev;
-      });
-    } catch {
-      // Server may be offline in static mode
+  const refreshLiveClasses = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && lastLiveRefreshAtRef.current > 0 && now - lastLiveRefreshAtRef.current < 20_000) {
+      return;
     }
-  }, [user.role, user.enrolledBatchIds, batches, enrollments, globalGuestAccessMode]);
+    if (!force && inFlightLiveRefreshRef.current) {
+      return inFlightLiveRefreshRef.current;
+    }
+
+    const run = (async () => {
+      try {
+        lastLiveRefreshAtRef.current = Date.now();
+        const curUser = userRef.current;
+        const curBatches = batchesRef.current;
+        const curIsEnrolled = isEnrolledRef.current;
+        const effectiveRole =
+          isMasterUser(auth.currentUser) || curUser.role === 'admin' || (curUser as any)?.role === 'teacher'
+            ? 'admin'
+            : 'student';
+        const enrolledSet = new Set<string>(curUser.enrolledBatchIds || []);
+        for (const b of curBatches) {
+          if (curIsEnrolled(b.id)) {
+            enrolledSet.add(b.id);
+          }
+        }
+        const idToken =
+          auth.currentUser && !auth.currentUser.isAnonymous
+            ? await auth.currentUser.getIdToken().catch(() => null)
+            : null;
+        const sortedIds = Array.from(enrolledSet).sort().join(',');
+        const batchParam = encodeURIComponent(sortedIds);
+        const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
+        const res = await fetch(
+          `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`,
+          {
+            headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+          }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const fetched: LiveClassSession[] = Array.isArray(data.liveClasses) ? data.liveClasses : [];
+        setLiveClasses(fetched);
+
+        const activeLiveAnnIds = new Set(fetched.map((lc) => `live_ann_${lc.id}`));
+        setAnnouncements((prev) => {
+          const cleaned = prev.filter((a) => !a.id.startsWith('live_ann_') || activeLiveAnnIds.has(a.id));
+          const toAdd: Announcement[] = [];
+          for (const lc of fetched) {
+            const annId = `live_ann_${lc.id}`;
+            if (!notifiedLiveIdsRef.current.has(lc.id)) {
+              notifiedLiveIdsRef.current.add(lc.id);
+            }
+            if (!cleaned.some((a) => a.id === annId)) {
+              const matchedBatchId = lc.batchIds.find((bid) => curIsEnrolled(bid)) || lc.batchIds[0];
+              const matchedBatch = curBatches.find((b) => b.id === matchedBatchId);
+              toAdd.push({
+                id: annId,
+                title: `🔴 LIVE NOW: ${lc.title}`,
+                message: `${lc.instructorName} is live right now in ${matchedBatch?.title || 'your batch'}. Tap the Live Banner to join!`,
+                date: lc.startedAt || new Date().toISOString(),
+                createdAt: lc.startedAt ? Date.parse(lc.startedAt) || Date.now() : Date.now(),
+                batchId: matchedBatchId,
+                instituteId: matchedBatch?.instituteId,
+                isImportant: true,
+                themeColor: 'rose',
+              });
+            }
+          }
+          return toAdd.length > 0 ? [...toAdd, ...cleaned] : cleaned.length !== prev.length ? cleaned : prev;
+        });
+      } catch {
+        // Server may be offline in static mode
+      } finally {
+        inFlightLiveRefreshRef.current = null;
+      }
+    })();
+
+    inFlightLiveRefreshRef.current = run;
+    return run;
+  }, []);
 
   useEffect(() => {
-    refreshLiveClasses();
     let ws: WebSocket | null = null;
+    let isMounted = true;
+
+    const initialFetchTimer = setTimeout(() => {
+      if (isMounted) void refreshLiveClasses(false);
+    }, 350);
+
     const timer = setInterval(() => {
       if (ws && ws.readyState === WebSocket.OPEN) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      refreshLiveClasses();
-    }, 60000);
+      void refreshLiveClasses(true);
+    }, 120_000);
 
-    let isMounted = true;
     const connectWs = async () => {
       try {
         const idToken =
@@ -2592,30 +2685,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           try {
             const payload = JSON.parse(event.data);
             if (payload.type === 'live_class_started') {
-              refreshLiveClasses();
+              void refreshLiveClasses(true);
               const lc = payload.liveClass as LiveClassSession | undefined;
               if (
                 lc &&
-                (user.role === 'admin' || lc.batchIds.some((b) => isEnrolled(b)))
+                (userRef.current.role === 'admin' || lc.batchIds.some((b) => isEnrolledRef.current(b)))
               ) {
                 showSecurityToast(`🔴 LIVE CLASS STARTED: ${lc.title}`);
               }
             } else if (payload.type === 'live_class_ended') {
-              refreshLiveClasses();
+              void refreshLiveClasses(true);
               setActiveLiveClassId((prev) => (prev === payload.liveClassId ? null : prev));
             }
           } catch {}
         };
       } catch {}
     };
-    void connectWs();
+
+    const wsSettleTimer = setTimeout(() => {
+      if (isMounted) void connectWs();
+    }, 1500);
 
     return () => {
       isMounted = false;
+      clearTimeout(initialFetchTimer);
+      clearTimeout(wsSettleTimer);
       clearInterval(timer);
       if (ws && ws.readyState <= 1) ws.close();
     };
-  }, [refreshLiveClasses, user.id, user.role, user.enrolledBatchIds]);
+  }, [refreshLiveClasses, user.id, user.role]);
 
   const startLiveClass = async (params: {
     title: string;

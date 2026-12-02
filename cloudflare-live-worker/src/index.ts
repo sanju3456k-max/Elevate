@@ -34,6 +34,10 @@ import {
   upsertStorefrontOverrideToD1,
   getAnnouncementsFromD1,
   upsertAnnouncementsToD1,
+  getPublicConfigFromD1,
+  upsertPublicConfigToD1,
+  getBatchCurriculumFromD1,
+  upsertBatchCurriculumToD1,
 } from "./catalogD1Service";
 
 export { TestLeaderboardDO };
@@ -154,6 +158,36 @@ function jsonResponse(body: unknown, status = 200, corsHeaders: Record<string, s
       ...corsHeaders,
     },
   });
+}
+
+async function serveEdgeCachedJson(
+  cacheKeyUrl: string,
+  maxAgeSeconds: number,
+  corsHeaders: Record<string, string>,
+  loader: () => Promise<unknown | null>
+): Promise<Response> {
+  const edgeCache = (caches as unknown as { default: Cache }).default;
+  const cacheKey = new Request(cacheKeyUrl, { method: "GET" });
+  const cached = await edgeCache.match(cacheKey);
+  if (cached) {
+    const hitHeaders = new Headers(cached.headers);
+    Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+    return new Response(cached.body, { status: cached.status, headers: hitHeaders });
+  }
+  const data = await loader();
+  if (data === null) {
+    return jsonResponse({ error: "Not found" }, 404, corsHeaders);
+  }
+  const res = new Response(JSON.stringify(data), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": `public, max-age=${maxAgeSeconds}`,
+      ...corsHeaders,
+    },
+  });
+  await edgeCache.put(cacheKey, res.clone());
+  return res;
 }
 
 function extractYouTubeId(urlOrId: string): string | null {
@@ -769,12 +803,25 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const auth = await authenticateRequest();
       const effectiveRole = auth?.role === "admin" ? "admin" : "student";
       const batchIdsParam = url.searchParams.get("batchIds") || "";
-      const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
-      const doRes = await dirStub.fetch(
-        `https://do/list?role=${encodeURIComponent(effectiveRole)}&batchIds=${encodeURIComponent(batchIdsParam)}`
-      );
-      const data = await doRes.json();
-      return jsonResponse(data, doRes.status, corsHeaders);
+      const sortedBatches = Array.from(
+        new Set(batchIdsParam.split(",").map((s) => s.trim()).filter(Boolean))
+      ).sort().join(",");
+
+      const loadActive = async () => {
+        const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
+        const doRes = await dirStub.fetch(
+          `https://do/list?role=${encodeURIComponent(effectiveRole)}&batchIds=${encodeURIComponent(sortedBatches)}`
+        );
+        return doRes.ok ? ((await doRes.json()) as Record<string, unknown>) : { liveClasses: [] };
+      };
+
+      if (effectiveRole === "student") {
+        const cacheUrl = `${url.origin}/api/live/active?instituteId=${encodeURIComponent(instituteId)}&batchIds=${encodeURIComponent(sortedBatches)}`;
+        return serveEdgeCachedJson(cacheUrl, 15, corsHeaders, loadActive);
+      }
+
+      const data = await loadActive();
+      return jsonResponse(data, 200, corsHeaders);
     }
 
     if (pathname === "/api/live/start" && request.method === "POST") {
@@ -855,6 +902,17 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         }),
       });
 
+      const edgeCache = (caches as unknown as { default: Cache }).default;
+      const cacheDeletes = ["", ...batchIds].map((bid) =>
+        edgeCache.delete(
+          new Request(
+            `${url.origin}/api/live/active?instituteId=${encodeURIComponent(targetInstituteId)}&batchIds=${encodeURIComponent(bid)}`,
+            { method: "GET" }
+          )
+        )
+      );
+      await Promise.all(cacheDeletes).catch(() => {});
+
       return jsonResponse({ liveClass: sanitizeSession(session) }, 201);
     }
 
@@ -922,6 +980,15 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         method: "POST",
         body: JSON.stringify({ liveClassId }),
       });
+      const edgeCache = (caches as unknown as { default: Cache }).default;
+      await edgeCache
+        .delete(
+          new Request(
+            `${url.origin}/api/live/active?instituteId=${encodeURIComponent(targetInstituteId)}&batchIds=`,
+            { method: "GET" }
+          )
+        )
+        .catch(() => {});
       return jsonResponse({ ok: true, liveClassId }, 200, corsHeaders);
     }
 
@@ -1438,37 +1505,11 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     }
 
     // =========================================================================
-    // Phase 3: Catalogs, Batch Manifests, Storefront & Announcements (D1 + Edge Cache)
+    // Phase 3 & 4: Catalogs, Bootstrap, Curriculum, Storefront & Announcements
     // =========================================================================
     const edgeCache = (caches as unknown as { default: Cache }).default;
-
-    const serveCachedJson = async (
-      cacheKeyUrl: string,
-      maxAgeSeconds: number,
-      loader: () => Promise<unknown | null>
-    ): Promise<Response> => {
-      const cacheKey = new Request(cacheKeyUrl, { method: "GET" });
-      const cached = await edgeCache.match(cacheKey);
-      if (cached) {
-        const hitHeaders = new Headers(cached.headers);
-        Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
-        return new Response(cached.body, { status: cached.status, headers: hitHeaders });
-      }
-      const data = await loader();
-      if (data === null) {
-        return jsonResponse({ error: "Not found" }, 404, corsHeaders);
-      }
-      const res = new Response(JSON.stringify(data), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": `public, max-age=${maxAgeSeconds}`,
-          ...corsHeaders,
-        },
-      });
-      await edgeCache.put(cacheKey, res.clone());
-      return res;
-    };
+    const serveCachedJson = (cacheKeyUrl: string, maxAgeSeconds: number, loader: () => Promise<unknown | null>) =>
+      serveEdgeCachedJson(cacheKeyUrl, maxAgeSeconds, corsHeaders, loader);
 
     const batchManifestMatch = pathname.match(/^\/api\/catalog\/batches\/([^/]+)\/manifest$/);
     if (batchManifestMatch && request.method === "GET") {
@@ -1638,9 +1679,99 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     if (pathname === "/api/announcements" && request.method === "GET") {
       return serveCachedJson(
         `${url.origin}/api/announcements`,
-        10,
+        60,
         async () => (await getAnnouncementsFromD1(env.ELEVATE_DB, "global")) || { list: [], deletedIds: [], updatedAt: "" }
       );
+    }
+
+    if (pathname === "/api/bootstrap/public" && request.method === "GET") {
+      return serveCachedJson(`${url.origin}/api/bootstrap/public`, 60, async () => {
+        const [announcements, config] = await Promise.all([
+          getAnnouncementsFromD1(env.ELEVATE_DB, "global"),
+          getPublicConfigFromD1(env.ELEVATE_DB, "global"),
+        ]);
+        return {
+          announcements: announcements || { list: [], deletedIds: [], updatedAt: "" },
+          config: config || null,
+          updatedAt: config?.updatedAt || announcements?.updatedAt || new Date().toISOString(),
+        };
+      });
+    }
+
+    if (pathname === "/api/admin/bootstrap/public" && request.method === "PUT") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        guestPolicy?: { globalGuestAccessMode?: string; updatedAt?: string };
+        securityConfig?: Record<string, unknown>;
+        studentFeatureAccess?: Record<string, unknown>;
+        catalogMetaUpdatedAt?: string;
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const saved = await upsertPublicConfigToD1(env.ELEVATE_DB, {
+        scopeKey: "global",
+        guestPolicy: body?.guestPolicy,
+        securityConfig: body?.securityConfig,
+        studentFeatureAccess: body?.studentFeatureAccess,
+        catalogMetaUpdatedAt: body?.catalogMetaUpdatedAt,
+      });
+      await edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })).catch(() => {});
+      return jsonResponse({ ok: true, config: saved }, 200, corsHeaders);
+    }
+
+    const batchCurriculumMatch = pathname.match(/^\/api\/catalog\/batches\/([^/]+)\/curriculum$/);
+    if (batchCurriculumMatch && request.method === "GET") {
+      const batchId = decodeURIComponent(batchCurriculumMatch[1]).trim().slice(0, 128);
+      if (!batchId) return jsonResponse({ error: "Invalid batchId." }, 400, corsHeaders);
+      const guestOnly = url.searchParams.get("guestOnly") === "1";
+      return serveCachedJson(
+        `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? "1" : "0"}`,
+        60,
+        () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, guestOnly)
+      );
+    }
+
+    const adminCurriculumMatch = pathname.match(/^\/api\/admin\/catalog\/batches\/([^/]+)\/curriculum$/);
+    if (adminCurriculumMatch && request.method === "PUT") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const batchId = decodeURIComponent(adminCurriculumMatch[1]).trim().slice(0, 128);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        chapters?: Record<string, unknown>[];
+        lectures?: Record<string, unknown>[];
+        curriculumRevision?: number;
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const saved = await upsertBatchCurriculumToD1(env.ELEVATE_DB, {
+        batchId,
+        workspaceId: body?.workspaceId,
+        chapters: Array.isArray(body?.chapters) ? body.chapters : [],
+        lectures: Array.isArray(body?.lectures) ? body.lectures : [],
+        curriculumRevision: body?.curriculumRevision,
+      });
+      await Promise.all([
+        edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=0`, { method: "GET" })),
+        edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=1`, { method: "GET" })),
+      ]).catch(() => {});
+      return jsonResponse({ ok: true, curriculum: saved }, 200, corsHeaders);
     }
 
     if (pathname === "/api/admin/announcements" && request.method === "PUT") {
@@ -1665,9 +1796,10 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         list: Array.isArray(body?.list) ? body.list : [],
         deletedIds: Array.isArray(body?.deletedIds) ? body.deletedIds : [],
       });
-      await edgeCache
-        .delete(new Request(`${url.origin}/api/announcements`, { method: "GET" }))
-        .catch(() => {});
+      await Promise.all([
+        edgeCache.delete(new Request(`${url.origin}/api/announcements`, { method: "GET" })),
+        edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })),
+      ]).catch(() => {});
       return jsonResponse({ ok: true, ...saved }, 200, corsHeaders);
     }
 

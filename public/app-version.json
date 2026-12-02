@@ -2,30 +2,30 @@
   "primary": {
     "packageName": "com.elevate.app",
     "appName": "Elevate",
-    "versionName": "1.2.6",
-    "versionCode": 9,
+    "versionName": "1.2.7",
+    "versionCode": 10,
     "apkUrl": "https://github.com/sanju3456k-max/Elevate/releases/latest/download/elevate.apk",
     "sizeLabel": "13.0 MB",
-    "updatedAt": "2026-12-02T05:55:44.667Z"
+    "updatedAt": "2026-12-02T07:29:10.663Z"
   },
   "tenants": {
     "com.elevate.apexacademy": {
       "packageName": "com.elevate.apexacademy",
       "appName": "Apex Academy",
       "versionName": "1.0",
-      "versionCode": 9,
+      "versionCode": 10,
       "apkUrl": "https://github.com/sanju3456k-max/Elevate/releases/latest/download/apex-academy.apk",
       "sizeLabel": "13.8 MB",
-      "updatedAt": "2026-12-02T05:55:44.665Z"
+      "updatedAt": "2026-12-02T07:29:10.662Z"
     },
     "com.elevate.radix": {
       "packageName": "com.elevate.radix",
       "appName": "Radix",
       "versionName": "1.0",
-      "versionCode": 9,
+      "versionCode": 10,
       "apkUrl": "https://github.com/sanju3456k-max/Elevate/releases/latest/download/radix.apk",
       "sizeLabel": "14.4 MB",
-      "updatedAt": "2026-12-02T05:55:44.667Z"
+      "updatedAt": "2026-12-02T07:29:10.663Z"
     }
   }
 }

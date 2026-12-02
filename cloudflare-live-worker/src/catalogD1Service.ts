@@ -370,3 +370,174 @@ export async function upsertAnnouncementsToD1(
     updatedAt: nowIso,
   };
 }
+
+export interface StoredPublicConfigRecord {
+  guestPolicy?: { globalGuestAccessMode?: string; updatedAt?: string };
+  securityConfig?: Record<string, unknown>;
+  studentFeatureAccess?: Record<string, unknown>;
+  catalogMetaUpdatedAt?: string;
+  updatedAt: string;
+}
+
+export async function getPublicConfigFromD1(
+  db: D1Database,
+  scopeKey = "global"
+): Promise<StoredPublicConfigRecord | null> {
+  try {
+    const row = await db
+      .prepare(
+        `SELECT payload_json, updated_at
+         FROM public_config
+         WHERE scope_key = ?
+         LIMIT 1`
+      )
+      .bind(scopeKey)
+      .first<{ payload_json: string; updated_at: string }>();
+    if (!row) return null;
+    const payload = safeJsonParse<StoredPublicConfigRecord>(row.payload_json, { updatedAt: row.updated_at });
+    return { ...payload, updatedAt: row.updated_at || payload.updatedAt };
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertPublicConfigToD1(
+  db: D1Database,
+  params: {
+    scopeKey?: string;
+    guestPolicy?: { globalGuestAccessMode?: string; updatedAt?: string };
+    securityConfig?: Record<string, unknown>;
+    studentFeatureAccess?: Record<string, unknown>;
+    catalogMetaUpdatedAt?: string;
+  }
+): Promise<StoredPublicConfigRecord> {
+  const nowIso = new Date().toISOString();
+  const scopeKey = (params.scopeKey || "global").trim().slice(0, 128) || "global";
+  const existing = (await getPublicConfigFromD1(db, scopeKey)) || { updatedAt: nowIso };
+  const merged: StoredPublicConfigRecord = {
+    ...existing,
+    ...(params.guestPolicy ? { guestPolicy: params.guestPolicy } : {}),
+    ...(params.securityConfig ? { securityConfig: params.securityConfig } : {}),
+    ...(params.studentFeatureAccess ? { studentFeatureAccess: params.studentFeatureAccess } : {}),
+    ...(params.catalogMetaUpdatedAt ? { catalogMetaUpdatedAt: params.catalogMetaUpdatedAt } : {}),
+    updatedAt: nowIso,
+  };
+
+  await db
+    .prepare(
+      `INSERT INTO public_config (scope_key, payload_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(scope_key) DO UPDATE SET
+         payload_json = excluded.payload_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(scopeKey, JSON.stringify(merged), nowIso)
+    .run();
+
+  return merged;
+}
+
+export interface StoredBatchCurriculumRecord {
+  batchId: string;
+  workspaceId: string;
+  curriculumRevision: number;
+  chapters: Record<string, unknown>[];
+  lectures: Record<string, unknown>[];
+  updatedAt: string;
+}
+
+export async function getBatchCurriculumFromD1(
+  db: D1Database,
+  batchId: string,
+  guestOnly = false
+): Promise<StoredBatchCurriculumRecord | null> {
+  try {
+    const row = await db
+      .prepare(
+        `SELECT batch_id, workspace_id, curriculum_revision, chapters_json, lectures_json, updated_at
+         FROM batch_curriculum
+         WHERE batch_id = ?
+         LIMIT 1`
+      )
+      .bind(batchId)
+      .first<{
+        batch_id: string;
+        workspace_id: string;
+        curriculum_revision: number;
+        chapters_json: string;
+        lectures_json: string;
+        updated_at: string;
+      }>();
+
+    if (!row) return null;
+    const chapters = safeJsonParse<Record<string, unknown>[]>(row.chapters_json, []);
+    const rawLectures = safeJsonParse<Record<string, unknown>[]>(row.lectures_json, []);
+    const lectures = guestOnly
+      ? (Array.isArray(rawLectures) ? rawLectures : []).filter((l) => Boolean(l && l.isFreePreview))
+      : Array.isArray(rawLectures) ? rawLectures : [];
+
+    return {
+      batchId: row.batch_id,
+      workspaceId: row.workspace_id,
+      curriculumRevision: Number(row.curriculum_revision || 1),
+      chapters: Array.isArray(chapters) ? chapters : [],
+      lectures,
+      updatedAt: row.updated_at,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertBatchCurriculumToD1(
+  db: D1Database,
+  params: {
+    batchId: string;
+    workspaceId?: string;
+    chapters: Record<string, unknown>[];
+    lectures: Record<string, unknown>[];
+    curriculumRevision?: number;
+  }
+): Promise<StoredBatchCurriculumRecord> {
+  const nowIso = new Date().toISOString();
+  const cleanBatchId = params.batchId.trim().slice(0, 128);
+  const cleanWorkspaceId = (params.workspaceId || "primary").trim().slice(0, 128) || "primary";
+  const existing = await getBatchCurriculumFromD1(db, cleanBatchId, false);
+  const nextRevision =
+    typeof params.curriculumRevision === "number" && params.curriculumRevision > 0
+      ? params.curriculumRevision
+      : (existing?.curriculumRevision || 0) + 1;
+
+  const chapters = Array.isArray(params.chapters) ? params.chapters : [];
+  const lectures = Array.isArray(params.lectures) ? params.lectures : [];
+
+  await db
+    .prepare(
+      `INSERT INTO batch_curriculum (batch_id, workspace_id, curriculum_revision, chapters_json, lectures_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(batch_id) DO UPDATE SET
+         workspace_id = excluded.workspace_id,
+         curriculum_revision = excluded.curriculum_revision,
+         chapters_json = excluded.chapters_json,
+         lectures_json = excluded.lectures_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      cleanBatchId,
+      cleanWorkspaceId,
+      nextRevision,
+      JSON.stringify(chapters),
+      JSON.stringify(lectures),
+      nowIso
+    )
+    .run();
+
+  return {
+    batchId: cleanBatchId,
+    workspaceId: cleanWorkspaceId,
+    curriculumRevision: nextRevision,
+    chapters,
+    lectures,
+    updatedAt: nowIso,
+  };
+}

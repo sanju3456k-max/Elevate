@@ -5,6 +5,26 @@ export function isCloudflareApiConfigured(): boolean {
   return Boolean(getLiveApiBaseUrl());
 }
 
+function readLocalTtlCache<T>(key: string, ttlMs: number): T | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: number; data?: T };
+    if (typeof parsed?.ts === 'number' && Date.now() - parsed.ts < ttlMs && parsed.data !== undefined) {
+      return parsed.data;
+    }
+  } catch {}
+  return null;
+}
+
+function writeLocalTtlCache<T>(key: string, data: T): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+  } catch {}
+}
+
 async function getFirebaseIdToken(): Promise<string | null> {
   try {
     const auth = getAuth();
@@ -184,9 +204,13 @@ export async function cfListMasterDirectives(options?: {
   return res.ok && res.data ? res.data : null;
 }
 
+const REMEDIAL_CACHE_TTL_MS = 15 * 60 * 1000;
+const remedialInFlight = new Map<string, Promise<any>>();
+
 export async function cfListStudentDirectives(
   batchIds: string[],
-  guestId?: string
+  guestId?: string,
+  forceRefresh = false
 ): Promise<{
   directives: any[];
   deletedIds: string[];
@@ -196,12 +220,36 @@ export async function cfListStudentDirectives(
   if (batchIds.length > 0) qs.set('batchIds', batchIds.join(','));
   if (guestId) qs.set('guestId', guestId);
   const q = qs.toString();
-  const res = await cfRequest<{
+  const cacheKey = `elevate_cf_remedial_student_${q || 'default'}`;
+
+  if (!forceRefresh) {
+    const cached = readLocalTtlCache<{
+      directives: any[];
+      deletedIds: string[];
+      purgedBeforeByScope: Record<string, string>;
+    }>(cacheKey, REMEDIAL_CACHE_TTL_MS);
+    if (cached) return cached;
+    if (remedialInFlight.has(cacheKey)) return remedialInFlight.get(cacheKey)!;
+  }
+
+  const reqPromise = cfRequest<{
     directives: any[];
     deletedIds: string[];
     purgedBeforeByScope: Record<string, string>;
-  }>(`/api/remedial/student${q ? `?${q}` : ''}`, { method: 'GET' }, { includeAuthIfAvailable: true });
-  return res.ok && res.data ? res.data : null;
+  }>(`/api/remedial/student${q ? `?${q}` : ''}`, { method: 'GET' }, { includeAuthIfAvailable: true })
+    .then((res) => {
+      if (res.ok && res.data) {
+        writeLocalTtlCache(cacheKey, res.data);
+        return res.data;
+      }
+      return null;
+    })
+    .finally(() => {
+      remedialInFlight.delete(cacheKey);
+    });
+
+  remedialInFlight.set(cacheKey, reqPromise);
+  return reqPromise;
 }
 
 export async function cfUpsertRemedialDirective(directive: Record<string, unknown>): Promise<boolean> {
@@ -330,7 +378,9 @@ export async function cfSeedEnrollments(enrollments: any[], workspaceId?: string
   return res.ok;
 }
 
-export async function cfFetchBatchManifest(batchId: string): Promise<{
+const MANIFEST_404_TTL_MS = 15 * 60 * 1000;
+
+export async function cfFetchBatchManifest(batchId: string, forceRefresh = false): Promise<{
   batchId: string;
   workspaceId: string;
   catalogRevision: number;
@@ -338,6 +388,10 @@ export async function cfFetchBatchManifest(batchId: string): Promise<{
   updatedAt: string;
 } | null> {
   if (!batchId) return null;
+  const negKey = `elevate_cf_manifest_404_${batchId}`;
+  if (!forceRefresh && readLocalTtlCache<boolean>(negKey, MANIFEST_404_TTL_MS)) {
+    return null;
+  }
   const res = await cfRequest<{
     batchId: string;
     workspaceId: string;
@@ -349,6 +403,9 @@ export async function cfFetchBatchManifest(batchId: string): Promise<{
     { method: 'GET' },
     { includeAuthIfAvailable: false }
   );
+  if (res.status === 404) {
+    writeLocalTtlCache(negKey, true);
+  }
   return res.ok && res.data ? res.data : null;
 }
 
@@ -468,6 +525,134 @@ export async function cfSaveAnnouncements(params: {
     },
     { requireAuth: true }
   );
+  if (res.ok && typeof window !== 'undefined' && window.localStorage) {
+    try { localStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
+  }
+  return res.ok;
+}
+
+const BOOTSTRAP_CACHE_KEY = 'elevate_cf_bootstrap_public_v1';
+const BOOTSTRAP_TTL_MS = 5 * 60 * 1000;
+let bootstrapInFlight: Promise<PublicBootstrapPayload | null> | null = null;
+
+export interface PublicBootstrapPayload {
+  announcements: { list: any[]; deletedIds: string[]; updatedAt: string };
+  config: {
+    guestPolicy?: { globalGuestAccessMode?: string; updatedAt?: string };
+    securityConfig?: Record<string, unknown>;
+    studentFeatureAccess?: Record<string, unknown>;
+    catalogMetaUpdatedAt?: string;
+    updatedAt?: string;
+  } | null;
+  updatedAt: string;
+}
+
+export async function cfFetchPublicBootstrap(forceRefresh = false): Promise<PublicBootstrapPayload | null> {
+  if (!forceRefresh) {
+    const cached = readLocalTtlCache<PublicBootstrapPayload>(BOOTSTRAP_CACHE_KEY, BOOTSTRAP_TTL_MS);
+    if (cached) return cached;
+    if (bootstrapInFlight) return bootstrapInFlight;
+  }
+
+  bootstrapInFlight = cfRequest<PublicBootstrapPayload>(
+    '/api/bootstrap/public',
+    { method: 'GET' },
+    { includeAuthIfAvailable: false }
+  )
+    .then((res) => {
+      if (res.ok && res.data) {
+        writeLocalTtlCache(BOOTSTRAP_CACHE_KEY, res.data);
+        return res.data;
+      }
+      return null;
+    })
+    .finally(() => {
+      bootstrapInFlight = null;
+    });
+
+  return bootstrapInFlight;
+}
+
+export async function cfSavePublicBootstrap(params: {
+  workspaceId?: string;
+  guestPolicy?: { globalGuestAccessMode?: string; updatedAt?: string };
+  securityConfig?: Record<string, unknown>;
+  studentFeatureAccess?: Record<string, unknown>;
+  catalogMetaUpdatedAt?: string;
+}): Promise<boolean> {
+  const res = await cfRequest(
+    '/api/admin/bootstrap/public',
+    {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    },
+    { requireAuth: true }
+  );
+  if (res.ok && typeof window !== 'undefined' && window.localStorage) {
+    try { localStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
+  }
+  return res.ok;
+}
+
+const CURRICULUM_404_TTL_MS = 15 * 60 * 1000;
+
+export async function cfFetchBatchCurriculum(
+  batchId: string,
+  guestOnly = false,
+  forceRefresh = false
+): Promise<{
+  batchId: string;
+  chapters: any[];
+  lectures: any[];
+  curriculumRevision: number;
+  updatedAt: string;
+} | null> {
+  if (!batchId) return null;
+  const negKey = `elevate_cf_curr_404_${batchId}_${guestOnly ? '1' : '0'}`;
+  if (!forceRefresh && readLocalTtlCache<boolean>(negKey, CURRICULUM_404_TTL_MS)) {
+    return null;
+  }
+  const res = await cfRequest<{
+    batchId: string;
+    chapters: any[];
+    lectures: any[];
+    curriculumRevision: number;
+    updatedAt: string;
+  }>(
+    `/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? '1' : '0'}`,
+    { method: 'GET' },
+    { includeAuthIfAvailable: false }
+  );
+  if (res.status === 404) {
+    writeLocalTtlCache(negKey, true);
+  }
+  return res.ok && res.data ? res.data : null;
+}
+
+export async function cfSaveBatchCurriculum(
+  batchId: string,
+  params: {
+    workspaceId?: string;
+    chapters: any[];
+    lectures: any[];
+    curriculumRevision?: number;
+  }
+): Promise<boolean> {
+  if (!batchId) return false;
+  const res = await cfRequest(
+    `/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum`.replace('/api/catalog/', '/api/admin/catalog/'),
+    {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    },
+    { requireAuth: true }
+  );
+  if (res.ok && typeof window !== 'undefined' && window.localStorage) {
+    try {
+      localStorage.removeItem(`elevate_cf_curr_404_${batchId}_0`);
+      localStorage.removeItem(`elevate_cf_curr_404_${batchId}_1`);
+    } catch {}
+  }
   return res.ok;
 }
 
