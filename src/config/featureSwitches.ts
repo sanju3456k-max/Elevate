@@ -32,9 +32,26 @@ export const FEATURE_SWITCHES = {
 
 export type FeatureSwitchKey = keyof typeof FEATURE_SWITCHES;
 
+function parseBuildFeatureOverrides(): Partial<Record<FeatureSwitchKey, boolean>> {
+  try {
+    const raw = (import.meta as any).env?.VITE_FEATURE_SWITCHES_JSON;
+    if (raw && typeof raw === 'string') {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Partial<Record<FeatureSwitchKey, boolean>>;
+      }
+    }
+  } catch {
+    // Ignore malformed build-time feature overrides
+  }
+  return {};
+}
+
+const BUILD_FEATURE_OVERRIDES = parseBuildFeatureOverrides();
+
 /**
  * Safely checks whether a feature circuit is enabled.
- * Allows optional localStorage override (`mcb_override_<KEY>`) during local debugging.
+ * Priority: runtime localStorage debug override -> build-time white-label spec -> default switch.
  */
 export function isFeatureEnabled(key: FeatureSwitchKey): boolean {
   try {
@@ -45,6 +62,9 @@ export function isFeatureEnabled(key: FeatureSwitchKey): boolean {
     }
   } catch {
     // Ignore storage access issues in restricted contexts
+  }
+  if (typeof BUILD_FEATURE_OVERRIDES[key] === 'boolean') {
+    return BUILD_FEATURE_OVERRIDES[key] as boolean;
   }
   return FEATURE_SWITCHES[key];
 }

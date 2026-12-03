@@ -1,68 +1,62 @@
 import { execSync, execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import {
+  buildViteTenantEnv,
+  hydrateTenantBuildDir,
+  resolveTenantSpec,
+  validateNormalizedSpec,
+} from './lib/instituteSpecLoader.mjs';
 import { syncInstitutes } from './sync-institutes.mjs';
 import { publishReleasesToGitHub } from './upload-apks-github.mjs';
 
 const args = process.argv.slice(2);
 const shouldPublish = args.includes('--publish');
+const useAab = args.includes('--aab');
 const positional = args.filter((a) => !a.startsWith('-'));
 const rawTarget = positional[0];
 const buildType = (positional[1] || 'Debug').toLowerCase() === 'release' ? 'Release' : 'Debug';
 
 if (!rawTarget) {
-  console.error('Usage: node scripts/build-tenant-apk.mjs <slugOrFlavorName> [Debug|Release] [--publish]');
+  console.error('Usage: node scripts/build-tenant-apk.mjs <slugOrFlavorOrSpecPath> [Debug|Release] [--aab] [--publish]');
   process.exit(1);
 }
-
-const synced = syncInstitutes({ filterTarget: rawTarget });
-const matched = synced.find(
-  (s) => s.slug === rawTarget || path.basename(s.logoUrl || '', '.png') === rawTarget
-);
 
 const rootDir = process.cwd();
-let flavor = rawTarget;
-if (matched) {
-  const instCfgPath = path.join(rootDir, 'institutes', matched.slug, 'config.json');
-  if (fs.existsSync(instCfgPath)) {
-    flavor = JSON.parse(fs.readFileSync(instCfgPath, 'utf-8')).flavorName || rawTarget;
-  }
-}
-
-const tenantDir = path.join(rootDir, 'android', 'tenants', flavor);
-const tenantJsonPath = path.join(tenantDir, 'tenant.json');
-
-if (!fs.existsSync(tenantJsonPath)) {
-  console.error(`Tenant config not found: ${tenantJsonPath}`);
+const spec = resolveTenantSpec(rawTarget, { rootDir });
+const validation = validateNormalizedSpec(spec, { requireGoogleServices: true });
+if (!validation.valid) {
+  console.error(`[build-tenant-apk] Spec validation failed:\n - ${validation.errors.join('\n - ')}`);
   process.exit(1);
 }
+for (const w of validation.warnings) {
+  console.warn(`[build-tenant-apk] NOTE: ${w}`);
+}
 
-const tenant = JSON.parse(fs.readFileSync(tenantJsonPath, 'utf-8'));
+const { flavorName: flavor, slug, appName } = spec.identity;
+const { hasLogo, logoAndroidPath } = hydrateTenantBuildDir(spec, { rootDir, syncLogo: true });
 const flavorSrcDir = path.join(rootDir, 'android', 'app', 'src', flavor);
 fs.mkdirSync(flavorSrcDir, { recursive: true });
 
 // 1. Copy google-services.json into android/app/src/<flavor>/
+const tenantDir = path.join(rootDir, 'android', 'tenants', flavor);
 const gsSrc = path.join(tenantDir, 'google-services.json');
 if (fs.existsSync(gsSrc)) {
   fs.copyFileSync(gsSrc, path.join(flavorSrcDir, 'google-services.json'));
   console.log(`[${flavor}] Copied google-services.json`);
 }
 
-// 2. Copy logo_1024.png into public/assets/institute-logo.png and generate Android mipmaps
-const logoSrc = path.join(tenantDir, 'logo_1024.png');
-let hasLogo = false;
-if (fs.existsSync(logoSrc)) {
-  hasLogo = true;
+// 2. Copy logo_1024.png into public/assets/institute-logo.png and generate Android mipmaps + splash screens
+if (hasLogo && fs.existsSync(logoAndroidPath)) {
   const publicAssetsDir = path.join(rootDir, 'public', 'assets');
   fs.mkdirSync(publicAssetsDir, { recursive: true });
-  fs.copyFileSync(logoSrc, path.join(publicAssetsDir, 'institute-logo.png'));
+  fs.copyFileSync(logoAndroidPath, path.join(publicAssetsDir, 'institute-logo.png'));
 
   const pyScript = `
-import os
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-logo = Path(r"${logoSrc}")
+logo = Path(r"${logoAndroidPath}")
 res = Path(r"${path.join(flavorSrcDir, 'res')}")
 sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
 with Image.open(logo) as img:
@@ -84,7 +78,6 @@ with Image.open(logo) as img:
         if stale.exists():
             stale.unlink()
 
-    # High-res 512x512 adaptive foreground in drawable-nodpi (prevents mdpi upscaling blur)
     fg_canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     fg_inner = 340
     fg_logo = rgba.resize((fg_inner, fg_inner), Image.Resampling.LANCZOS)
@@ -97,7 +90,6 @@ with Image.open(logo) as img:
     (anydpi / "ic_launcher.xml").write_text(xml, encoding="utf-8")
     (anydpi / "ic_launcher_round.xml").write_text(xml, encoding="utf-8")
 
-    # High-res 1024x1024 Android 12+ splash icon bitmap in drawable-nodpi (razor sharp on xxxhdpi)
     icon_canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
     icon_size = 680
     logo_icon = rgba.resize((icon_size, icon_size), Image.Resampling.LANCZOS)
@@ -115,7 +107,6 @@ with Image.open(logo) as img:
     dr_night.mkdir(parents=True, exist_ok=True)
     (dr_night / "splash_icon.xml").write_text(splash_icon_xml, encoding="utf-8")
 
-    # Generate legacy & orientation-specific light (#ffffff) and dark (#0b0c10) splash.png drawables
     splash_specs = [
         ("drawable", (1080, 2400), (255, 255, 255, 255)),
         ("drawable-night", (1080, 2400), (11, 12, 16, 255)),
@@ -153,25 +144,13 @@ with Image.open(logo) as img:
   console.log(`[${flavor}] Generated Android launcher, adaptive icons & light/dark splash screens`);
 }
 
-// 3. Build Vite frontend into isolated dist-tenants/<flavor> so main dist/ (Elevate) is never overwritten
-const fbWebPath = path.join(tenantDir, 'firebase-web-config.json');
-const fbWebJson = fs.existsSync(fbWebPath)
-  ? JSON.stringify(JSON.parse(fs.readFileSync(fbWebPath, 'utf-8')))
-  : '';
+// 3. Build Vite frontend into isolated dist-tenants/<flavor>
 const tenantOutDir = path.join(rootDir, 'dist-tenants', flavor);
-
-console.log(`[${flavor}] Building isolated Vite bundle for ${tenant.appName}...`);
+console.log(`[${flavor}] Building isolated Vite bundle for ${appName}...`);
 try {
   execSync(`npx vite build --outDir "${tenantOutDir}"`, {
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      VITE_INSTITUTE_ID: tenant.instituteId,
-      VITE_INSTITUTE_NAME: tenant.appName,
-      VITE_INSTITUTE_LOGO: hasLogo ? './assets/institute-logo.png' : '',
-      VITE_OWNER_EMAIL: tenant.ownerEmail || 'sanju3456k@gmail.com',
-      VITE_FIREBASE_CONFIG_JSON: fbWebJson,
-    },
+    env: buildViteTenantEnv(spec, { hasLogo, isPwa: false }),
   });
 } finally {
   const tempLogo = path.join(rootDir, 'public', 'assets', 'institute-logo.png');
@@ -192,19 +171,20 @@ fs.cpSync(tenantOutDir, flavorPublicDir, { recursive: true });
   }
 });
 
-// 5. Build Capacitor Android APK
+// 5. Build Capacitor Android APK or AAB
 const capFlavor = flavor.charAt(0).toUpperCase() + flavor.slice(1);
 const gradlew = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
-const taskName = `assemble${capFlavor}${buildType}`;
+const gradleAction = useAab ? 'bundle' : 'assemble';
+const taskName = `${gradleAction}${capFlavor}${buildType}`;
 console.log(`[${flavor}] Running ${gradlew} ${taskName}...`);
 execSync(`${gradlew} ${taskName}`, {
   cwd: path.join(rootDir, 'android'),
   stdio: 'inherit',
 });
 
-if (buildType === 'Release') {
+if (buildType === 'Release' && !useAab) {
   const builtApk = path.join(rootDir, 'android', 'app', 'build', 'outputs', 'apk', flavor, 'release', `app-${flavor}-release.apk`);
-  const publicName = matched?.slug ? `${matched.slug}.apk` : `${flavor}.apk`;
+  const publicName = slug ? `${slug}.apk` : `${flavor}.apk`;
   if (fs.existsSync(builtApk)) {
     fs.copyFileSync(builtApk, path.join(rootDir, 'public', publicName));
     console.log(`[${flavor}] Updated public/${publicName}`);
@@ -215,4 +195,4 @@ if (buildType === 'Release') {
   }
 }
 
-console.log(`[${flavor}] Done! APK is in android/app/build/outputs/apk/${flavor}/${buildType.toLowerCase()}/`);
+console.log(`[${flavor}] Done! Output is in android/app/build/outputs/${useAab ? 'bundle' : 'apk'}/${flavor}${useAab ? buildType : `/${buildType.toLowerCase()}`}/`);

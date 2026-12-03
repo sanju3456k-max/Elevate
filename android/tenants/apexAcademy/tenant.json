@@ -1,7 +1,9 @@
 {
   "flavorName": "apexAcademy",
   "instituteId": "inst_apex_01",
+  "slug": "apex-academy",
   "appName": "Apex Academy",
   "applicationId": "com.elevate.apexacademy",
-  "ownerEmail": "harry4444u@gmail.com"
+  "ownerEmail": "harry4444u@gmail.com",
+  "versionName": "1.0"
 }

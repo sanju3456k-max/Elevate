@@ -36,11 +36,31 @@ android {
                 keyPassword props.getProperty("keyPassword")
             }
         }
+
+        def tenantsSigningDir = rootProject.file("tenants")
+        if (tenantsSigningDir.exists()) {
+            tenantsSigningDir.listFiles()?.each { dir ->
+                def spFile = new File(dir, "signing.properties")
+                if (dir.isDirectory() && !dir.name.startsWith("_") && spFile.exists()) {
+                    def tProps = new Properties()
+                    tProps.load(new FileInputStream(spFile))
+                    def sName = "tenant_${dir.name}"
+                    create(sName) {
+                        storeFile file(tProps.getProperty("storeFile"))
+                        storePassword tProps.getProperty("storePassword")
+                        keyAlias tProps.getProperty("keyAlias")
+                        keyPassword tProps.getProperty("keyPassword")
+                    }
+                }
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
-            signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -52,6 +72,7 @@ android {
         elevatePrimary {
             dimension "tenant"
             applicationId "com.elevate.app"
+            signingConfig signingConfigs.release
             resValue "string", "app_name", "Elevate"
             resValue "string", "title_activity_main", "Elevate"
         }
@@ -67,6 +88,14 @@ android {
                         create(fName) {
                             dimension "tenant"
                             applicationId cfg.applicationId.toString()
+                            if (cfg.versionCode != null) {
+                                versionCode Integer.parseInt(cfg.versionCode.toString())
+                            }
+                            if (cfg.versionName != null && cfg.versionName.toString().trim()) {
+                                versionName cfg.versionName.toString()
+                            }
+                            def customSigning = signingConfigs.findByName("tenant_${fName}")
+                            signingConfig(customSigning != null ? customSigning : signingConfigs.release)
                             resValue "string", "app_name", cfg.appName.toString()
                             resValue "string", "title_activity_main", cfg.appName.toString()
                         }

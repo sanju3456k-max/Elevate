@@ -1,7 +1,9 @@
 {
   "flavorName": "radix",
   "instituteId": "inst_radix_01",
+  "slug": "radix",
   "appName": "Radix",
   "applicationId": "com.elevate.radix",
-  "ownerEmail": "harry333u@gmail.com"
+  "ownerEmail": "harry333u@gmail.com",
+  "versionName": "1.0"
 }

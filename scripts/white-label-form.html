@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Elevate White-Label Institute Form</title>
+  <style>
+    :root {
+      --bg: #f3f6fc;
+      --card: #ffffff;
+      --border: #dce3ef;
+      --text: #1f2937;
+      --muted: #5f6368;
+      --primary: #0b57d0;
+      --ok-bg: #e6f4ea;
+      --ok-fg: #137333;
+      --warn-bg: #fef7e0;
+      --warn-fg: #b06000;
+      --err-bg: #fce8e6;
+      --err-fg: #c5221f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px 16px 80px;
+    }
+    .container { max-width: 820px; margin: 0 auto; display: grid; gap: 16px; }
+    .hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-top: 8px solid var(--primary);
+      border-radius: 14px;
+      padding: 24px;
+    }
+    .hero h1 { margin: 0 0 8px; font-size: 24px; }
+    .hero p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px;
+      padding-top: 16px; border-top: 1px solid var(--border);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+    }
+    .card h2 {
+      margin: 0 0 4px; font-size: 17px; display: flex; align-items: center; gap: 8px;
+    }
+    .card .sub { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+    .full { grid-column: 1 / -1; }
+    label { display: block; font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 5px; }
+    .req { color: #c5221f; }
+    input, textarea, select {
+      width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px;
+      font-size: 14px; font-family: inherit; background: #fff;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: 2px solid rgba(11, 87, 208, 0.25); border-color: var(--primary);
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    .dropzone {
+      border: 2px dashed #b6c5de; border-radius: 10px; padding: 14px;
+      background: #f8fbff; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    }
+    .logo-preview {
+      width: 68px; height: 68px; border-radius: 14px; border: 1px solid var(--border);
+      background: #fff; object-fit: contain;
+    }
+    .pill {
+      display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600;
+    }
+    .pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .pill.warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .pill.err { background: var(--err-bg); color: var(--err-fg); }
+    .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 640px) { .checks { grid-template-columns: 1fr; } }
+    .check-item {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+      border: 1px solid var(--border); border-radius: 8px; font-size: 13px; cursor: pointer;
+    }
+    .check-item input { width: auto; }
+    .actions {
+      position: sticky; bottom: 12px; background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+    button {
+      border: none; border-radius: 9px; padding: 10px 16px; font-size: 14px; font-weight: 600;
+      cursor: pointer; background: var(--primary); color: #fff;
+    }
+    button.secondary { background: #e8eef9; color: #0b57d0; }
+    button.ghost { background: #f1f5f9; color: #334155; }
+    .status-box {
+      border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.5; display: none;
+    }
+    .status-box.show { display: block; }
+    .status-box.ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .status-box.err { background: var(--err-bg); color: var(--err-fg); }
+    code { background: rgba(0, 0, 0, 0.06); padding: 2px 6px; border-radius: 5px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="hero">
+      <h1>Elevate White-Label Onboarding Form</h1>
+      <p>Fill all institute-specific settings in one place — generates a single self-contained <code>&lt;slug&gt;.institute.json</code> file used to compile branded APKs, PWAs, Firestore Rules, and Cloudflare Workers from your common codebase.</p>
+      <div class="toolbar">
+        <select id="existingSelect" style="max-width: 280px;">
+          <option value="">-- Load Existing Institute (Optional) --</option>
+        </select>
+        <button type="button" class="secondary" id="loadExistingBtn">Load</button>
+        <button type="button" class="ghost" id="importJsonBtn">Import .institute.json File</button>
+        <input type="file" id="importJsonInput" accept=".json" hidden />
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>1. Institute Identity</h2>
+      <p class="sub">Unique package identity, owner email, and co-admins for Firebase & Android.</p>
+      <div class="grid">
+        <div>
+          <label>Institute / App Name <span class="req">*</span></label>
+          <input id="appName" placeholder="e.g. Sharma Maths Academy" />
+        </div>
+        <div>
+          <label>URL Slug (lowercase kebab-case) <span class="req">*</span></label>
+          <input id="slug" placeholder="sharma-maths-academy" />
+        </div>
+        <div>
+          <label>Android Flavor Name (camelCase) <span class="req">*</span></label>
+          <input id="flavorName" placeholder="sharmaMathsAcademy" />
+        </div>
+        <div>
+          <label>Institute ID <span class="req">*</span></label>
+          <input id="instituteId" placeholder="inst_sharma_01" />
+        </div>
+        <div>
+          <label>Android Package ID (applicationId) <span class="req">*</span></label>
+          <input id="applicationId" placeholder="com.elevate.sharmamaths" />
+        </div>
+        <div>
+          <label>Primary Owner Gmail <span class="req">*</span></label>
+          <input id="ownerEmail" type="email" placeholder="owner@gmail.com" />
+        </div>
+        <div class="full">
+          <label>Team Admin Emails (comma-separated, optional)</label>
+          <input id="teamAdminEmails" placeholder="faculty1@gmail.com, manager@gmail.com" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Visual Branding & Storefront</h2>
+      <p class="sub">Upload one square PNG/JPG logo — embedded directly inside the spec file and auto-resized for Android/PWA.</p>
+      <div class="grid">
+        <div class="full">
+          <div class="dropzone">
+            <img id="logoPreview" class="logo-preview" alt="Logo preview" />
+            <div style="flex:1; min-width: 220px;">
+              <label>Institute Logo (1024×1024 recommended)</label>
+              <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" />
+              <div id="logoInfo" style="font-size:12px; color:#5f6368; margin-top:4px;">No logo loaded yet.</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label>Brand Accent Color</label>
+          <div style="display:flex; gap:8px;">
+            <input type="color" id="accentPicker" value="#0b57d0" style="width:52px; padding:3px;" />
+            <input id="accentColor" value="#0b57d0" />
+          </div>
+        </div>
+        <div>
+          <label>Public /apps Directory Listing</label>
+          <select id="publishedToAppStore">
+            <option value="false">Private White-Label Only (hidden from Elevate /apps)</option>
+            <option value="true">Listed on Elevate /apps Directory</option>
+          </select>
+        </div>
+        <div class="full">
+          <label>Tagline</label>
+          <input id="tagline" placeholder="Dedicated Batch Lectures, Mock Tests & Notes" />
+        </div>
+        <div class="full">
+          <label>Description</label>
+          <textarea id="description" placeholder="Official learning app for students..."></textarea>
+        </div>
+        <div class="full">
+          <label>Highlights (one per line)</label>
+          <textarea id="highlights" placeholder="Faculty Video Lectures&#10;Chapter-wise Mock Tests&#10;Instant Analytics & OMR Evaluation"></textarea>
+        </div>
+        <div>
+          <label>Support / Contact Email</label>
+          <input id="contactEmail" type="email" />
+        </div>
+        <div>
+          <label>Contact Phone</label>
+          <input id="contactPhone" placeholder="+91-9000000000" />
+        </div>
+        <div class="full">
+          <label>Website URL</label>
+          <input id="websiteUrl" placeholder="https://example.com" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Firebase & Google Sign-In</h2>
+      <p class="sub">Upload client's <code>google-services.json</code> and paste their Firebase Web Config snippet.</p>
+      <div class="grid">
+        <div class="full">
+          <div class="dropzone">
+            <div style="flex:1;">
+              <label>Upload Android <code>google-services.json</code> <span class="req">*</span></label>
+              <input type="file" id="gsFile" accept=".json" />
+              <div id="gsStatus" style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="full">
+          <label>Quick-Paste Firebase Web Config (JSON or JS snippet from Firebase Console)</label>
+          <textarea id="webConfigPaste" placeholder='Paste { apiKey: "...", authDomain: "...", projectId: "...", ... } to auto-fill below'></textarea>
+        </div>
+        <div>
+          <label>Project ID <span class="req">*</span></label>
+          <input id="projectId" />
+        </div>
+        <div>
+          <label>Web API Key <span class="req">*</span></label>
+          <input id="apiKey" />
+        </div>
+        <div>
+          <label>Auth Domain <span class="req">*</span></label>
+          <input id="authDomain" />
+        </div>
+        <div>
+          <label>Storage Bucket <span class="req">*</span></label>
+          <input id="storageBucket" />
+        </div>
+        <div>
+          <label>Messaging Sender ID <span class="req">*</span></label>
+          <input id="messagingSenderId" />
+        </div>
+        <div>
+          <label>Web App ID <span class="req">*</span></label>
+          <input id="appId" />
+        </div>
+        <div>
+          <label>Firestore Database ID</label>
+          <input id="firestoreDatabaseId" value="default" />
+        </div>
+        <div>
+          <label>Google Sign-In Web OAuth Client ID</label>
+          <input id="oAuthClientId" placeholder="000000000000-xxxx.apps.googleusercontent.com" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>4. Android Versioning & Signing</h2>
+      <p class="sub">Each institute APK can carry its own version and either use your shared keystore or its own dedicated Play Store keystore.</p>
+      <div class="grid">
+        <div>
+          <label>Version Name</label>
+          <input id="versionName" value="1.0.0" />
+        </div>
+        <div>
+          <label>Version Code</label>
+          <input id="versionCode" type="number" min="1" value="1" />
+        </div>
+        <div>
+          <label>APK Download URL (for app-version.json)</label>
+          <input id="apkDownloadUrl" placeholder="./sharma-maths.apk" />
+        </div>
+        <div>
+          <label>Signing Keystore Mode</label>
+          <select id="signingMode">
+            <option value="shared">Shared (use android/keystore.properties)</option>
+            <option value="custom">Custom Client Keystore (.jks / .keystore)</option>
+          </select>
+        </div>
+        <div id="customSigningBox" class="full grid" style="display:none; padding-top:8px;">
+          <div>
+            <label>Keystore Path</label>
+            <input id="keystorePath" placeholder="C:/keys/client-release.jks" />
+          </div>
+          <div>
+            <label>Key Alias</label>
+            <input id="keyAlias" />
+          </div>
+          <div>
+            <label>Keystore Password</label>
+            <input id="keystorePassword" type="password" />
+          </div>
+          <div>
+            <label>Key Password</label>
+            <input id="keyPassword" type="password" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>5. Cloudflare Backend, API Keys & Feature Switches</h2>
+      <p class="sub">Isolate live classes, D1/KV, AI quota, YouTube import, and Sheets bridge per client.</p>
+      <div class="grid">
+        <div>
+          <label>Backend Mode</label>
+          <select id="backendMode">
+            <option value="isolated-worker">Isolated Client Cloudflare Worker</option>
+            <option value="shared">Shared Worker</option>
+          </select>
+        </div>
+        <div>
+          <label>Client Live Worker URL (VITE_LIVE_API_URL)</label>
+          <input id="liveApiUrl" placeholder="https://client-live-api.workers.dev" />
+        </div>
+        <div>
+          <label>Cloudflare Worker Name</label>
+          <input id="workerName" placeholder="client-live-api" />
+        </div>
+        <div>
+          <label>Cloudflare D1 Database Name</label>
+          <input id="d1DatabaseName" placeholder="client-db" />
+        </div>
+        <div>
+          <label>D1 Database ID (optional until created)</label>
+          <input id="d1DatabaseId" />
+        </div>
+        <div>
+          <label>KV Namespace ID (optional until created)</label>
+          <input id="kvNamespaceId" />
+        </div>
+        <div class="full">
+          <label>Allowed Origins (comma-separated)</label>
+          <input id="allowedOrigins" value="https://localhost, capacitor://localhost" />
+        </div>
+        <div>
+          <label>Gemini API Key (optional)</label>
+          <input id="geminiApiKey" type="password" />
+        </div>
+        <div>
+          <label>YouTube Data API v3 Key (optional)</label>
+          <input id="youtubeApiKey" type="password" />
+        </div>
+        <div class="full">
+          <label>Apps Script Webhook URL (optional)</label>
+          <input id="appsScriptWebhookUrl" />
+        </div>
+        <div>
+          <label>Apps Script HMAC Secret (optional)</label>
+          <input id="appsScriptHmacSecret" type="password" />
+        </div>
+        <div>
+          <label>Apps Script Encryption Key (optional)</label>
+          <input id="appsScriptEncKey" type="password" />
+        </div>
+        <div class="full">
+          <label>Feature Toggles</label>
+          <div class="checks" id="featureCheckboxes"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="statusBox" class="status-box"></div>
+
+    <div class="actions">
+      <button type="button" id="saveBtn">Save to white-label-specs/</button>
+      <button type="button" class="secondary" id="downloadBtn">Download .institute.json</button>
+      <button type="button" class="ghost" id="validateBtn">Validate Only</button>
+    </div>
+  </div>
+
+  <script>
+    const FEATURE_KEYS = [
+      ['CLOUDFLARE_LEADERBOARDS', 'Cloudflare Leaderboards DO', true],
+      ['CLOUDFLARE_REMEDIAL_D1', 'Cloudflare Remedial D1', true],
+      ['CLOUDFLARE_CATALOGS_D1', 'Cloudflare Catalogs D1', true],
+      ['CLOUDFLARE_PUBLISHED_CATALOG_KV', 'Cloudflare Published KV', true],
+      ['MASTER_SHEETS_EXPORT', 'Google Sheets Report Export', true],
+      ['MASTER_SHEETS_LINKED_SYNC', 'Google Sheets Linked Sync', true],
+      ['MASTER_APPS_SCRIPT_BRIDGE', 'Apps Script Encrypted Bridge', false],
+      ['ENFORCE_ANDROID_ONLY', 'Enforce Android App Only', false],
+    ];
+
+    let stateGoogleServices = null;
+    let stateLogoDataUrl = '';
+    let manualEdits = new Set();
+
+    const $ = (id) => document.getElementById(id);
+
+    // Build feature checkboxes
+    const featWrap = $('featureCheckboxes');
+    FEATURE_KEYS.forEach(([key, label, def]) => {
+      const lbl = document.createElement('label');
+      lbl.className = 'check-item';
+      lbl.innerHTML = `<input type="checkbox" id="feat_${key}" ${def ? 'checked' : ''} /> <span>${label}</span>`;
+      featWrap.appendChild(lbl);
+    });
+
+    ['slug', 'flavorName', 'instituteId', 'applicationId', 'apkDownloadUrl', 'workerName', 'd1DatabaseName'].forEach((id) => {
+      $(id).addEventListener('input', () => manualEdits.add(id));
+    });
+
+    $('appName').addEventListener('input', (e) => {
+      const name = e.target.value.trim();
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const words = slug.split('-').filter(Boolean);
+      const camel = words.map((w, i) => (i === 0 ? w : w[0].toUpperCase() + w.slice(1))).join('');
+      const compact = slug.replace(/-/g, '');
+      if (!manualEdits.has('slug')) $('slug').value = slug;
+      if (!manualEdits.has('flavorName')) $('flavorName').value = camel;
+      if (!manualEdits.has('instituteId')) $('instituteId').value = words[0] ? `inst_${words[0]}_01` : '';
+      if (!manualEdits.has('applicationId')) $('applicationId').value = compact ? `com.elevate.${compact}` : '';
+      if (!manualEdits.has('apkDownloadUrl')) $('apkDownloadUrl').value = slug ? `./${slug}.apk` : '';
+      if (!manualEdits.has('workerName')) $('workerName').value = slug ? `${slug}-live-api` : '';
+      if (!manualEdits.has('d1DatabaseName')) $('d1DatabaseName').value = slug ? `${slug}-db` : '';
+      updateGsStatus();
+    });
+
+    $('accentPicker').addEventListener('input', (e) => { $('accentColor').value = e.target.value; });
+    $('accentColor').addEventListener('input', (e) => {
+      if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) $('accentPicker').value = e.target.value;
+    });
+
+    $('signingMode').addEventListener('change', (e) => {
+      $('customSigningBox').style.display = e.target.value === 'custom' ? 'grid' : 'none';
+    });
+
+    // Logo upload -> normalize to 1024x1024 PNG data URL
+    $('logoFile').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 1024; canvas.height = 1024;
+          const ctx = canvas.getContext('2d');
+          const scale = Math.min(920 / img.width, 920 / img.height);
+          const w = img.width * scale, h = img.height * scale;
+          ctx.drawImage(img, (1024 - w) / 2, (1024 - h) / 2, w, h);
+          stateLogoDataUrl = canvas.toDataURL('image/png');
+          $('logoPreview').src = stateLogoDataUrl;
+          $('logoInfo').textContent = `Embedded ${file.name} (${img.width}x${img.height} -> normalized 1024x1024 PNG)`;
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // google-services.json parser
+    $('gsFile').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          stateGoogleServices = JSON.parse(reader.result);
+          const proj = stateGoogleServices?.project_info?.project_id || '';
+          const bucket = stateGoogleServices?.project_info?.storage_bucket || '';
+          const sender = stateGoogleServices?.project_info?.project_number || '';
+          const firstClient = stateGoogleServices?.client?.[0];
+          const pkg = firstClient?.client_info?.android_client_info?.package_name || '';
+          const webOauth = (firstClient?.oauth_client || []).find((c) => c.client_type === 3)?.client_id || '';
+
+          if (proj && !$('projectId').value) $('projectId').value = proj;
+          if (proj && !$('authDomain').value) $('authDomain').value = `${proj}.firebaseapp.com`;
+          if (bucket && !$('storageBucket').value) $('storageBucket').value = bucket;
+          if (sender && !$('messagingSenderId').value) $('messagingSenderId').value = sender;
+          if (pkg && !$('applicationId').value) $('applicationId').value = pkg;
+          if (webOauth && !$('oAuthClientId').value) $('oAuthClientId').value = webOauth;
+          updateGsStatus();
+        } catch (err) {
+          $('gsStatus').innerHTML = `<span class="pill err">Invalid JSON: ${err.message}</span>`;
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    ['projectId', 'applicationId'].forEach((id) => $(id).addEventListener('input', updateGsStatus));
+
+    function updateGsStatus() {
+      const wrap = $('gsStatus');
+      if (!stateGoogleServices) { wrap.innerHTML = ''; return; }
+      const gsProj = stateGoogleServices?.project_info?.project_id || '';
+      const gsPkgs = (stateGoogleServices?.client || []).map((c) => c?.client_info?.android_client_info?.package_name).filter(Boolean);
+      const webProj = $('projectId').value.trim();
+      const appId = $('applicationId').value.trim();
+      const pills = [];
+      pills.push(
+        webProj && gsProj === webProj
+          ? `<span class="pill ok">projectId matches (${gsProj})</span>`
+          : `<span class="pill err">projectId mismatch (file: ${gsProj || 'none'})</span>`
+      );
+      pills.push(
+        appId && gsPkgs.includes(appId)
+          ? `<span class="pill ok">package matches (${appId})</span>`
+          : `<span class="pill err">package mismatch (file: ${gsPkgs.join(', ') || 'none'})</span>`
+      );
+      wrap.innerHTML = pills.join('');
+    }
+
+    // Paste Firebase Web Config parser
+    $('webConfigPaste').addEventListener('input', (e) => {
+      const txt = e.target.value.trim();
+      if (!txt) return;
+      const fields = ['apiKey', 'authDomain', 'projectId', 'firestoreDatabaseId', 'storageBucket', 'messagingSenderId', 'appId', 'oAuthClientId'];
+      fields.forEach((key) => {
+        const m = txt.match(new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`));
+        if (m?.[1]) $(key).value = m[1];
+      });
+      updateGsStatus();
+    });
+
+    function buildSpecPayload() {
+      const featureSwitches = {};
+      let enforceAndroidOnly = false;
+      FEATURE_KEYS.forEach(([key]) => {
+        const val = $('feat_' + key).checked;
+        if (key === 'ENFORCE_ANDROID_ONLY') enforceAndroidOnly = val;
+        else featureSwitches[key] = val;
+      });
+      const teamEmails = $('teamAdminEmails').value.split(',').map((s) => s.trim()).filter(Boolean);
+      const highlights = $('highlights').value.split('\n').map((s) => s.trim()).filter(Boolean);
+      const origins = $('allowedOrigins').value.split(',').map((s) => s.trim()).filter(Boolean);
+
+      return {
+        $schema: './institute.schema.json',
+        schemaVersion: 1,
+        identity: {
+          instituteId: $('instituteId').value.trim(),
+          slug: $('slug').value.trim(),
+          flavorName: $('flavorName').value.trim(),
+          appName: $('appName').value.trim(),
+          applicationId: $('applicationId').value.trim(),
+          ownerEmail: $('ownerEmail').value.trim().toLowerCase(),
+          teamAdminEmails: teamEmails,
+        },
+        branding: {
+          logoDataUrl: stateLogoDataUrl,
+          logoPath: '',
+          accentColor: $('accentColor').value.trim() || '#0b57d0',
+          storePage: {
+            publishedToAppStore: $('publishedToAppStore').value === 'true',
+            tagline: $('tagline').value.trim(),
+            description: $('description').value.trim(),
+            highlights,
+            contactEmail: $('contactEmail').value.trim() || $('ownerEmail').value.trim(),
+            contactPhone: $('contactPhone').value.trim(),
+            websiteUrl: $('websiteUrl').value.trim(),
+          },
+        },
+        firebase: {
+          webConfig: {
+            apiKey: $('apiKey').value.trim(),
+            authDomain: $('authDomain').value.trim(),
+            projectId: $('projectId').value.trim(),
+            firestoreDatabaseId: $('firestoreDatabaseId').value.trim() || 'default',
+            storageBucket: $('storageBucket').value.trim(),
+            messagingSenderId: $('messagingSenderId').value.trim(),
+            appId: $('appId').value.trim(),
+            oAuthClientId: $('oAuthClientId').value.trim(),
+          },
+          googleServicesJson: stateGoogleServices,
+        },
+        android: {
+          versionName: $('versionName').value.trim() || '1.0.0',
+          versionCode: Number($('versionCode').value || 1),
+          apkDownloadUrl: $('apkDownloadUrl').value.trim() || `./${$('slug').value.trim()}.apk`,
+          signing: {
+            mode: $('signingMode').value,
+            keystorePath: $('keystorePath').value.trim(),
+            keystorePassword: $('keystorePassword').value,
+            keyAlias: $('keyAlias').value.trim(),
+            keyPassword: $('keyPassword').value,
+          },
+        },
+        backend: {
+          mode: $('backendMode').value,
+          liveApiUrl: $('liveApiUrl').value.trim(),
+          cloudflare: {
+            workerName: $('workerName').value.trim(),
+            d1DatabaseName: $('d1DatabaseName').value.trim(),
+            d1DatabaseId: $('d1DatabaseId').value.trim(),
+            kvNamespaceId: $('kvNamespaceId').value.trim(),
+            allowedOrigins: origins,
+          },
+        },
+        integrations: {
+          geminiApiKey: $('geminiApiKey').value.trim(),
+          youtubeApiKey: $('youtubeApiKey').value.trim(),
+          appsScriptWebhookUrl: $('appsScriptWebhookUrl').value.trim(),
+          appsScriptHmacSecret: $('appsScriptHmacSecret').value.trim(),
+          appsScriptEncKey: $('appsScriptEncKey').value.trim(),
+        },
+        features: {
+          enforceAndroidOnly,
+          featureSwitches,
+        },
+      };
+    }
+
+    function applySpecToForm(spec) {
+      const id = spec.identity || {};
+      $('appName').value = id.appName || '';
+      $('slug').value = id.slug || '';
+      $('flavorName').value = id.flavorName || '';
+      $('instituteId').value = id.instituteId || '';
+      $('applicationId').value = id.applicationId || '';
+      $('ownerEmail').value = id.ownerEmail || '';
+      $('teamAdminEmails').value = (id.teamAdminEmails || []).join(', ');
+      ['slug', 'flavorName', 'instituteId', 'applicationId'].forEach((k) => manualEdits.add(k));
+
+      const b = spec.branding || {};
+      stateLogoDataUrl = b.logoDataUrl || '';
+      if (stateLogoDataUrl) {
+        $('logoPreview').src = stateLogoDataUrl;
+        $('logoInfo').textContent = 'Loaded embedded logo from spec.';
+      }
+      const accent = b.accentColor || b.storePage?.accentColor || '#0b57d0';
+      $('accentColor').value = accent;
+      if (/^#[0-9a-fA-F]{6}$/.test(accent)) $('accentPicker').value = accent;
+      $('publishedToAppStore').value = String(Boolean(b.storePage?.publishedToAppStore));
+      $('tagline').value = b.storePage?.tagline || '';
+      $('description').value = b.storePage?.description || '';
+      $('highlights').value = (b.storePage?.highlights || []).join('\n');
+      $('contactEmail').value = b.storePage?.contactEmail || '';
+      $('contactPhone').value = b.storePage?.contactPhone || '';
+      $('websiteUrl').value = b.storePage?.websiteUrl || '';
+
+      const w = spec.firebase?.webConfig || {};
+      $('projectId').value = w.projectId || '';
+      $('apiKey').value = w.apiKey || '';
+      $('authDomain').value = w.authDomain || '';
+      $('storageBucket').value = w.storageBucket || '';
+      $('messagingSenderId').value = w.messagingSenderId || '';
+      $('appId').value = w.appId || '';
+      $('firestoreDatabaseId').value = w.firestoreDatabaseId || 'default';
+      $('oAuthClientId').value = w.oAuthClientId || '';
+      stateGoogleServices = spec.firebase?.googleServicesJson || null;
+      updateGsStatus();
+
+      const a = spec.android || {};
+      $('versionName').value = a.versionName || '1.0.0';
+      $('versionCode').value = a.versionCode || 1;
+      $('apkDownloadUrl').value = a.apkDownloadUrl || '';
+      $('signingMode').value = a.signing?.mode || 'shared';
+      $('customSigningBox').style.display = $('signingMode').value === 'custom' ? 'grid' : 'none';
+      $('keystorePath').value = a.signing?.keystorePath || '';
+      $('keyAlias').value = a.signing?.keyAlias || '';
+      $('keystorePassword').value = a.signing?.keystorePassword || '';
+      $('keyPassword').value = a.signing?.keyPassword || '';
+
+      const bk = spec.backend || {};
+      $('backendMode').value = bk.mode || 'isolated-worker';
+      $('liveApiUrl').value = bk.liveApiUrl || '';
+      $('workerName').value = bk.cloudflare?.workerName || '';
+      $('d1DatabaseName').value = bk.cloudflare?.d1DatabaseName || '';
+      $('d1DatabaseId').value = bk.cloudflare?.d1DatabaseId || '';
+      $('kvNamespaceId').value = bk.cloudflare?.kvNamespaceId || '';
+      if (Array.isArray(bk.cloudflare?.allowedOrigins) && bk.cloudflare.allowedOrigins.length) {
+        $('allowedOrigins').value = bk.cloudflare.allowedOrigins.join(', ');
+      }
+
+      const ig = spec.integrations || {};
+      $('geminiApiKey').value = ig.geminiApiKey || '';
+      $('youtubeApiKey').value = ig.youtubeApiKey || '';
+      $('appsScriptWebhookUrl').value = ig.appsScriptWebhookUrl || '';
+      $('appsScriptHmacSecret').value = ig.appsScriptHmacSecret || '';
+      $('appsScriptEncKey').value = ig.appsScriptEncKey || '';
+
+      FEATURE_KEYS.forEach(([key, , def]) => {
+        if (key === 'ENFORCE_ANDROID_ONLY') {
+          $('feat_' + key).checked = Boolean(spec.features?.enforceAndroidOnly);
+        } else if (typeof spec.features?.featureSwitches?.[key] === 'boolean') {
+          $('feat_' + key).checked = spec.features.featureSwitches[key];
+        } else {
+          $('feat_' + key).checked = def;
+        }
+      });
+    }
+
+    function showStatus(ok, html) {
+      const box = $('statusBox');
+      box.className = `status-box show ${ok ? 'ok' : 'err'}`;
+      box.innerHTML = html;
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function callApi(endpoint, payload) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return res.json();
+    }
+
+    $('validateBtn').addEventListener('click', async () => {
+      const data = await callApi('/api/validate', buildSpecPayload());
+      if (data.valid) {
+        const warnHtml = data.warnings?.length ? `<br/><strong>Warnings:</strong><ul>${data.warnings.map((w) => `<li>${w}</li>`).join('')}</ul>` : '';
+        showStatus(true, `<strong>Spec is valid!</strong> Ready to save and build.${warnHtml}`);
+      } else {
+        showStatus(false, `<strong>Validation errors:</strong><ul>${(data.errors || []).map((e) => `<li>${e}</li>`).join('')}</ul>`);
+      }
+    });
+
+    $('saveBtn').addEventListener('click', async () => {
+      const data = await callApi('/api/save', buildSpecPayload());
+      if (data.ok) {
+        const warnHtml = data.warnings?.length ? `<br/><strong>Reminder:</strong><ul>${data.warnings.map((w) => `<li>${w}</li>`).join('')}</ul>` : '';
+        showStatus(
+          true,
+          `<strong>Saved!</strong> <code>${data.savedPath}</code><br/>` +
+          `Build everything: <code>${data.buildCommand}</code><br/>` +
+          `Release APK: <code>${data.apkReleaseCommand}</code>${warnHtml}`
+        );
+        refreshExistingList();
+      } else {
+        showStatus(false, `<strong>Save failed:</strong><ul>${(data.errors || []).map((e) => `<li>${e}</li>`).join('')}</ul>`);
+      }
+    });
+
+    $('downloadBtn').addEventListener('click', () => {
+      const payload = buildSpecPayload();
+      const slug = payload.identity.slug || 'institute';
+      const blob = new Blob([JSON.stringify(payload, null, 2) + '\n'], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${slug}.institute.json`;
+      a.click();
+    });
+
+    $('loadExistingBtn').addEventListener('click', async () => {
+      const target = $('existingSelect').value;
+      if (!target) return;
+      const res = await fetch(`/api/spec?target=${encodeURIComponent(target)}`);
+      const data = await res.json();
+      if (data.spec) {
+        applySpecToForm(data.spec);
+        showStatus(true, `Loaded <strong>${data.spec.identity.appName}</strong> into the form.`);
+      }
+    });
+
+    $('importJsonBtn').addEventListener('click', () => $('importJsonInput').click());
+    $('importJsonInput').addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          applySpecToForm(JSON.parse(r.result));
+          showStatus(true, `Imported <code>${f.name}</code>.`);
+        } catch (err) {
+          showStatus(false, `Failed to import JSON: ${err.message}`);
+        }
+      };
+      r.readAsText(f);
+    });
+
+    async function refreshExistingList() {
+      try {
+        const res = await fetch('/api/specs');
+        const data = await res.json();
+        const sel = $('existingSelect');
+        sel.innerHTML = '<option value="">-- Load Existing Institute (Optional) --</option>';
+        (data.specs || []).forEach((s) => {
+          const opt = document.createElement('option');
+          opt.value = s.slug;
+          opt.textContent = `${s.appName} (${s.slug}) [${s.sourceType}]`;
+          sel.appendChild(opt);
+        });
+      } catch {}
+    }
+    refreshExistingList();
+  </script>
+</body>
+</html>

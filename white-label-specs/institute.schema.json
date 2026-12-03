@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://elevatelabs.app/schemas/institute.schema.json",
+  "title": "Elevate White-Label Institute Spec",
+  "description": "Single self-contained specification for building an isolated white-label APK, PWA, Firestore Rules, and Cloudflare Worker for an institute.",
+  "type": "object",
+  "required": ["schemaVersion", "identity", "branding", "firebase", "android", "backend"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "identity": {
+      "type": "object",
+      "required": ["instituteId", "slug", "flavorName", "appName", "applicationId", "ownerEmail"],
+      "properties": {
+        "instituteId": { "type": "string", "minLength": 2, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "slug": { "type": "string", "minLength": 2, "pattern": "^[a-z0-9-]+$" },
+        "flavorName": { "type": "string", "minLength": 2, "pattern": "^[a-z][a-zA-Z0-9]+$" },
+        "appName": { "type": "string", "minLength": 2 },
+        "applicationId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "ownerEmail": { "type": "string", "format": "email" },
+        "teamAdminEmails": {
+          "type": "array",
+          "items": { "type": "string", "format": "email" },
+          "default": []
+        }
+      }
+    },
+    "branding": {
+      "type": "object",
+      "properties": {
+        "logoDataUrl": { "type": "string" },
+        "logoPath": { "type": "string" },
+        "accentColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "default": "#0b57d0" },
+        "storePage": {
+          "type": "object",
+          "properties": {
+            "publishedToAppStore": { "type": "boolean", "default": false },
+            "tagline": { "type": "string" },
+            "description": { "type": "string" },
+            "highlights": { "type": "array", "items": { "type": "string" } },
+            "contactEmail": { "type": "string" },
+            "contactPhone": { "type": "string" },
+            "websiteUrl": { "type": "string" },
+            "address": { "type": "string" },
+            "apkSizeLabel": { "type": "string" }
+          }
+        }
+      }
+    },
+    "firebase": {
+      "type": "object",
+      "required": ["webConfig", "googleServicesJson"],
+      "properties": {
+        "webConfig": {
+          "type": "object",
+          "required": ["apiKey", "authDomain", "projectId", "storageBucket", "messagingSenderId", "appId"],
+          "properties": {
+            "apiKey": { "type": "string", "minLength": 10 },
+            "authDomain": { "type": "string", "minLength": 5 },
+            "projectId": { "type": "string", "minLength": 3 },
+            "firestoreDatabaseId": { "type": "string", "default": "default" },
+            "storageBucket": { "type": "string", "minLength": 5 },
+            "messagingSenderId": { "type": "string", "minLength": 4 },
+            "appId": { "type": "string", "minLength": 10 },
+            "measurementId": { "type": "string" },
+            "oAuthClientId": { "type": "string" }
+          }
+        },
+        "googleServicesJson": {
+          "type": "object",
+          "required": ["project_info", "client"]
+        }
+      }
+    },
+    "android": {
+      "type": "object",
+      "properties": {
+        "versionName": { "type": "string", "default": "1.0.0" },
+        "versionCode": { "type": "integer", "minimum": 1, "default": 1 },
+        "apkDownloadUrl": { "type": "string" },
+        "signing": {
+          "type": "object",
+          "properties": {
+            "mode": { "type": "string", "enum": ["shared", "custom"], "default": "shared" },
+            "keystorePath": { "type": "string" },
+            "keystorePassword": { "type": "string" },
+            "keyAlias": { "type": "string" },
+            "keyPassword": { "type": "string" }
+          }
+        }
+      }
+    },
+    "backend": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["shared", "isolated-worker"], "default": "isolated-worker" },
+        "liveApiUrl": { "type": "string" },
+        "cloudflare": {
+          "type": "object",
+          "properties": {
+            "workerName": { "type": "string" },
+            "accountId": { "type": "string" },
+            "d1DatabaseName": { "type": "string" },
+            "d1DatabaseId": { "type": "string" },
+            "kvNamespaceId": { "type": "string" },
+            "allowedOrigins": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "integrations": {
+      "type": "object",
+      "properties": {
+        "geminiApiKey": { "type": "string" },
+        "youtubeApiKey": { "type": "string" },
+        "appsScriptWebhookUrl": { "type": "string" },
+        "appsScriptHmacSecret": { "type": "string" },
+        "appsScriptEncKey": { "type": "string" }
+      }
+    },
+    "features": {
+      "type": "object",
+      "properties": {
+        "enforceAndroidOnly": { "type": "boolean", "default": false },
+        "featureSwitches": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
+        }
+      }
+    },
+    "createdAt": { "type": "string" },
+    "updatedAt": { "type": "string" }
+  }
+}

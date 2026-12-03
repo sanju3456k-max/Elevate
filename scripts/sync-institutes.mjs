@@ -1,10 +1,13 @@
-import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import {
+  extractPublicRegistryEntry,
+  hydrateTenantBuildDir,
+  listAllTenantSpecs,
+  validateNormalizedSpec,
+} from './lib/instituteSpecLoader.mjs';
 
 const rootDir = process.cwd();
-const institutesDir = path.join(rootDir, 'institutes');
-const androidTenantsDir = path.join(rootDir, 'android', 'tenants');
 const publicTenantsDir = path.join(rootDir, 'public', 'assets', 'tenants');
 const APK_RELEASE_ORIGIN = (
   process.env.VITE_APK_RELEASE_ORIGIN ||
@@ -12,16 +15,15 @@ const APK_RELEASE_ORIGIN = (
 ).replace(/\/+$/, '');
 
 export function syncInstitutes({ filterTarget } = {}) {
-  if (!fs.existsSync(institutesDir)) {
-    console.log('[sync-institutes] No institutes/ directory found; skipping.');
+  const specs = listAllTenantSpecs({ rootDir });
+  if (specs.length === 0) {
+    console.log('[sync-institutes] No institutes or white-label specs found; skipping.');
     return [];
   }
 
-  fs.mkdirSync(androidTenantsDir, { recursive: true });
   fs.mkdirSync(publicTenantsDir, { recursive: true });
 
-  // Read existing manifest so cloud CI builds without local *.apk binaries (e.g. Vercel with .vercelignore)
-  // preserve the exact last measured APK sizes instead of regressing to stale placeholders.
+  // Read existing manifest so cloud CI builds without local *.apk binaries preserve measured sizes.
   let existingManifest = null;
   try {
     const manifestPath = path.join(rootDir, 'public', 'app-version.json');
@@ -30,132 +32,40 @@ export function syncInstitutes({ filterTarget } = {}) {
     }
   } catch {}
 
-  const entries = fs
-    .readdirSync(institutesDir, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && !d.name.startsWith('_'));
+  let gradleVersionName = '1.0';
+  let gradleVersionCode = 1;
+  try {
+    const gradlePath = path.join(rootDir, 'android', 'app', 'build.gradle');
+    if (fs.existsSync(gradlePath)) {
+      const gradleSrc = fs.readFileSync(gradlePath, 'utf-8');
+      const gMatch = gradleSrc.match(/versionName\s+"([^"]+)"/);
+      if (gMatch?.[1]) gradleVersionName = gMatch[1];
+      const cMatch = gradleSrc.match(/versionCode\s+(\d+)/);
+      if (cMatch?.[1]) gradleVersionCode = parseInt(cMatch[1], 10);
+    }
+  } catch {}
 
   const generatedEntries = [];
 
-  for (const dir of entries) {
-    const slugFolder = dir.name;
-    const srcDir = path.join(institutesDir, slugFolder);
-    const configPath = path.join(srcDir, 'config.json');
-    if (!fs.existsSync(configPath)) {
-      console.warn(`[sync-institutes] Skipping ${slugFolder}: missing config.json`);
-      continue;
-    }
-
-    const cfg = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    const flavor = String(cfg.flavorName || '').trim();
-    const slug = String(cfg.slug || slugFolder).trim();
-    if (!flavor || !cfg.instituteId || !cfg.appName || !cfg.applicationId || !cfg.ownerEmail) {
-      throw new Error(`[sync-institutes] ${slugFolder}/config.json is missing required fields (flavorName, instituteId, appName, applicationId, ownerEmail).`);
-    }
-
-    // Validate google-services.json if present
-    const gsPath = path.join(srcDir, 'google-services.json');
-    if (!fs.existsSync(gsPath)) {
-      throw new Error(`[sync-institutes] ${slugFolder}/google-services.json is missing.`);
-    }
-    const gsJson = JSON.parse(fs.readFileSync(gsPath, 'utf-8'));
-    const gsProjectId = gsJson?.project_info?.project_id;
-    const webProjectId = cfg?.firebaseWebConfig?.projectId;
-    if (!webProjectId || gsProjectId !== webProjectId) {
+  for (const spec of specs) {
+    const validation = validateNormalizedSpec(spec, { requireGoogleServices: true });
+    if (!validation.valid) {
       throw new Error(
-        `[sync-institutes] Project ID mismatch in ${slugFolder}: google-services.json has "${gsProjectId}" but config.json firebaseWebConfig.projectId has "${webProjectId}".`
+        `[sync-institutes] Invalid spec for "${spec.identity.slug}":\n - ${validation.errors.join('\n - ')}`
       );
     }
 
-    const gsPackages = (gsJson?.client || [])
-      .map((c) => c?.client_info?.android_client_info?.package_name)
-      .filter(Boolean);
-    if (!gsPackages.includes(cfg.applicationId)) {
-      throw new Error(
-        `[sync-institutes] Package name mismatch in ${slugFolder}: config.json applicationId is "${cfg.applicationId}", but google-services.json has [${gsPackages.join(', ')}].`
-      );
-    }
-
+    const { flavorName: flavor, slug, applicationId, appName } = spec.identity;
     const shouldSyncAssets =
-      !filterTarget || filterTarget === flavor || filterTarget === slug || filterTarget === slugFolder;
+      !filterTarget ||
+      filterTarget === flavor ||
+      filterTarget === slug ||
+      filterTarget === spec.identity.instituteId;
 
-    const targetTenantDir = path.join(androidTenantsDir, flavor);
-    fs.mkdirSync(targetTenantDir, { recursive: true });
+    const { hasLogo } = hydrateTenantBuildDir(spec, { rootDir, syncLogo: shouldSyncAssets });
 
-    // Write tenant.json, google-services.json, firebase-web-config.json
-    fs.writeFileSync(
-      path.join(targetTenantDir, 'tenant.json'),
-      JSON.stringify(
-        {
-          flavorName: flavor,
-          instituteId: cfg.instituteId,
-          appName: cfg.appName,
-          applicationId: cfg.applicationId,
-          ownerEmail: cfg.ownerEmail,
-        },
-        null,
-        2
-      ) + '\n',
-      'utf-8'
-    );
-    fs.copyFileSync(gsPath, path.join(targetTenantDir, 'google-services.json'));
-    fs.writeFileSync(
-      path.join(targetTenantDir, 'firebase-web-config.json'),
-      JSON.stringify(cfg.firebaseWebConfig, null, 2) + '\n',
-      'utf-8'
-    );
-
-    // Find & auto-normalize logo (png, jpg, jpeg, webp) -> 1024x1024 square PNG + 512x512 web logo
-    const logoCandidates = ['logo.png', 'logo.jpg', 'logo.jpeg', 'logo.webp', 'logo_1024.png']
-      .map((f) => path.join(srcDir, f))
-      .filter((p) => fs.existsSync(p));
-
-    let hasLogo = false;
-    if (logoCandidates.length > 0 && shouldSyncAssets) {
-      hasLogo = true;
-      const logoSrc = logoCandidates[0];
-      const outAndroidLogo = path.join(targetTenantDir, 'logo_1024.png');
-      const outWebLogo = path.join(publicTenantsDir, `${flavor}.png`);
-
-      const pyScript = `
-from pathlib import Path
-from PIL import Image, ImageFilter
-
-src = Path(r"${logoSrc}")
-out_1024 = Path(r"${outAndroidLogo}")
-out_web = Path(r"${outWebLogo}")
-
-with Image.open(src) as img:
-    rgba = img.convert("RGBA")
-    w, h = rgba.size
-    if w < 512 or h < 512:
-        print(f"[sync-institutes] WARNING: {src.name} is low-res ({w}x{h}). Prefer >= 1024x1024 for sharpest branding.")
-    if w == 1024 and h == 1024 and src.suffix.lower() == ".png":
-        norm_1024 = rgba
-    else:
-        scale = min(920 / max(1, w), 920 / max(1, h))
-        nw, nh = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
-        resized = rgba.resize((nw, nh), Image.Resampling.LANCZOS)
-        if scale > 1.0:
-            resized = resized.filter(ImageFilter.UnsharpMask(radius=1.0, percent=110, threshold=3))
-        norm_1024 = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
-        norm_1024.paste(resized, ((1024 - nw) // 2, (1024 - nh) // 2), resized)
-    norm_1024.save(out_1024, format="PNG", optimize=True)
-    norm_1024.save(out_web, format="PNG", optimize=True)
-`;
-      try {
-        execFileSync('python', ['-c', pyScript], { stdio: 'inherit' });
-      } catch {
-        // Fallback for cloud CI environments (e.g. Vercel) without Python/Pillow
-        if (!fs.existsSync(outWebLogo) && fs.existsSync(logoSrc)) {
-          fs.copyFileSync(logoSrc, outWebLogo);
-        }
-      }
-    } else if (fs.existsSync(path.join(publicTenantsDir, `${flavor}.png`))) {
-      hasLogo = true;
-    }
-
-    // Sync optional screenshots from institutes/<slug>/screenshots/ -> public/assets/tenants/<flavor>/screenshots/
-    const screenshotsSrcDir = path.join(srcDir, 'screenshots');
+    // Sync optional screenshots if present alongside legacy dir or institutes/<slug>/screenshots/
+    const screenshotsSrcDir = path.join(rootDir, 'institutes', slug, 'screenshots');
     const screenshotsOutDir = path.join(publicTenantsDir, flavor, 'screenshots');
     const syncedScreenshots = [];
     if (fs.existsSync(screenshotsSrcDir)) {
@@ -172,7 +82,7 @@ with Image.open(src) as img:
       }
     }
 
-    const apkRel = String(cfg.apkDownloadUrl || `./${slug}.apk`).replace(/^\.\//, '');
+    const apkRel = String(spec.android?.apkDownloadUrl || `./${slug}.apk`).replace(/^\.\//, '');
     const localApkPath = path.join(rootDir, 'public', apkRel);
     let measuredSizeLabel = '';
     if (fs.existsSync(localApkPath)) {
@@ -182,68 +92,24 @@ with Image.open(src) as img:
       }
     }
     if (!measuredSizeLabel) {
-      measuredSizeLabel = String(existingManifest?.tenants?.[cfg.applicationId]?.sizeLabel || '').trim();
+      measuredSizeLabel = String(existingManifest?.tenants?.[applicationId]?.sizeLabel || '').trim();
     }
 
-    const storePage = {
-      ...(cfg.storePage && typeof cfg.storePage === 'object' ? cfg.storePage : {}),
-      ...(measuredSizeLabel ? { apkSizeLabel: measuredSizeLabel } : {}),
-      ...(syncedScreenshots.length > 0 ? { screenshots: syncedScreenshots } : {}),
-    };
-
-    let gradleVersionName = '1.0';
-    let gradleVersionCode = 1;
-    try {
-      const gradlePath = path.join(rootDir, 'android', 'app', 'build.gradle');
-      if (fs.existsSync(gradlePath)) {
-        const gradleSrc = fs.readFileSync(gradlePath, 'utf-8');
-        const gMatch = gradleSrc.match(/versionName\s+"([^"]+)"/);
-        if (gMatch?.[1]) gradleVersionName = gMatch[1];
-        const cMatch = gradleSrc.match(/versionCode\s+(\d+)/);
-        if (cMatch?.[1]) gradleVersionCode = parseInt(cMatch[1], 10);
-      }
-    } catch {}
-
-    const tenantApkUrlRaw =
-      cfg.apkDownloadUrl ||
-      `https://github.com/sanju3456k/elevate-android/releases/latest/download/${flavor}-release.apk`;
-    const tenantAbsoluteApkUrl = tenantApkUrlRaw.startsWith('http')
-      ? tenantApkUrlRaw
-      : `${APK_RELEASE_ORIGIN}/${tenantApkUrlRaw.replace(/^\.\//, '')}`;
-
-    generatedEntries.push({
-      id: cfg.instituteId,
-      name: cfg.appName,
-      slug,
-      ...(hasLogo ? { logoUrl: `./assets/tenants/${flavor}.png` } : {}),
-      ownerEmail: String(cfg.ownerEmail).trim().toLowerCase(),
-      teamAdminEmails: Array.isArray(cfg.teamAdminEmails) ? cfg.teamAdminEmails : [],
-      packageName: cfg.applicationId,
-      apkVersion: String(cfg.apkVersion || gradleVersionName || '1.0'),
-      apkVersionCode: Number(cfg.apkVersionCode || gradleVersionCode || 1),
-      apkAbsoluteUrl: tenantAbsoluteApkUrl,
-      apkDownloadUrl: tenantApkUrlRaw,
-      firebaseWebConfig: cfg.firebaseWebConfig,
-      ...(Object.keys(storePage).length > 0 ? { storePage } : {}),
-      createdAt: cfg.createdAt || '2026-11-26T00:00:00.000Z',
-      updatedAt: cfg.updatedAt || '2026-11-26T00:00:00.000Z',
+    const entry = extractPublicRegistryEntry(spec, {
+      hasLogo,
+      measuredSizeLabel,
+      syncedScreenshots,
+      gradleVersionName,
+      gradleVersionCode,
+      apkReleaseOrigin: APK_RELEASE_ORIGIN,
     });
+    generatedEntries.push(entry);
 
-    console.log(`[sync-institutes] Synced ${cfg.appName} (flavor=${flavor}, project=${webProjectId}, size=${measuredSizeLabel || 'default'})`);
+    console.log(
+      `[sync-institutes] Synced ${appName} (flavor=${flavor}, source=${spec._meta.sourceType}, project=${spec.firebase.webConfig.projectId}, size=${measuredSizeLabel || 'default'})`
+    );
   }
 
-  let elevateVersion = '1.0';
-  let elevateVersionCode = 1;
-  try {
-    const gradlePath = path.join(rootDir, 'android', 'app', 'build.gradle');
-    if (fs.existsSync(gradlePath)) {
-      const gradleSrc = fs.readFileSync(gradlePath, 'utf-8');
-      const gMatch = gradleSrc.match(/versionName\s+"([^"]+)"/);
-      if (gMatch?.[1]) elevateVersion = gMatch[1];
-      const cMatch = gradleSrc.match(/versionCode\s+(\d+)/);
-      if (cMatch?.[1]) elevateVersionCode = parseInt(cMatch[1], 10);
-    }
-  } catch {}
   let elevateSizeLabel = String(existingManifest?.primary?.sizeLabel || '').trim() || '13.0 MB';
   const elevateApkPath = path.join(rootDir, 'public', 'elevate.apk');
   if (fs.existsSync(elevateApkPath)) {
@@ -251,22 +117,31 @@ with Image.open(src) as img:
     if (bytes > 0) elevateSizeLabel = `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  // Strip helper-only manifest fields from GENERATED_INSTITUTES_REGISTRY for clean TS type compliance
-  const registryEntries = generatedEntries.map(({ apkVersionCode: _vc, apkAbsoluteUrl: _url, ...rest }) => rest);
+  // Only expose legacy institutes or specs explicitly marked publishedToAppStore !== false in public registry
+  // while keeping app-version.json updated for every configured tenant APK.
+  const registryEntries = generatedEntries
+    .filter((entry) => {
+      const rawSpec = specs.find((s) => s.identity.slug === entry.slug);
+      if (rawSpec?._meta?.sourceType === 'unified-spec') {
+        return rawSpec.branding?.storePage?.publishedToAppStore !== false;
+      }
+      return true;
+    })
+    .map(({ apkVersionCode: _vc, apkAbsoluteUrl: _url, ...rest }) => rest);
 
   const genTsPath = path.join(rootDir, 'src', 'config', 'institutesRegistry.generated.ts');
   const genContent =
     `// AUTO-GENERATED by scripts/sync-institutes.mjs — DO NOT EDIT MANUALLY.\n` +
     `import type { StaticInstituteEntry } from './institutesRegistry';\n\n` +
     `export const GENERATED_ELEVATE_APK_META = ${JSON.stringify(
-      { apkVersion: elevateVersion, apkVersionCode: elevateVersionCode, apkSizeLabel: elevateSizeLabel },
+      { apkVersion: gradleVersionName, apkVersionCode: gradleVersionCode, apkSizeLabel: elevateSizeLabel },
       null,
       2
     )};\n\n` +
     `export const GENERATED_INSTITUTES_REGISTRY: StaticInstituteEntry[] = ${JSON.stringify(registryEntries, null, 2)};\n`;
 
   fs.writeFileSync(genTsPath, genContent, 'utf-8');
-  console.log(`[sync-institutes] Updated src/config/institutesRegistry.generated.ts (${generatedEntries.length} institute(s))`);
+  console.log(`[sync-institutes] Updated src/config/institutesRegistry.generated.ts (${registryEntries.length} public institute(s))`);
 
   // Write public/app-version.json for native Android in-app update checking
   const tenantManifestMap = {};
@@ -288,8 +163,8 @@ with Image.open(src) as img:
     primary: {
       packageName: 'com.elevate.app',
       appName: 'Elevate',
-      versionName: elevateVersion,
-      versionCode: elevateVersionCode,
+      versionName: gradleVersionName,
+      versionCode: gradleVersionCode,
       apkUrl: `${APK_RELEASE_ORIGIN}/elevate.apk`,
       sizeLabel: elevateSizeLabel,
       updatedAt: new Date().toISOString(),
@@ -304,12 +179,16 @@ with Image.open(src) as img:
     JSON.stringify(appVersionManifest, null, 2) + '\n',
     'utf-8'
   );
-  console.log(`[sync-institutes] Generated public/app-version.json (Elevate v${elevateVersion} / build ${elevateVersionCode})`);
+  console.log(`[sync-institutes] Generated public/app-version.json (Elevate v${gradleVersionName} / build ${gradleVersionCode})`);
 
   return generatedEntries;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) ===
+    path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+) {
   const filterTarget = process.argv[2];
   syncInstitutes({ filterTarget });
 }

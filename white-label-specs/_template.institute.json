@@ -1,0 +1,105 @@
+{
+  "$schema": "./institute.schema.json",
+  "schemaVersion": 1,
+  "identity": {
+    "instituteId": "inst_example_01",
+    "slug": "example-institute",
+    "flavorName": "exampleInstitute",
+    "appName": "Example Institute",
+    "applicationId": "com.elevate.exampleinstitute",
+    "ownerEmail": "owner@example.com",
+    "teamAdminEmails": []
+  },
+  "branding": {
+    "logoDataUrl": "",
+    "logoPath": "",
+    "accentColor": "#0b57d0",
+    "storePage": {
+      "publishedToAppStore": false,
+      "tagline": "Dedicated Batch Lectures, Mock Tests & Study Material",
+      "description": "Official learning app for Example Institute students.",
+      "highlights": [
+        "Faculty Video Lectures",
+        "Chapter-wise & Full-Length Mock Tests",
+        "Instant Performance & Rank Analytics",
+        "Offline PDF Notes & Announcements"
+      ],
+      "contactEmail": "owner@example.com",
+      "contactPhone": "+91-9000000000",
+      "websiteUrl": "https://example.com"
+    }
+  },
+  "firebase": {
+    "webConfig": {
+      "apiKey": "PASTE_WEB_API_KEY",
+      "authDomain": "your-project.firebaseapp.com",
+      "projectId": "your-project",
+      "firestoreDatabaseId": "default",
+      "storageBucket": "your-project.firebasestorage.app",
+      "messagingSenderId": "000000000000",
+      "appId": "1:000000000000:web:xxxxxxxxxxxx",
+      "measurementId": "",
+      "oAuthClientId": "000000000000-xxxxxxxx.apps.googleusercontent.com"
+    },
+    "googleServicesJson": {
+      "project_info": {
+        "project_id": "your-project"
+      },
+      "client": [
+        {
+          "client_info": {
+            "android_client_info": {
+              "package_name": "com.elevate.exampleinstitute"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "android": {
+    "versionName": "1.0.0",
+    "versionCode": 1,
+    "apkDownloadUrl": "./example-institute.apk",
+    "signing": {
+      "mode": "shared",
+      "keystorePath": "",
+      "keystorePassword": "",
+      "keyAlias": "",
+      "keyPassword": ""
+    }
+  },
+  "backend": {
+    "mode": "isolated-worker",
+    "liveApiUrl": "https://example-institute-live.workers.dev",
+    "cloudflare": {
+      "workerName": "example-institute-live",
+      "accountId": "",
+      "d1DatabaseName": "example-institute-db",
+      "d1DatabaseId": "",
+      "kvNamespaceId": "",
+      "allowedOrigins": [
+        "https://localhost",
+        "capacitor://localhost"
+      ]
+    }
+  },
+  "integrations": {
+    "geminiApiKey": "",
+    "youtubeApiKey": "",
+    "appsScriptWebhookUrl": "",
+    "appsScriptHmacSecret": "",
+    "appsScriptEncKey": ""
+  },
+  "features": {
+    "enforceAndroidOnly": false,
+    "featureSwitches": {
+      "CLOUDFLARE_LEADERBOARDS": true,
+      "CLOUDFLARE_REMEDIAL_D1": true,
+      "CLOUDFLARE_CATALOGS_D1": true,
+      "CLOUDFLARE_PUBLISHED_CATALOG_KV": true,
+      "MASTER_SHEETS_EXPORT": true,
+      "MASTER_SHEETS_LINKED_SYNC": true,
+      "MASTER_APPS_SCRIPT_BRIDGE": false
+    }
+  }
+}

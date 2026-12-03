@@ -18,7 +18,12 @@
     "institutes:sync": "node scripts/sync-institutes.mjs",
     "institutes:apk": "node scripts/build-tenant-apk.mjs",
     "institutes:rules": "node scripts/generate-tenant-rules.mjs",
-    "apks:publish": "node scripts/upload-apks-github.mjs"
+    "apks:publish": "node scripts/upload-apks-github.mjs",
+    "tenant:form": "node scripts/tenant-form-server.mjs",
+    "tenant:new": "node scripts/create-institute-spec.mjs",
+    "tenant:import": "node scripts/create-institute-spec.mjs --import",
+    "tenant:build": "node scripts/build-from-spec.mjs",
+    "tenant:worker": "node scripts/generate-tenant-worker.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",

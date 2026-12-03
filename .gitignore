@@ -26,3 +26,10 @@ android/keystore.properties
 dist-tenants/
 android/app/src/*/assets/public/
 .wrangler/
+
+# Single-file white-label client specs (contain API keys/signing/secrets)
+white-label-specs/*.institute.json
+!white-label-specs/_template.institute.json
+android/tenants/*/signing.properties
+android/tenants/*/*.jks
+android/tenants/*/*.keystore

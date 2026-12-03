@@ -81,6 +81,18 @@ const webOverride = isBuildTimeWhiteLabel ? null : readWebInstituteOverride();
 const isWebInstituteActive = Boolean(webOverride?.firebaseConfig?.projectId);
 const resolvedInstituteId = envInstituteId || webOverride?.instituteId || '';
 
+function parseEnvJsonArray(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map((v) => String(v || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export const APP_BRAND = {
   instituteId: resolvedInstituteId,
   isLockedApk: isBuildTimeWhiteLabel && !isPwaBuild,
@@ -107,5 +119,8 @@ export const APP_BRAND = {
   )
     .trim()
     .toLowerCase(),
+  teamAdminEmails: parseEnvJsonArray((import.meta as any).env?.VITE_TEAM_ADMIN_EMAILS_JSON),
+  accentColor: ((import.meta as any).env?.VITE_INSTITUTE_ACCENT_COLOR || '#0b57d0').trim(),
+  supportEmail: ((import.meta as any).env?.VITE_SUPPORT_EMAIL || '').trim(),
   firebaseConfig: parseEnvFirebaseConfig() ?? webOverride?.firebaseConfig ?? null,
 } as const;

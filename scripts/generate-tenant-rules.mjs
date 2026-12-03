@@ -1,57 +1,49 @@
 import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { resolveTenantSpec } from './lib/instituteSpecLoader.mjs';
 
 const args = process.argv.slice(2);
 const target = args.find((a) => !a.startsWith('--'));
 const shouldDeploy = args.includes('--deploy');
 
 if (!target) {
-  console.error('Usage: node scripts/generate-tenant-rules.mjs <slugOrFlavorName> [--deploy]');
+  console.error('Usage: node scripts/generate-tenant-rules.mjs <slugOrFlavorOrSpecPath> [--deploy]');
   process.exit(1);
 }
 
 const rootDir = process.cwd();
-let flavor = target;
-let projectId = '';
-let ownerEmail = '';
-
-// 1. Check unified institutes/<slug>/config.json first
-const instituteCfgPath = path.join(rootDir, 'institutes', target, 'config.json');
-if (fs.existsSync(instituteCfgPath)) {
-  const cfg = JSON.parse(fs.readFileSync(instituteCfgPath, 'utf-8'));
-  flavor = cfg.flavorName || target;
-  projectId = cfg?.firebaseWebConfig?.projectId || '';
-  ownerEmail = String(cfg.ownerEmail || '').trim().toLowerCase();
-} else {
-  // 2. Fallback to android/tenants/<flavor>/
-  const tenantJsonPath = path.join(rootDir, 'android', 'tenants', target, 'tenant.json');
-  if (!fs.existsSync(tenantJsonPath)) {
-    console.error(`Tenant not found in institutes/${target} or android/tenants/${target}`);
-    process.exit(1);
-  }
-  const tenant = JSON.parse(fs.readFileSync(tenantJsonPath, 'utf-8'));
-  flavor = tenant.flavorName || target;
-  ownerEmail = String(tenant.ownerEmail || '').trim().toLowerCase();
-  const fbWebPath = path.join(rootDir, 'android', 'tenants', flavor, 'firebase-web-config.json');
-  if (fs.existsSync(fbWebPath)) {
-    projectId = JSON.parse(fs.readFileSync(fbWebPath, 'utf-8')).projectId || '';
-  }
-}
+const spec = resolveTenantSpec(target, { rootDir });
+const flavor = spec.identity.flavorName;
+const projectId = spec.firebase?.webConfig?.projectId || '';
+const ownerEmail = String(spec.identity.ownerEmail || '').trim().toLowerCase();
+const teamAdminEmails = (spec.identity.teamAdminEmails || [])
+  .map((e) => String(e || '').trim().toLowerCase())
+  .filter((e) => e && e !== ownerEmail);
 
 if (!ownerEmail) {
-  console.error('ownerEmail missing in tenant config');
+  console.error('ownerEmail missing in tenant spec');
   process.exit(1);
 }
 
 const baseRules = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf-8');
-const tenantRules = baseRules.replace(/sanju3456k@gmail\.com/gi, ownerEmail);
+let tenantRules = baseRules.replace(/sanju3456k@gmail\.com/gi, ownerEmail);
+
+// If teamAdminEmails are configured, also expand literal owner-email super-admin equality checks cleanly
+if (teamAdminEmails.length > 0) {
+  const escapedOwner = ownerEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const literalArray = [ownerEmail, ...teamAdminEmails].map((e) => `'${e}'`).join(', ');
+  tenantRules = tenantRules.replace(
+    new RegExp(`request\\.auth\\.token\\.email\\.lower\\(\\)\\s*==\\s*'${escapedOwner}'`, 'g'),
+    `request.auth.token.email.lower() in [${literalArray}]`
+  );
+}
 
 const outDir = path.join(rootDir, 'dist-tenants', flavor);
 fs.mkdirSync(outDir, { recursive: true });
 const outPath = path.join(outDir, 'firestore.rules');
 fs.writeFileSync(outPath, tenantRules, 'utf-8');
-console.log(`Generated ${outPath} with ownerEmail=${ownerEmail}`);
+console.log(`Generated ${outPath} with ownerEmail=${ownerEmail}${teamAdminEmails.length ? ` (+${teamAdminEmails.length} teamAdminEmails)` : ''}`);
 
 if (process.platform === 'win32') {
   try {
@@ -66,7 +58,7 @@ if (process.platform === 'win32') {
 
 if (shouldDeploy) {
   if (!projectId) {
-    console.error('Cannot deploy: firebaseWebConfig.projectId missing.');
+    console.error('Cannot deploy: firebase.webConfig.projectId missing.');
     process.exit(1);
   }
   const tempFirebaseJson = path.join(outDir, 'firebase.json');
