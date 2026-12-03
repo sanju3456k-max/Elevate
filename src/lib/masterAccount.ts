@@ -70,6 +70,10 @@ import {
   cfFetchBatchManifest,
   cfFetchCatalogTest,
   cfPublishCatalogTest,
+  cfFetchPublishedCatalog,
+  cfPublishMasterCatalogEntry,
+  cfSeedPublishedCatalog,
+  cfDeletePublishedCatalogEntry,
 } from './cloudflareApiClient';
 
 /**
@@ -733,8 +737,23 @@ export async function publishMasterTest(test: MathTest): Promise<{ success: bool
     console.warn('Failed to save master published test to Encrypted Vault:', err);
   }
 
-  // 3. Persist to Firestore:
+  // 3. Persist to Cloudflare Workers KV + Edge Cache (or Firestore fallback)
   if (!isOfflineLocalOnlyMode() && auth.currentUser) {
+    let publishedToKv = false;
+    if (isFeatureEnabled('CLOUDFLARE_PUBLISHED_CATALOG_KV') && isCloudflareApiConfigured()) {
+      publishedToKv = await cfPublishMasterCatalogEntry(
+        masterTest as unknown as Record<string, unknown>,
+        getActiveAppInstituteIdOrPrimary()
+      ).catch(() => false);
+    }
+
+    if (publishedToKv) {
+      triggerAdminPushBroadcast({
+        title: 'New Mock Test Available',
+        body: masterTest.title || 'A new practice test is ready in Test Library.',
+        data: { actionTab: 'tests', testId: masterTest.id, tagId: `notif-test-${masterTest.id}` },
+      }).catch(() => {});
+    } else {
     try {
       // Enterprise Diamond Plan: Light metadata pointer stored in catalog (~1 KB)
       const resolvedQuestions = (Array.isArray(masterTest.questions) && masterTest.questions.length > 0)
@@ -807,6 +826,7 @@ export async function publishMasterTest(test: MathTest): Promise<{ success: bool
     } catch (err) {
       console.warn('Could not sync published test paper to cloud:', err);
     }
+    }
   }
 
   // 4. Notify app components that published tests have changed
@@ -832,8 +852,16 @@ export async function unpublishMasterTest(testId: string): Promise<void> {
     console.warn('Failed to unpublish test from Encrypted Vault:', err);
   }
 
-  // In Firestore: cleanly remove from all cloud channels
+  // Remove from Cloudflare Workers KV (primary) or Firestore fallback
   if (!isOfflineLocalOnlyMode() && auth.currentUser) {
+    let deletedFromKv = false;
+    if (isFeatureEnabled('CLOUDFLARE_PUBLISHED_CATALOG_KV') && isCloudflareApiConfigured()) {
+      deletedFromKv = await cfDeletePublishedCatalogEntry(
+        testId,
+        getActiveAppInstituteIdOrPrimary()
+      ).catch(() => false);
+    }
+    if (!deletedFromKv) {
     try {
       // 1. Fetch current catalog and cleanly remove the test from Part 1
       const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_CATALOG', 'summary', 'published_tests');
@@ -887,6 +915,7 @@ export async function unpublishMasterTest(testId: string): Promise<void> {
     } catch (err) {
       console.warn('Could not complete cloud unpublish:', err);
     }
+    }
   }
 
   if (typeof window !== 'undefined') {
@@ -913,6 +942,50 @@ export async function toggleTestPublishStatus(test: MathTest): Promise<{ isPubli
   }
 }
 
+function mergeAndCachePublishedTests(rawTests: Record<string, any>): MathTest[] {
+  const list: MathTest[] = [];
+  const ids: string[] = [];
+  const existingMap = getGlobalPublishedTestsMap();
+  const mergedMap: Record<string, MathTest> = {};
+
+  Object.values(rawTests || {}).forEach((t: any) => {
+    if (t && t.id && !isDeprecatedTest(t)) {
+      const existing = existingMap[t.id];
+      const cached = getCachedFullTest(t.id);
+      const hasQ = Array.isArray(t.questions) && t.questions.length > 0;
+      const existingHasQ = existing && Array.isArray(existing.questions) && existing.questions.length > 0;
+      const cachedHasQ = cached && Array.isArray(cached.questions) && cached.questions.length > 0;
+
+      const resolvedQuestions = hasQ
+        ? t.questions
+        : (existingHasQ ? existing.questions : (cachedHasQ ? cached.questions : (t.questions || [])));
+
+      const resolvedCount =
+        resolvedQuestions.length ||
+        t.questionCount ||
+        (existing as any)?.questionCount ||
+        (cached as any)?.questionCount ||
+        t.timeLimitMinutes ||
+        50;
+
+      const testWithQuestions: MathTest = {
+        ...t,
+        questions: resolvedQuestions,
+        questionCount: resolvedCount,
+      };
+      mergedMap[t.id] = testWithQuestions;
+      list.push(testWithQuestions);
+      ids.push(t.id);
+    }
+  });
+
+  try {
+    secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(mergedMap));
+    secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
+  } catch {}
+  return list;
+}
+
 /**
  * Synchronously load published master tests from local storage,
  * and asynchronously fetch / listen for real-time cloud updates.
@@ -920,8 +993,22 @@ export async function toggleTestPublishStatus(test: MathTest): Promise<{ isPubli
 export async function fetchPublishedMasterTestsFromCloud(): Promise<MathTest[]> {
   if (isOfflineLocalOnlyMode()) return getGlobalPublishedTests();
 
+  let kvReachableButEmpty = false;
+  if (isFeatureEnabled('CLOUDFLARE_PUBLISHED_CATALOG_KV') && isCloudflareApiConfigured()) {
+    try {
+      const cfCatalog = await cfFetchPublishedCatalog();
+      if (cfCatalog) {
+        const entriesCount = Object.keys(cfCatalog.tests || {}).length;
+        if (entriesCount > 0) {
+          return mergeAndCachePublishedTests(cfCatalog.tests);
+        }
+        kvReachableButEmpty = true;
+      }
+    } catch {}
+  }
+
   try {
-    // 1. Primary read: MASTER_CATALOG summary (1 Read for all published tests)
+    // 1. Primary Firestore fallback: MASTER_CATALOG summary (1 Read for all published tests)
     const catalogDocRef = doc(db, 'test_leaderboards', 'MASTER_CATALOG', 'summary', 'published_tests');
     const snap = await getDoc(catalogDocRef).catch(() => null);
 
@@ -945,43 +1032,18 @@ export async function fetchPublishedMasterTestsFromCloud(): Promise<MathTest[]> 
         }
       }
 
-      const list: MathTest[] = [];
-      const ids: string[] = [];
-
-      const existingMap = getGlobalPublishedTestsMap();
-      const mergedMap: Record<string, MathTest> = {};
-
-      Object.values(rawTests).forEach((t: any) => {
-        if (t && t.id && !isDeprecatedTest(t)) {
-          const existing = existingMap[t.id];
-          const cached = getCachedFullTest(t.id);
-          const hasQ = Array.isArray(t.questions) && t.questions.length > 0;
-          const existingHasQ = existing && Array.isArray(existing.questions) && existing.questions.length > 0;
-          const cachedHasQ = cached && Array.isArray(cached.questions) && cached.questions.length > 0;
-          
-          const resolvedQuestions = hasQ
-            ? t.questions
-            : (existingHasQ ? existing.questions : (cachedHasQ ? cached.questions : (t.questions || [])));
-
-          const resolvedCount = resolvedQuestions.length || t.questionCount || (existing as any)?.questionCount || (cached as any)?.questionCount || t.timeLimitMinutes || 50;
-
-          const testWithQuestions: MathTest = {
-            ...t,
-            questions: resolvedQuestions,
-            questionCount: resolvedCount,
-          };
-          mergedMap[t.id] = testWithQuestions;
-          list.push(testWithQuestions);
-          ids.push(t.id);
-        }
-      });
-
-      // Update local cache
-      try {
-        secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(mergedMap));
-        secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
-      } catch {}
-
+      const list = mergeAndCachePublishedTests(rawTests);
+      if (
+        kvReachableButEmpty &&
+        list.length > 0 &&
+        auth.currentUser &&
+        isMasterUser({ email: auth.currentUser.email || '' })
+      ) {
+        void cfSeedPublishedCatalog(
+          list as unknown as Record<string, unknown>[],
+          getActiveAppInstituteIdOrPrimary()
+        ).catch(() => {});
+      }
       return list;
     }
   } catch (err) {
@@ -991,16 +1053,9 @@ export async function fetchPublishedMasterTestsFromCloud(): Promise<MathTest[]> 
   return getGlobalPublishedTests();
 }
 
-/**
- * Real-time subscription to published master tests for all students.
- */
-export function subscribeToPublishedMasterTests(
+function subscribeToPublishedMasterTestsFirestoreFallback(
   onUpdate: (tests: MathTest[]) => void
 ): () => void {
-  if (isOfflineLocalOnlyMode() || typeof window === 'undefined') {
-    return () => {};
-  }
-
   try {
     const catalogPath = 'test_leaderboards/MASTER_CATALOG/summary/published_tests';
     const unsubscribe = listenerManager.subscribeDocument(
@@ -1012,39 +1067,7 @@ export function subscribeToPublishedMasterTests(
           let rawTests = { ...(data.tests || {}) };
 
           const processAndNotify = (allMap: Record<string, any>) => {
-            const list: MathTest[] = [];
-            const ids: string[] = [];
-            const existingMap = getGlobalPublishedTestsMap();
-            const mergedMap: Record<string, MathTest> = {};
-
-            Object.values(allMap).forEach((t: any) => {
-              if (t && t.id && !isDeprecatedTest(t)) {
-                const existing = existingMap[t.id];
-                const cached = getCachedFullTest(t.id);
-                const hasQ = Array.isArray(t.questions) && t.questions.length > 0;
-                const existingHasQ = existing && Array.isArray(existing.questions) && existing.questions.length > 0;
-                const cachedHasQ = cached && Array.isArray(cached.questions) && cached.questions.length > 0;
-
-                const resolvedQuestions = hasQ
-                  ? t.questions
-                  : (existingHasQ ? existing.questions : (cachedHasQ ? cached.questions : (t.questions || [])));
-
-                const resolvedCount = resolvedQuestions.length || t.questionCount || (existing as any)?.questionCount || (cached as any)?.questionCount || t.timeLimitMinutes || 50;
-
-                const testWithQuestions: MathTest = {
-                  ...t,
-                  questions: resolvedQuestions,
-                  questionCount: resolvedCount,
-                };
-                mergedMap[t.id] = testWithQuestions;
-                list.push(testWithQuestions);
-                ids.push(t.id);
-              }
-            });
-            try {
-              secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(mergedMap));
-              secureStorage.setItem(MASTER_PUBLISHED_TESTS_KEY, JSON.stringify(ids));
-            } catch {}
+            const list = mergeAndCachePublishedTests(allMap);
             onUpdate(list);
             window.dispatchEvent(new CustomEvent('tests-published-updated', { detail: { count: list.length } }));
           };
@@ -1078,6 +1101,56 @@ export function subscribeToPublishedMasterTests(
     console.warn('Could not establish real-time published master tests listener:', e);
     return () => {};
   }
+}
+
+/**
+ * Real-time subscription to published master tests for all students.
+ * Routes via Workers KV + Edge Cache when CLOUDFLARE_PUBLISHED_CATALOG_KV is enabled,
+ * falling back to Firestore on cold KV state.
+ */
+export function subscribeToPublishedMasterTests(
+  onUpdate: (tests: MathTest[]) => void
+): () => void {
+  if (isOfflineLocalOnlyMode() || typeof window === 'undefined') {
+    return () => {};
+  }
+
+  if (isFeatureEnabled('CLOUDFLARE_PUBLISHED_CATALOG_KV') && isCloudflareApiConfigured()) {
+    let cancelled = false;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let fallbackUnsub: (() => void) | null = null;
+
+    const pullKv = async (): Promise<boolean> => {
+      const cfCatalog = await cfFetchPublishedCatalog().catch(() => null);
+      if (cancelled) return true;
+      if (cfCatalog && Object.keys(cfCatalog.tests || {}).length > 0) {
+        const list = mergeAndCachePublishedTests(cfCatalog.tests);
+        onUpdate(list);
+        window.dispatchEvent(new CustomEvent('tests-published-updated', { detail: { count: list.length } }));
+        return true;
+      }
+      return false;
+    };
+
+    void pullKv().then((hasKvEntries) => {
+      if (cancelled) return;
+      if (hasKvEntries) {
+        pollTimer = setInterval(() => {
+          void pullKv();
+        }, 30000);
+      } else {
+        fallbackUnsub = subscribeToPublishedMasterTestsFirestoreFallback(onUpdate);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (fallbackUnsub) fallbackUnsub();
+    };
+  }
+
+  return subscribeToPublishedMasterTestsFirestoreFallback(onUpdate);
 }
 
 /**

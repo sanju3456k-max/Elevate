@@ -11,6 +11,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  "kv_namespaces": [
+    {
+      "binding": "ELEVATE_CATALOG_KV",
+      "id": "0163e7c2f27745c4b4da4c8e61d51476"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {

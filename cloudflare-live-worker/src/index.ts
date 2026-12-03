@@ -39,6 +39,19 @@ import {
   getBatchCurriculumFromD1,
   upsertBatchCurriculumToD1,
 } from "./catalogD1Service";
+import {
+  CATALOG_KV_KEYS,
+  serveKvBackedJson,
+  kvPutJson,
+  kvDeleteKey,
+  getPublishedCatalogFromKv,
+  upsertPublishedCatalogEntryToKv,
+  seedPublishedCatalogToKv,
+  deletePublishedCatalogEntryFromKv,
+  getBatchManifestFromKv,
+  putBatchManifestToKv,
+  type KvStoredManifestRecord,
+} from "./kvCatalogService";
 
 export { TestLeaderboardDO };
 
@@ -47,6 +60,7 @@ export interface Env {
   LIVE_ROOM: DurableObjectNamespace<LiveRoomDO>;
   TEST_LEADERBOARD: DurableObjectNamespace<TestLeaderboardDO>;
   ELEVATE_DB: D1Database;
+  ELEVATE_CATALOG_KV?: KVNamespace;
   FIREBASE_PROJECT_ID?: string;
   ALLOWED_ORIGINS?: string;
   ADMIN_EMAILS?: string;
@@ -668,7 +682,7 @@ export class LiveRoomDO extends DurableObject<Env> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const corsHeaders = buildCorsHeaders(request, env.ALLOWED_ORIGINS);
     if (request.method === "OPTIONS") {
       if (!isOriginAllowed(request.headers.get("Origin"), env.ALLOWED_ORIGINS)) {
@@ -1763,19 +1777,117 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     // =========================================================================
     // Phase 3 & 4: Catalogs, Bootstrap, Curriculum, Storefront & Announcements
     // =========================================================================
+    // Phase 3 & 4: Question Catalogs, Manifests, Storefront & Announcements
+    // 3-Tier Cache: L1 Workers Edge Cache -> L2 Workers KV (25 MiB/key, $0) -> L3 D1 Origin
+    // =========================================================================
     const edgeCache = (caches as unknown as { default: Cache }).default;
-    const serveCachedJson = (cacheKeyUrl: string, maxAgeSeconds: number, loader: () => Promise<unknown | null>) =>
-      serveEdgeCachedJson(cacheKeyUrl, maxAgeSeconds, corsHeaders, loader);
+
+    if (pathname === "/api/catalog/published" && request.method === "GET") {
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/catalog/published`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.publishedGlobal,
+        edgeMaxAgeSeconds: 20,
+        kvCacheTtlSeconds: 60,
+        corsHeaders,
+        ctx,
+        kvReader: () => getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV),
+        originLoader: async () =>
+          (await getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV)) || {
+            tests: {},
+            publishedIds: [],
+            updatedAt: "",
+          },
+      });
+    }
+
+    if (pathname === "/api/admin/catalog/published" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        test?: Record<string, unknown>;
+      } | null;
+      if (!body?.test || !body.test.id) {
+        return jsonResponse({ error: "Invalid published test payload." }, 400, corsHeaders);
+      }
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const testId = String(body.test.id).trim();
+      const catalog = await upsertPublishedCatalogEntryToKv(env.ELEVATE_CATALOG_KV, {
+        test: body.test,
+      });
+      await Promise.all([
+        edgeCache.delete(new Request(`${url.origin}/api/catalog/published`, { method: "GET" })),
+        edgeCache.delete(new Request(`${url.origin}/api/catalog/tests/${encodeURIComponent(testId)}`, { method: "GET" })),
+      ]).catch(() => {});
+      return jsonResponse({ ok: true, testId, totalPublished: catalog.publishedIds.length, updatedAt: catalog.updatedAt }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/catalog/published/seed" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        tests?: Record<string, unknown>[];
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const tests = Array.isArray(body?.tests) ? body!.tests : [];
+      const catalog = await seedPublishedCatalogToKv(env.ELEVATE_CATALOG_KV, tests);
+      await edgeCache.delete(new Request(`${url.origin}/api/catalog/published`, { method: "GET" })).catch(() => {});
+      return jsonResponse({ ok: true, totalPublished: catalog.publishedIds.length, updatedAt: catalog.updatedAt }, 200, corsHeaders);
+    }
+
+    const adminPublishedDeleteMatch = pathname.match(/^\/api\/admin\/catalog\/published\/([^/]+)$/);
+    if (adminPublishedDeleteMatch && request.method === "DELETE") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const testId = decodeURIComponent(adminPublishedDeleteMatch[1]).trim().slice(0, 180);
+      const catalog = await deletePublishedCatalogEntryFromKv(env.ELEVATE_CATALOG_KV, testId);
+      await edgeCache.delete(new Request(`${url.origin}/api/catalog/published`, { method: "GET" })).catch(() => {});
+      return jsonResponse({ ok: true, testId, totalPublished: catalog.publishedIds.length }, 200, corsHeaders);
+    }
 
     const batchManifestMatch = pathname.match(/^\/api\/catalog\/batches\/([^/]+)\/manifest$/);
     if (batchManifestMatch && request.method === "GET") {
       const batchId = decodeURIComponent(batchManifestMatch[1]).trim().slice(0, 128);
       if (!batchId) return jsonResponse({ error: "Invalid batchId." }, 400, corsHeaders);
-      return serveCachedJson(
-        `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`,
-        15,
-        () => getBatchManifestFromD1(env.ELEVATE_DB, batchId)
-      );
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.manifest(batchId),
+        edgeMaxAgeSeconds: 15,
+        kvCacheTtlSeconds: 60,
+        corsHeaders,
+        ctx,
+        kvReader: () => getBatchManifestFromKv(env.ELEVATE_CATALOG_KV, batchId),
+        kvWriter: (m) => putBatchManifestToKv(env.ELEVATE_CATALOG_KV, m as KvStoredManifestRecord),
+        originLoader: () => getBatchManifestFromD1(env.ELEVATE_DB, batchId),
+      });
     }
 
     if (batchManifestMatch && request.method === "PUT") {
@@ -1802,9 +1914,10 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         tests: Array.isArray(body?.tests) ? body.tests : [],
         catalogRevision: body?.catalogRevision,
       });
-      await edgeCache
-        .delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`, { method: "GET" }))
-        .catch(() => {});
+      await Promise.all([
+        putBatchManifestToKv(env.ELEVATE_CATALOG_KV, manifest),
+        edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`, { method: "GET" })),
+      ]).catch(() => {});
       return jsonResponse({ ok: true, manifest }, 200, corsHeaders);
     }
 
@@ -1812,11 +1925,16 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     if (catalogTestMatch && request.method === "GET") {
       const testId = decodeURIComponent(catalogTestMatch[1]).trim().slice(0, 180);
       if (!testId) return jsonResponse({ error: "Invalid testId." }, 400, corsHeaders);
-      return serveCachedJson(
-        `${url.origin}/api/catalog/tests/${encodeURIComponent(testId)}`,
-        60,
-        () => getCatalogTestFromD1(env.ELEVATE_DB, testId)
-      );
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/catalog/tests/${encodeURIComponent(testId)}`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.test(testId),
+        edgeMaxAgeSeconds: 60,
+        kvCacheTtlSeconds: 180,
+        corsHeaders,
+        ctx,
+        originLoader: () => getCatalogTestFromD1(env.ELEVATE_DB, testId),
+      });
     }
 
     if (pathname === "/api/admin/catalog/tests" && request.method === "POST") {
@@ -1846,12 +1964,14 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         test: body.test,
         card: body.card,
       });
-      const invalidations: Promise<boolean>[] = [
+      const invalidations: Promise<unknown>[] = [
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.test(result.testId), body.test),
         edgeCache.delete(new Request(`${url.origin}/api/catalog/tests/${encodeURIComponent(result.testId)}`, { method: "GET" })),
       ];
       const cleanBatchId = String(body.batchId || body.test.batchId || "").trim();
       if (cleanBatchId) {
         invalidations.push(
+          kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.manifest(cleanBatchId)),
           edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(cleanBatchId)}/manifest`, { method: "GET" }))
         );
       }
@@ -1876,11 +1996,13 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const testId = decodeURIComponent(adminCatalogDeleteMatch[1]).trim().slice(0, 180);
       const batchId = (url.searchParams.get("batchId") || "").trim();
       const res = await deleteCatalogTestFromD1(env.ELEVATE_DB, testId, batchId);
-      const invalidations: Promise<boolean>[] = [
+      const invalidations: Promise<unknown>[] = [
+        kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.test(testId)),
         edgeCache.delete(new Request(`${url.origin}/api/catalog/tests/${encodeURIComponent(testId)}`, { method: "GET" })),
       ];
       if (batchId) {
         invalidations.push(
+          kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.manifest(batchId)),
           edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`, { method: "GET" }))
         );
       }
@@ -1892,11 +2014,16 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     if (storefrontMatch && request.method === "GET") {
       const instituteId = decodeURIComponent(storefrontMatch[1]).trim().slice(0, 128);
       if (!instituteId) return jsonResponse({ error: "Invalid instituteId." }, 400, corsHeaders);
-      return serveCachedJson(
-        `${url.origin}/api/storefront/${encodeURIComponent(instituteId)}`,
-        60,
-        () => getStorefrontOverrideFromD1(env.ELEVATE_DB, instituteId)
-      );
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/storefront/${encodeURIComponent(instituteId)}`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.storefront(instituteId),
+        edgeMaxAgeSeconds: 60,
+        kvCacheTtlSeconds: 180,
+        corsHeaders,
+        ctx,
+        originLoader: () => getStorefrontOverrideFromD1(env.ELEVATE_DB, instituteId),
+      });
     }
 
     const adminStorefrontMatch = pathname.match(/^\/api\/admin\/storefront\/([^/]+)$/);
@@ -1926,31 +2053,51 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         storePage: body?.storePage,
         updatedBy: body?.updatedBy || auth.user.email || "",
       });
-      await edgeCache
-        .delete(new Request(`${url.origin}/api/storefront/${encodeURIComponent(instituteId)}`, { method: "GET" }))
-        .catch(() => {});
+      await Promise.all([
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.storefront(instituteId), saved),
+        edgeCache.delete(new Request(`${url.origin}/api/storefront/${encodeURIComponent(instituteId)}`, { method: "GET" })),
+      ]).catch(() => {});
       return jsonResponse({ ok: true, override: saved }, 200, corsHeaders);
     }
 
     if (pathname === "/api/announcements" && request.method === "GET") {
-      return serveCachedJson(
-        `${url.origin}/api/announcements`,
-        60,
-        async () => (await getAnnouncementsFromD1(env.ELEVATE_DB, "global")) || { list: [], deletedIds: [], updatedAt: "" }
-      );
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/announcements`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.announcements,
+        edgeMaxAgeSeconds: 60,
+        kvCacheTtlSeconds: 120,
+        corsHeaders,
+        ctx,
+        originLoader: async () =>
+          (await getAnnouncementsFromD1(env.ELEVATE_DB, "global")) || {
+            list: [],
+            deletedIds: [],
+            updatedAt: "",
+          },
+      });
     }
 
     if (pathname === "/api/bootstrap/public" && request.method === "GET") {
-      return serveCachedJson(`${url.origin}/api/bootstrap/public`, 60, async () => {
-        const [announcements, config] = await Promise.all([
-          getAnnouncementsFromD1(env.ELEVATE_DB, "global"),
-          getPublicConfigFromD1(env.ELEVATE_DB, "global"),
-        ]);
-        return {
-          announcements: announcements || { list: [], deletedIds: [], updatedAt: "" },
-          config: config || null,
-          updatedAt: config?.updatedAt || announcements?.updatedAt || new Date().toISOString(),
-        };
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/bootstrap/public`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.bootstrapPublic,
+        edgeMaxAgeSeconds: 60,
+        kvCacheTtlSeconds: 120,
+        corsHeaders,
+        ctx,
+        originLoader: async () => {
+          const [announcements, config] = await Promise.all([
+            getAnnouncementsFromD1(env.ELEVATE_DB, "global"),
+            getPublicConfigFromD1(env.ELEVATE_DB, "global"),
+          ]);
+          return {
+            announcements: announcements || { list: [], deletedIds: [], updatedAt: "" },
+            config: config || null,
+            updatedAt: config?.updatedAt || announcements?.updatedAt || new Date().toISOString(),
+          };
+        },
       });
     }
 
@@ -1980,7 +2127,10 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         studentFeatureAccess: body?.studentFeatureAccess,
         catalogMetaUpdatedAt: body?.catalogMetaUpdatedAt,
       });
-      await edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })).catch(() => {});
+      await Promise.all([
+        kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.bootstrapPublic),
+        edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })),
+      ]).catch(() => {});
       return jsonResponse({ ok: true, config: saved }, 200, corsHeaders);
     }
 
@@ -1989,11 +2139,16 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const batchId = decodeURIComponent(batchCurriculumMatch[1]).trim().slice(0, 128);
       if (!batchId) return jsonResponse({ error: "Invalid batchId." }, 400, corsHeaders);
       const guestOnly = url.searchParams.get("guestOnly") === "1";
-      return serveCachedJson(
-        `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? "1" : "0"}`,
-        60,
-        () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, guestOnly)
-      );
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? "1" : "0"}`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.curriculum(batchId, guestOnly),
+        edgeMaxAgeSeconds: 60,
+        kvCacheTtlSeconds: 120,
+        corsHeaders,
+        ctx,
+        originLoader: () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, guestOnly),
+      });
     }
 
     const adminCurriculumMatch = pathname.match(/^\/api\/admin\/catalog\/batches\/([^/]+)\/curriculum$/);
@@ -2024,6 +2179,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         curriculumRevision: body?.curriculumRevision,
       });
       await Promise.all([
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.curriculum(batchId, false), saved),
+        kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.curriculum(batchId, true)),
         edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=0`, { method: "GET" })),
         edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=1`, { method: "GET" })),
       ]).catch(() => {});
@@ -2053,6 +2210,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         deletedIds: Array.isArray(body?.deletedIds) ? body.deletedIds : [],
       });
       await Promise.all([
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.announcements, saved),
+        kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.bootstrapPublic),
         edgeCache.delete(new Request(`${url.origin}/api/announcements`, { method: "GET" })),
         edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })),
       ]).catch(() => {});

@@ -426,6 +426,65 @@ export async function cfPutBatchManifest(
   return res.ok;
 }
 
+export async function cfFetchPublishedCatalog(): Promise<{
+  tests: Record<string, any>;
+  publishedIds: string[];
+  updatedAt: string;
+} | null> {
+  const res = await cfRequest<{
+    tests: Record<string, any>;
+    publishedIds: string[];
+    updatedAt: string;
+  }>('/api/catalog/published', { method: 'GET' }, { includeAuthIfAvailable: false, timeoutMs: 8000 });
+  return res.ok && res.data && typeof res.data.tests === 'object' ? res.data : null;
+}
+
+export async function cfPublishMasterCatalogEntry(
+  test: Record<string, unknown>,
+  workspaceId?: string
+): Promise<boolean> {
+  if (!test?.id) return false;
+  const res = await cfRequest(
+    '/api/admin/catalog/published',
+    {
+      method: 'POST',
+      body: JSON.stringify({ test, workspaceId }),
+    },
+    { requireAuth: true, timeoutMs: 12000 }
+  );
+  return res.ok;
+}
+
+export async function cfSeedPublishedCatalog(
+  tests: Record<string, unknown>[],
+  workspaceId?: string
+): Promise<boolean> {
+  if (!tests.length) return true;
+  const res = await cfRequest(
+    '/api/admin/catalog/published/seed',
+    {
+      method: 'POST',
+      body: JSON.stringify({ tests, workspaceId }),
+    },
+    { requireAuth: true, timeoutMs: 12000 }
+  );
+  return res.ok;
+}
+
+export async function cfDeletePublishedCatalogEntry(
+  testId: string,
+  workspaceId?: string
+): Promise<boolean> {
+  if (!testId) return false;
+  const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+  const res = await cfRequest(
+    `/api/admin/catalog/published/${encodeURIComponent(testId)}${qs}`,
+    { method: 'DELETE' },
+    { requireAuth: true }
+  );
+  return res.ok;
+}
+
 export async function cfFetchCatalogTest<T = any>(testId: string): Promise<T | null> {
   if (!testId) return null;
   const res = await cfRequest<T>(

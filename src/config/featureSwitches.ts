@@ -20,6 +20,8 @@ export const FEATURE_SWITCHES = {
   CLOUDFLARE_REMEDIAL_D1: true,
   /** Offload public question catalogs, batch manifests, storefront & announcements to Cloudflare D1 + Edge Cache */
   CLOUDFLARE_CATALOGS_D1: true,
+  /** Offload global published master test catalog (MASTER_CATALOG) to Cloudflare Workers KV + Edge Cache */
+  CLOUDFLARE_PUBLISHED_CATALOG_KV: true,
 } as const;
 
 export type FeatureSwitchKey = keyof typeof FEATURE_SWITCHES;

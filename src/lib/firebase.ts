@@ -333,9 +333,11 @@ export const auth = (() => {
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
-googleProvider.addScope('https://www.googleapis.com/auth/drive');
-googleProvider.addScope('https://www.googleapis.com/auth/drive.appdata');
-googleProvider.addScope('https://www.googleapis.com/auth/documents');
+
+export const googleDriveProvider = new GoogleAuthProvider();
+googleDriveProvider.setCustomParameters({ prompt: 'select_account' });
+googleDriveProvider.addScope('https://www.googleapis.com/auth/drive.file');
+googleDriveProvider.addScope('https://www.googleapis.com/auth/drive.appdata');
 
 // ============================================================================
 // METHOD 1: GOOGLE IDENTITY SERVICES (GIS) CONTINUOUS SILENT REFRESH ENGINE
@@ -345,8 +347,9 @@ export const GOOGLE_OAUTH_CLIENT_ID: string =
   (firebaseConfig as any).oAuthClientId ||
   '649642031919-tmtgoi10dbdq6jka2662pqdrnkdkpp9s.apps.googleusercontent.com';
 
+// Strictly non-sensitive per-app scopes (read/write only app-created Drive/Docs files & hidden appDataFolder)
 export const GOOGLE_DRIVE_SCOPES =
-  'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/documents';
+  'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata';
 
 let cachedAccessToken: string | null = null;
 let gisScriptLoadingPromise: Promise<boolean> | null = null;
@@ -834,10 +837,21 @@ export async function connectGoogleDrive(preferredEmail?: string): Promise<strin
       }
 
       // 3. User is not signed in to Firebase (or GIS is missing from environment).
-      // Fire the Firebase Auth Google Popup (a single popup handling both Auth & Drive scopes).
-      const signedInUser = await signInWithGoogle();
-      if (signedInUser) {
-        return getCachedGoogleAccessToken(signedInUser.uid);
+      // Fire the Firebase Auth Google Drive Popup with per-app Drive scopes (`drive.file` + `drive.appdata`).
+      try {
+        const result = await signInWithPopup(auth, googleDriveProvider);
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        if (credential?.accessToken && result.user) {
+          setCachedGoogleAccessToken(credential.accessToken, result.user.uid, 3600, result.user.email);
+          initGoogleDriveAutoRefreshDaemon();
+          syncUserProfile(result.user).catch(() => {});
+          return credential.accessToken;
+        }
+      } catch {
+        const signedInUser = await signInWithGoogle();
+        if (signedInUser) {
+          return getCachedGoogleAccessToken(signedInUser.uid);
+        }
       }
       return null;
     } finally {
