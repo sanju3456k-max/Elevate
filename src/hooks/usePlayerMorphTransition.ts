@@ -17,9 +17,15 @@ interface UsePlayerMorphOptions {
   onDismiss?: () => void;
 }
 
-const MORPH_DURATION_MS = 320;
-const MORPH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const MORPH_DURATION_MS = 340;
+const MORPH_EASE = 'var(--elevate-spring-ease, cubic-bezier(0.22, 1, 0.36, 1))';
 const INTERACTIVE_SELECTOR = 'button, a, input, textarea, select, [role="button"]';
+
+function parseRgbChannels(bg: string): [number, number, number] | null {
+  const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined') return true;
@@ -76,6 +82,7 @@ export function usePlayerMorphTransition({
     vy: number;
     axis: 'none' | 'y-down' | 'y-up' | 'x-dismiss';
     wasMinimized: boolean;
+    hostRgb: [number, number, number] | null;
   }>({
     active: false,
     pointerId: null,
@@ -87,6 +94,7 @@ export function usePlayerMorphTransition({
     vy: 0,
     axis: 'none',
     wasMinimized: false,
+    hostRgb: null,
   });
   const suppressClickUntilRef = useRef<number>(0);
 
@@ -226,11 +234,12 @@ export function usePlayerMorphTransition({
     isMorphingRef.current = true;
     setIsMorphing(true);
 
-    // Prevent outer host from clipping or flashing an empty dock box during flight
+    // Prevent outer host from clipping or flashing an opaque backdrop during flight
     if (host) {
       host.style.overflow = 'visible';
+      host.style.transition = 'none';
+      host.style.backgroundColor = 'transparent';
       if (isMinimized) {
-        host.style.backgroundColor = 'transparent';
         host.style.boxShadow = 'none';
       }
     }
@@ -241,7 +250,7 @@ export function usePlayerMorphTransition({
     stage.style.willChange = 'transform';
     stage.style.zIndex = '60';
     stage.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
-    stage.style.borderRadius = isMinimized ? '0px' : '16px';
+    stage.style.borderRadius = isMinimized ? '0px' : `${Math.min(48, Math.round(16 / Math.max(0.25, sx)))}px`;
 
     const sheet = sheetRef.current;
     const secondary = secondarySheetRef.current;
@@ -266,33 +275,30 @@ export function usePlayerMorphTransition({
     void stage.offsetWidth;
 
     const r1 = requestAnimationFrame(() => {
-      const r2 = requestAnimationFrame(() => {
-        if (!stage) return;
-        stage.style.transition = `transform ${MORPH_DURATION_MS}ms ${MORPH_EASE}, border-radius ${MORPH_DURATION_MS}ms ${MORPH_EASE}`;
-        stage.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
-        stage.style.borderRadius = '';
+      if (!stage) return;
+      stage.style.transition = `transform ${MORPH_DURATION_MS}ms ${MORPH_EASE}, border-radius ${MORPH_DURATION_MS}ms ${MORPH_EASE}`;
+      stage.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
+      stage.style.borderRadius = '';
 
-        if (isMinimized && host) {
-          host.style.transition = `background-color ${MORPH_DURATION_MS}ms ease-out`;
-          host.style.backgroundColor = '';
-          host.style.boxShadow = '';
-        }
+      if (host) {
+        host.style.transition = `background-color ${Math.round(MORPH_DURATION_MS * 0.85)}ms ease-out`;
+        host.style.backgroundColor = '';
+        host.style.boxShadow = '';
+      }
 
-        if (!isMinimized) {
-          [sheet, secondary].forEach((panel) => {
-            if (!panel) return;
-            panel.style.transition = `transform ${MORPH_DURATION_MS}ms ${MORPH_EASE}, opacity 240ms ease-out`;
-            panel.style.opacity = '1';
-            panel.style.transform = 'translate3d(0, 0, 0)';
-          });
-        }
-        if (isMinimized && miniStrip) {
-          miniStrip.style.transition = `opacity 200ms ease-out 110ms, transform 220ms ${MORPH_EASE} 90ms`;
-          miniStrip.style.opacity = '1';
-          miniStrip.style.transform = 'translate3d(0, 0, 0)';
-        }
-      });
-      rafIdsRef.current.push(r2);
+      if (!isMinimized) {
+        [sheet, secondary].forEach((panel) => {
+          if (!panel) return;
+          panel.style.transition = `transform ${MORPH_DURATION_MS}ms ${MORPH_EASE}, opacity 240ms ease-out 40ms`;
+          panel.style.opacity = '1';
+          panel.style.transform = 'translate3d(0, 0, 0)';
+        });
+      }
+      if (isMinimized && miniStrip) {
+        miniStrip.style.transition = `opacity 200ms ease-out 110ms, transform 220ms ${MORPH_EASE} 90ms`;
+        miniStrip.style.opacity = '1';
+        miniStrip.style.transform = 'translate3d(0, 0, 0)';
+      }
     });
     rafIdsRef.current.push(r1);
 
@@ -330,6 +336,7 @@ export function usePlayerMorphTransition({
       if (targetEl?.closest(INTERACTIVE_SELECTOR)) return;
 
       captureBeforeTransition();
+      const computedBg = hostRef.current ? window.getComputedStyle(hostRef.current).backgroundColor : '';
       dragStateRef.current = {
         active: true,
         pointerId: e.pointerId,
@@ -341,6 +348,7 @@ export function usePlayerMorphTransition({
         vy: 0,
         axis: 'none',
         wasMinimized: isMinimized,
+        hostRgb: parseRgbChannels(computedBg),
       };
     },
     [isDisabled, isMinimized, captureBeforeTransition]
@@ -406,6 +414,11 @@ export function usePlayerMorphTransition({
         });
         if (host) {
           host.style.overflow = 'visible';
+          if (ds.hostRgb) {
+            const [r, g, b] = ds.hostRgb;
+            host.style.transition = 'none';
+            host.style.backgroundColor = `rgba(${r}, ${g}, ${b}, ${Math.max(0.08, 1 - p * 0.88).toFixed(3)})`;
+          }
         }
       } else if (ds.axis === 'y-up' && host) {
         const clampedUp = Math.min(0, Math.max(-180, dy));
@@ -454,6 +467,10 @@ export function usePlayerMorphTransition({
           });
           onMinimize();
           return;
+        }
+        if (host) {
+          host.style.transition = 'background-color 240ms ease-out';
+          host.style.backgroundColor = '';
         }
         if (stage) {
           stage.style.transition = `transform 260ms ${MORPH_EASE}, border-radius 260ms ${MORPH_EASE}`;

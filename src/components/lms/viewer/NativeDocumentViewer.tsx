@@ -351,20 +351,47 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
     active: boolean;
     startDist: number;
     startZoom: number;
-    startContentX: number;
-    startContentY: number;
+    startLocalX: number;
+    startLocalY: number;
+    startOriginX: number;
+    startOriginY: number;
     startScrollLeft: number;
     startScrollTop: number;
     lastNextZoom: number;
     lastClientX: number;
     lastClientY: number;
   } | null>(null);
+  const awaitingImgPinchReleaseRef = useRef<boolean>(false);
   const imgLastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
   const imgTapOriginRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const imgLastTouchDoubleTapAtRef = useRef<number>(0);
   const imgScrollRef = useRef<HTMLDivElement | null>(null);
   const imgZoomRef = useRef<number>(imageZoom);
   imgZoomRef.current = imageZoom;
+  const imgZoomMorphCleanupRef = useRef<(() => void) | null>(null);
+
+  const cancelImgZoomMorph = useCallback(() => {
+    if (imgZoomMorphCleanupRef.current) {
+      imgZoomMorphCleanupRef.current();
+      imgZoomMorphCleanupRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => cancelImgZoomMorph();
+  }, [cancelImgZoomMorph]);
+
+  const prefersReducedMotion = () => {
+    if (typeof window === 'undefined') return true;
+    if (
+      document.documentElement.classList.contains('lean-mode') ||
+      document.body?.classList.contains('lean-mode')
+    ) {
+      return true;
+    }
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  };
+
   const imgPendingAnchorRef = useRef<{
     prevZoom: number;
     nextZoom: number;
@@ -372,22 +399,56 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
     relY: number;
     fx: number;
     fy: number;
+    animate?: boolean;
+    beforeRect?: { left: number; top: number; width: number; height: number } | null;
   } | null>(null);
 
   const applyAnchoredImageZoom = useCallback(
-    (nextZoom: number, clientX?: number, clientY?: number, overrideContentX?: number, overrideContentY?: number) => {
+    (
+      nextZoom: number,
+      clientX?: number,
+      clientY?: number,
+      options?: {
+        animate?: boolean;
+        overrideFx?: number;
+        overrideFy?: number;
+        overrideRelX?: number;
+        overrideRelY?: number;
+      }
+    ) => {
+      cancelImgZoomMorph();
       const el = imgScrollRef.current;
       const contentEl = imgContentRef.current;
       const prevZoom = imgZoomRef.current;
       if (el && contentEl && Math.abs(nextZoom - prevZoom) > 0.001) {
         const elRect = el.getBoundingClientRect();
         const contentRect = contentEl.getBoundingClientRect();
-        const relX = clientX !== undefined ? clientX - elRect.left : elRect.width / 2;
-        const relY = clientY !== undefined ? clientY - elRect.top : elRect.height / 2;
-        const localX = overrideContentX !== undefined ? overrideContentX : (clientX !== undefined ? clientX : elRect.left + elRect.width / 2) - contentRect.left;
-        const localY = overrideContentY !== undefined ? overrideContentY : (clientY !== undefined ? clientY : elRect.top + elRect.height / 2) - contentRect.top;
-        const fx = contentRect.width > 0 ? Math.max(0, Math.min(1, localX / contentRect.width)) : 0.5;
-        const fy = contentRect.height > 0 ? Math.max(0, Math.min(1, localY / contentRect.height)) : 0.5;
+        const relX =
+          options?.overrideRelX !== undefined
+            ? options.overrideRelX
+            : clientX !== undefined
+            ? clientX - elRect.left
+            : elRect.width / 2;
+        const relY =
+          options?.overrideRelY !== undefined
+            ? options.overrideRelY
+            : clientY !== undefined
+            ? clientY - elRect.top
+            : elRect.height / 2;
+        const localX = (clientX !== undefined ? clientX : elRect.left + elRect.width / 2) - contentRect.left;
+        const localY = (clientY !== undefined ? clientY : elRect.top + elRect.height / 2) - contentRect.top;
+        const fx =
+          options?.overrideFx !== undefined
+            ? options.overrideFx
+            : contentRect.width > 0
+            ? Math.max(0, Math.min(1, localX / contentRect.width))
+            : 0.5;
+        const fy =
+          options?.overrideFy !== undefined
+            ? options.overrideFy
+            : contentRect.height > 0
+            ? Math.max(0, Math.min(1, localY / contentRect.height))
+            : 0.5;
         imgPendingAnchorRef.current = {
           prevZoom,
           nextZoom,
@@ -395,11 +456,20 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
           relY,
           fx,
           fy,
+          animate: options?.animate,
+          beforeRect: options?.animate
+            ? {
+                left: contentRect.left,
+                top: contentRect.top,
+                width: contentRect.width,
+                height: contentRect.height,
+              }
+            : null,
         };
       }
       setImageZoom(nextZoom);
     },
-    []
+    [cancelImgZoomMorph]
   );
 
   useLayoutEffect(() => {
@@ -410,6 +480,53 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
     imgPendingAnchorRef.current = null;
     el.scrollLeft = Math.max(0, contentEl.offsetLeft + anchor.fx * contentEl.offsetWidth - anchor.relX);
     el.scrollTop = Math.max(0, contentEl.offsetTop + anchor.fy * contentEl.offsetHeight - anchor.relY);
+
+    if (anchor.animate && anchor.beforeRect && !prefersReducedMotion()) {
+      const afterRect = contentEl.getBoundingClientRect();
+      const sx = anchor.beforeRect.width / Math.max(1, afterRect.width);
+      const sy = anchor.beforeRect.height / Math.max(1, afterRect.height);
+      if (Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01) {
+        const tx = anchor.beforeRect.left - afterRect.left;
+        const ty = anchor.beforeRect.top - afterRect.top;
+        contentEl.style.transition = 'none';
+        contentEl.style.transformOrigin = '0 0';
+        contentEl.style.willChange = 'transform';
+        contentEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sx}, ${sy})`;
+        void contentEl.offsetWidth;
+
+        let cleaned = false;
+        let timerId: number | null = null;
+        let rafId = 0;
+        const cleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
+          cancelAnimationFrame(rafId);
+          if (timerId !== null) window.clearTimeout(timerId);
+          contentEl.removeEventListener('transitionend', onEnd);
+          contentEl.style.transition = '';
+          contentEl.style.transform = '';
+          contentEl.style.transformOrigin = '';
+          contentEl.style.willChange = '';
+          if (imgZoomMorphCleanupRef.current === cleanup) {
+            imgZoomMorphCleanupRef.current = null;
+          }
+        };
+        const onEnd = (ev: TransitionEvent) => {
+          if (ev.target === contentEl && ev.propertyName === 'transform') {
+            cleanup();
+          }
+        };
+        imgZoomMorphCleanupRef.current = cleanup;
+        contentEl.addEventListener('transitionend', onEnd);
+
+        rafId = requestAnimationFrame(() => {
+          contentEl.style.transition =
+            'transform 260ms var(--elevate-spring-ease, cubic-bezier(0.22, 1, 0.36, 1))';
+          contentEl.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
+        });
+        timerId = window.setTimeout(cleanup, 320);
+      }
+    }
   }, [imageZoom]);
 
   useEffect(() => {
@@ -424,12 +541,12 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
     return () => ro.disconnect();
   }, [isOpen, detectedKind]);
 
-  // Non-passive touchstart & touchmove listeners so 2-finger pinch cancels native scroll on Android WebView
+  // Non-passive touchstart & touchmove listeners so 2-finger pinch cancels native scroll on Android WebView & iOS
   useEffect(() => {
     const el = imgScrollRef.current;
     if (!el) return;
     const preventPinchScroll = (ev: TouchEvent) => {
-      if (ev.touches.length >= 2) {
+      if (ev.touches.length >= 2 || imgPinchStateRef.current?.active || awaitingImgPinchReleaseRef.current) {
         ev.preventDefault();
       }
     };
@@ -475,40 +592,51 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
     imgPanRef.current.active = false;
   }, []);
 
-  const handleImageTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 1) {
-      imgTapOriginRef.current = {
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY,
-        moved: false,
-      };
-    } else {
-      imgTapOriginRef.current = null;
-    }
-    if (e.touches.length === 2 && imgScrollRef.current && imgContentRef.current) {
-      const el = imgScrollRef.current;
-      const elRect = el.getBoundingClientRect();
-      const contentRect = imgContentRef.current.getBoundingClientRect();
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-      imgPinchStateRef.current = {
-        active: true,
-        startDist: Math.max(1, Math.hypot(dx, dy)),
-        startZoom: imgZoomRef.current,
-        startContentX: midX - contentRect.left,
-        startContentY: midY - contentRect.top,
-        startScrollLeft: contentRect.left - elRect.left,
-        startScrollTop: contentRect.top - elRect.top,
-        lastNextZoom: imgZoomRef.current,
-        lastClientX: midX,
-        lastClientY: midY,
-      };
-    }
-  }, []);
+  const handleImageTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (e.touches.length === 1 && !awaitingImgPinchReleaseRef.current) {
+        imgTapOriginRef.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          moved: false,
+        };
+      } else {
+        imgTapOriginRef.current = null;
+      }
+      if (e.touches.length === 2 && imgScrollRef.current && imgContentRef.current) {
+        cancelImgZoomMorph();
+        awaitingImgPinchReleaseRef.current = false;
+        const el = imgScrollRef.current;
+        const elRect = el.getBoundingClientRect();
+        const contentRect = imgContentRef.current.getBoundingClientRect();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        imgPinchStateRef.current = {
+          active: true,
+          startDist: Math.max(1, Math.hypot(dx, dy)),
+          startZoom: imgZoomRef.current,
+          startLocalX: midX - contentRect.left,
+          startLocalY: midY - contentRect.top,
+          startOriginX: contentRect.left - elRect.left,
+          startOriginY: contentRect.top - elRect.top,
+          startScrollLeft: el.scrollLeft,
+          startScrollTop: el.scrollTop,
+          lastNextZoom: imgZoomRef.current,
+          lastClientX: midX,
+          lastClientY: midY,
+        };
+      }
+    },
+    [cancelImgZoomMorph]
+  );
 
   const handleImageTouchMove = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    if (awaitingImgPinchReleaseRef.current && e.touches.length < 2) {
+      e.preventDefault();
+      return;
+    }
     if (e.touches.length === 1 && imgTapOriginRef.current && !imgTapOriginRef.current.moved) {
       const dx = e.touches[0].clientX - imgTapOriginRef.current.x;
       const dy = e.touches[0].clientY - imgTapOriginRef.current.y;
@@ -534,11 +662,28 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
       const curRelX = midX - rect.left;
       const curRelY = midY - rect.top;
 
-      let tx = curRelX - ps.startScrollLeft - relScale * ps.startContentX;
-      const ty = curRelY - ps.startScrollTop - relScale * ps.startContentY;
+      const curOriginX = ps.startOriginX - (el.scrollLeft - ps.startScrollLeft);
+      const curOriginY = ps.startOriginY - (el.scrollTop - ps.startScrollTop);
+
+      let tx = curRelX - curOriginX - relScale * ps.startLocalX;
+      let ty = curRelY - curOriginY - relScale * ps.startLocalY;
+
       const scaledW = contentEl.offsetWidth * relScale;
       if (scaledW >= el.clientWidth) {
-        tx = Math.min(0, Math.max(el.clientWidth - scaledW, tx));
+        const minTx = el.clientWidth - scaledW - curOriginX;
+        const maxTx = -curOriginX;
+        tx = Math.min(maxTx, Math.max(minTx, tx));
+      } else {
+        tx = (el.clientWidth - scaledW) / 2 - curOriginX;
+      }
+
+      const scaledH = contentEl.offsetHeight * relScale;
+      if (scaledH >= el.clientHeight) {
+        const minTy = el.clientHeight - scaledH - curOriginY;
+        const maxTy = -curOriginY;
+        ty = Math.min(maxTy, Math.max(minTy, ty));
+      } else {
+        ty = (el.clientHeight - scaledH) / 2 - curOriginY;
       }
 
       contentEl.style.transformOrigin = '0 0';
@@ -556,33 +701,77 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
       const ps = imgPinchStateRef.current;
       if (e.touches.length < 2 && ps?.active) {
         imgPinchStateRef.current = null;
-        if (imgContentRef.current) {
-          imgContentRef.current.style.transform = '';
-          imgContentRef.current.style.transformOrigin = '';
-          imgContentRef.current.style.willChange = '';
+        awaitingImgPinchReleaseRef.current = e.touches.length > 0;
+        const el = imgScrollRef.current;
+        const contentEl = imgContentRef.current;
+
+        let measuredFx = 0.5;
+        let measuredFy = 0.5;
+        let probeRelX = 0;
+        let probeRelY = 0;
+
+        if (el && contentEl) {
+          const elRect = el.getBoundingClientRect();
+          const contentRect = contentEl.getBoundingClientRect();
+          probeRelX = elRect.width / 2;
+          probeRelY = elRect.height / 2;
+          const probeX = elRect.left + probeRelX;
+          const probeY = elRect.top + probeRelY;
+          if (contentRect.width > 0 && contentRect.height > 0) {
+            measuredFx = Math.max(0, Math.min(1, (probeX - contentRect.left) / contentRect.width));
+            measuredFy = Math.max(0, Math.min(1, (probeY - contentRect.top) / contentRect.height));
+          }
+
+          contentEl.style.transform = '';
+          contentEl.style.transformOrigin = '';
+          contentEl.style.willChange = '';
+
+          if (Math.abs(ps.lastNextZoom - imgZoomRef.current) <= 0.001) {
+            if (imgZoomRef.current > 1.02) {
+              el.scrollLeft = Math.max(0, contentEl.offsetLeft + measuredFx * contentEl.offsetWidth - probeRelX);
+              el.scrollTop = Math.max(0, contentEl.offsetTop + measuredFy * contentEl.offsetHeight - probeRelY);
+            }
+            return;
+          }
         }
-        applyAnchoredImageZoom(ps.lastNextZoom, ps.lastClientX, ps.lastClientY, ps.startContentX, ps.startContentY);
+
+        applyAnchoredImageZoom(ps.lastNextZoom, ps.lastClientX, ps.lastClientY, {
+          animate: false,
+          overrideFx: measuredFx,
+          overrideFy: measuredFy,
+          overrideRelX: probeRelX,
+          overrideRelY: probeRelY,
+        });
         return;
       }
-      if (e.touches.length === 0 && e.changedTouches.length === 1) {
-        const tapOrigin = imgTapOriginRef.current;
-        imgTapOriginRef.current = null;
-        if (tapOrigin?.moved) {
+
+      if (e.touches.length === 0) {
+        if (awaitingImgPinchReleaseRef.current) {
+          awaitingImgPinchReleaseRef.current = false;
+          imgTapOriginRef.current = null;
           imgLastTapRef.current = { time: 0, x: 0, y: 0 };
           return;
         }
-        const t = e.changedTouches[0];
-        const now = Date.now();
-        const prev = imgLastTapRef.current;
-        const tapDist = Math.hypot(t.clientX - prev.x, t.clientY - prev.y);
-        if (now - prev.time < 320 && tapDist < 56) {
-          e.preventDefault();
-          imgLastTouchDoubleTapAtRef.current = now;
-          const nextZoom = imgZoomRef.current > 1.15 ? 1.0 : 2.25;
-          applyAnchoredImageZoom(nextZoom, t.clientX, t.clientY);
-          imgLastTapRef.current = { time: 0, x: 0, y: 0 };
-        } else {
-          imgLastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+        if (e.changedTouches.length === 1) {
+          const tapOrigin = imgTapOriginRef.current;
+          imgTapOriginRef.current = null;
+          if (tapOrigin?.moved) {
+            imgLastTapRef.current = { time: 0, x: 0, y: 0 };
+            return;
+          }
+          const t = e.changedTouches[0];
+          const now = Date.now();
+          const prev = imgLastTapRef.current;
+          const tapDist = Math.hypot(t.clientX - prev.x, t.clientY - prev.y);
+          if (now - prev.time < 320 && tapDist < 56) {
+            e.preventDefault();
+            imgLastTouchDoubleTapAtRef.current = now;
+            const nextZoom = imgZoomRef.current > 1.15 ? 1.0 : 2.25;
+            applyAnchoredImageZoom(nextZoom, t.clientX, t.clientY, { animate: true });
+            imgLastTapRef.current = { time: 0, x: 0, y: 0 };
+          } else {
+            imgLastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+          }
         }
       }
     },
@@ -1060,26 +1249,33 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
     };
   }, [isOpen, theme]);
 
-  if (!isOpen || !currentItem) return null;
+  const reducedMotion = prefersReducedMotion();
 
   return (
     <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.18 }}
-        className={`fixed inset-0 z-50 flex flex-col select-none overflow-hidden ${themeClasses.wrapper}`}
-        onPointerDown={revealControls}
-        onTouchStart={revealControls}
-        onMouseMove={revealControls}
-        onScrollCapture={revealControls}
-        onWheel={revealControls}
-        style={{
-          paddingTop: 'var(--android-status-bar-height, 0px)',
-          paddingBottom: 'var(--android-cutout-bottom, 0px)',
-        }}
-      >
+      {isOpen && currentItem && (
+        <motion.div
+          key="native-document-viewer-modal"
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, transform: 'translate3d(0, 14px, 0) scale3d(0.965, 0.965, 1)' }}
+          animate={reducedMotion ? { opacity: 1 } : { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, transform: 'translate3d(0, 10px, 0) scale3d(0.975, 0.975, 1)' }}
+          transition={
+            reducedMotion
+              ? { duration: 0.12 }
+              : { type: 'spring', stiffness: 440, damping: 34, mass: 0.8 }
+          }
+          className={`fixed inset-0 z-50 flex flex-col select-none overflow-hidden ${themeClasses.wrapper}`}
+          onPointerDown={revealControls}
+          onTouchStart={revealControls}
+          onMouseMove={revealControls}
+          onScrollCapture={revealControls}
+          onWheel={revealControls}
+          style={{
+            paddingTop: 'var(--android-status-bar-height, 0px)',
+            paddingBottom: 'var(--android-cutout-bottom, 0px)',
+            willChange: 'transform, opacity',
+          }}
+        >
         {/* ========================================================= */}
         {/* 1. FLOATING CORNER THEME DROPDOWN DOCK (AUTO-HIDES IN 2S) */}
         {/* ========================================================= */}
@@ -1279,6 +1475,7 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
               onTouchStart={handleImageTouchStart}
               onTouchMove={handleImageTouchMove}
               onTouchEnd={handleImageTouchEnd}
+              onTouchCancel={handleImageTouchEnd}
               onMouseDown={handleImageMouseDown}
               onMouseMove={handleImageMouseMove}
               onMouseUp={handleImageMouseUp}
@@ -1286,7 +1483,7 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
               onDoubleClick={(e) => {
                 if (Date.now() - imgLastTouchDoubleTapAtRef.current < 500) return;
                 const nextZoom = imgZoomRef.current > 1.15 ? 1.0 : 2.25;
-                applyAnchoredImageZoom(nextZoom, e.clientX, e.clientY);
+                applyAnchoredImageZoom(nextZoom, e.clientX, e.clientY, { animate: true });
               }}
               onWheel={(e) => {
                 if (e.ctrlKey || e.metaKey) {
@@ -1365,7 +1562,8 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
           )}
 
         </main>
-      </motion.div>
+        </motion.div>
+      )}
     </AnimatePresence>
   );
 };

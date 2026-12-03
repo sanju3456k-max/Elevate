@@ -305,26 +305,53 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     };
   }, []);
 
-  // Touch Pinch-to-Zoom (1x to 3x) & Double-Tap Zoom (1x <-> 2x)
+  // Touch Pinch-to-Zoom (1x to 3x) & Double-Tap Zoom (1x <-> 2.25x)
   // Uses 60fps GPU CSS transform during active pinch, then commits crisp PDF.js render ONCE on touchend.
   const pdfContentRef = useRef<HTMLDivElement | null>(null);
   const pinchStateRef = useRef<{
     active: boolean;
     startDist: number;
     startZoom: number;
-    startContentX: number;
-    startContentY: number;
+    startLocalX: number;
+    startLocalY: number;
+    startOriginX: number;
+    startOriginY: number;
     startScrollLeft: number;
     startScrollTop: number;
     lastNextZoom: number;
     lastClientX: number;
     lastClientY: number;
   } | null>(null);
+  const awaitingPinchReleaseRef = useRef<boolean>(false);
   const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
   const touchTapOriginRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const lastTouchDoubleTapAtRef = useRef<number>(0);
   const zoomRef = useRef<number>(zoom);
   zoomRef.current = zoom;
+
+  const zoomMorphCleanupRef = useRef<(() => void) | null>(null);
+
+  const cancelZoomMorph = useCallback(() => {
+    if (zoomMorphCleanupRef.current) {
+      zoomMorphCleanupRef.current();
+      zoomMorphCleanupRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => cancelZoomMorph();
+  }, [cancelZoomMorph]);
+
+  const prefersReducedMotion = () => {
+    if (typeof window === 'undefined') return true;
+    if (
+      document.documentElement.classList.contains('lean-mode') ||
+      document.body?.classList.contains('lean-mode')
+    ) {
+      return true;
+    }
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  };
 
   const pendingZoomAnchorRef = useRef<{
     prevZoom: number;
@@ -332,31 +359,61 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     relX: number;
     relY: number;
     fx: number;
+    fy: number | null;
     contentY: number;
     pageIndex: number;
+    animate?: boolean;
+    beforePageRect?: { left: number; top: number; width: number; height: number } | null;
   } | null>(null);
 
   const applyAnchoredZoom = useCallback(
-    (nextZoom: number, clientX?: number, clientY?: number, overrideContentX?: number, overrideContentY?: number) => {
+    (
+      nextZoom: number,
+      clientX?: number,
+      clientY?: number,
+      options?: {
+        animate?: boolean;
+        overrideTargetIdx?: number;
+        overrideFx?: number;
+        overrideFy?: number;
+        overrideRelX?: number;
+        overrideRelY?: number;
+      }
+    ) => {
+      cancelZoomMorph();
       const el = scrollContainerRef.current;
       const contentEl = pdfContentRef.current;
       const prevZoom = zoomRef.current;
       if (el && contentEl && Math.abs(nextZoom - prevZoom) > 0.001) {
         const rect = el.getBoundingClientRect();
-        const relX = clientX !== undefined ? clientX - rect.left : rect.width / 2;
-        const relY = clientY !== undefined ? clientY - rect.top : rect.height / 2;
+        const relX =
+          options?.overrideRelX !== undefined
+            ? options.overrideRelX
+            : clientX !== undefined
+            ? clientX - rect.left
+            : rect.width / 2;
+        const relY =
+          options?.overrideRelY !== undefined
+            ? options.overrideRelY
+            : clientY !== undefined
+            ? clientY - rect.top
+            : rect.height / 2;
         const probeY = clientY !== undefined ? clientY : rect.top + rect.height / 2;
         const pageEls = Array.from(contentEl.children) as HTMLElement[];
-        let targetIdx = 0;
-        for (let i = 0; i < pageEls.length; i++) {
-          const r = pageEls[i].getBoundingClientRect();
-          targetIdx = i;
-          if (probeY <= r.bottom) break;
+        let targetIdx = options?.overrideTargetIdx ?? 0;
+        if (options?.overrideTargetIdx === undefined) {
+          for (let i = 0; i < pageEls.length; i++) {
+            const r = pageEls[i].getBoundingClientRect();
+            targetIdx = i;
+            if (probeY <= r.bottom) break;
+          }
         }
         const targetRect = pageEls[targetIdx]?.getBoundingClientRect();
         const probeX = clientX !== undefined ? clientX : rect.left + rect.width / 2;
         const fx =
-          targetRect && targetRect.width > 0
+          options?.overrideFx !== undefined
+            ? options.overrideFx
+            : targetRect && targetRect.width > 0
             ? Math.max(0, Math.min(1, (probeX - targetRect.left) / targetRect.width))
             : 0.5;
         pendingZoomAnchorRef.current = {
@@ -365,13 +422,24 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           relX,
           relY,
           fx,
-          contentY: overrideContentY !== undefined ? overrideContentY : el.scrollTop + relY,
+          fy: options?.overrideFy !== undefined ? options.overrideFy : null,
+          contentY: el.scrollTop + relY,
           pageIndex: targetIdx,
+          animate: options?.animate,
+          beforePageRect:
+            options?.animate && targetRect
+              ? {
+                  left: targetRect.left,
+                  top: targetRect.top,
+                  width: targetRect.width,
+                  height: targetRect.height,
+                }
+              : null,
         };
       }
       setZoom(nextZoom);
     },
-    []
+    [cancelZoomMorph]
   );
 
   useLayoutEffect(() => {
@@ -388,16 +456,74 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       const pageRect = pageEl.getBoundingClientRect();
       const pageLeftInScroll = el.scrollLeft + (pageRect.left - elRect.left);
       el.scrollLeft = Math.max(0, pageLeftInScroll + anchor.fx * pageRect.width - anchor.relX);
+      if (anchor.fy !== null) {
+        const pageTopInScroll = el.scrollTop + (pageRect.top - elRect.top);
+        el.scrollTop = Math.max(0, pageTopInScroll + anchor.fy * pageRect.height - anchor.relY);
+      } else {
+        el.scrollTop = Math.max(0, anchor.contentY * scale - anchor.relY);
+      }
+    } else {
+      el.scrollTop = Math.max(0, anchor.contentY * scale - anchor.relY);
     }
-    el.scrollTop = Math.max(0, anchor.contentY * scale - anchor.relY);
+
+    if (anchor.animate && anchor.beforePageRect && pageEl && !prefersReducedMotion()) {
+      const afterPageRect = pageEl.getBoundingClientRect();
+      const contentRect = contentEl.getBoundingClientRect();
+      const sx = anchor.beforePageRect.width / Math.max(1, afterPageRect.width);
+      const sy = anchor.beforePageRect.height / Math.max(1, afterPageRect.height);
+      if (Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01) {
+        const pageLocalX = afterPageRect.left - contentRect.left;
+        const pageLocalY = afterPageRect.top - contentRect.top;
+        const tx = anchor.beforePageRect.left - contentRect.left - sx * pageLocalX;
+        const ty = anchor.beforePageRect.top - contentRect.top - sy * pageLocalY;
+
+        contentEl.style.transition = 'none';
+        contentEl.style.transformOrigin = '0 0';
+        contentEl.style.willChange = 'transform';
+        contentEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sx}, ${sy})`;
+        void contentEl.offsetWidth;
+
+        let cleaned = false;
+        let timerId: number | null = null;
+        let rafId = 0;
+        const cleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
+          cancelAnimationFrame(rafId);
+          if (timerId !== null) window.clearTimeout(timerId);
+          contentEl.removeEventListener('transitionend', onEnd);
+          contentEl.style.transition = '';
+          contentEl.style.transform = '';
+          contentEl.style.transformOrigin = '';
+          contentEl.style.willChange = '';
+          if (zoomMorphCleanupRef.current === cleanup) {
+            zoomMorphCleanupRef.current = null;
+          }
+        };
+        const onEnd = (ev: TransitionEvent) => {
+          if (ev.target === contentEl && ev.propertyName === 'transform') {
+            cleanup();
+          }
+        };
+        zoomMorphCleanupRef.current = cleanup;
+        contentEl.addEventListener('transitionend', onEnd);
+
+        rafId = requestAnimationFrame(() => {
+          contentEl.style.transition =
+            'transform 260ms var(--elevate-spring-ease, cubic-bezier(0.22, 1, 0.36, 1))';
+          contentEl.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
+        });
+        timerId = window.setTimeout(cleanup, 320);
+      }
+    }
   }, [zoom]);
 
-  // Non-passive touchstart & touchmove listeners so 2-finger pinch actually cancels native scroll on Android WebView
+  // Non-passive touchstart & touchmove listeners so 2-finger pinch actually cancels native scroll on Android WebView & iOS
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
     const preventPinchScroll = (ev: TouchEvent) => {
-      if (ev.touches.length >= 2) {
+      if (ev.touches.length >= 2 || pinchStateRef.current?.active || awaitingPinchReleaseRef.current) {
         ev.preventDefault();
       }
     };
@@ -415,39 +541,50 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     return Math.hypot(dx, dy);
   };
 
-  const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 1) {
-      touchTapOriginRef.current = {
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY,
-        moved: false,
-      };
-    } else {
-      touchTapOriginRef.current = null;
-    }
-    if (e.touches.length === 2 && scrollContainerRef.current) {
-      const el = scrollContainerRef.current;
-      const rect = el.getBoundingClientRect();
-      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-      const relX = midX - rect.left;
-      const relY = midY - rect.top;
-      pinchStateRef.current = {
-        active: true,
-        startDist: Math.max(1, getTouchDistance(e.touches[0], e.touches[1])),
-        startZoom: zoomRef.current,
-        startContentX: el.scrollLeft + relX,
-        startContentY: el.scrollTop + relY,
-        startScrollLeft: el.scrollLeft,
-        startScrollTop: el.scrollTop,
-        lastNextZoom: zoomRef.current,
-        lastClientX: midX,
-        lastClientY: midY,
-      };
-    }
-  }, []);
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (e.touches.length === 1 && !awaitingPinchReleaseRef.current) {
+        touchTapOriginRef.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          moved: false,
+        };
+      } else {
+        touchTapOriginRef.current = null;
+      }
+      if (e.touches.length === 2 && scrollContainerRef.current && pdfContentRef.current) {
+        cancelZoomMorph();
+        awaitingPinchReleaseRef.current = false;
+        const el = scrollContainerRef.current;
+        const contentEl = pdfContentRef.current;
+        const rect = el.getBoundingClientRect();
+        const contentRect = contentEl.getBoundingClientRect();
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        pinchStateRef.current = {
+          active: true,
+          startDist: Math.max(1, getTouchDistance(e.touches[0], e.touches[1])),
+          startZoom: zoomRef.current,
+          startLocalX: midX - contentRect.left,
+          startLocalY: midY - contentRect.top,
+          startOriginX: contentRect.left - rect.left,
+          startOriginY: contentRect.top - rect.top,
+          startScrollLeft: el.scrollLeft,
+          startScrollTop: el.scrollTop,
+          lastNextZoom: zoomRef.current,
+          lastClientX: midX,
+          lastClientY: midY,
+        };
+      }
+    },
+    [cancelZoomMorph]
+  );
 
   const handleTouchMove = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    if (awaitingPinchReleaseRef.current && e.touches.length < 2) {
+      e.preventDefault();
+      return;
+    }
     if (e.touches.length === 1 && touchTapOriginRef.current && !touchTapOriginRef.current.moved) {
       const dx = e.touches[0].clientX - touchTapOriginRef.current.x;
       const dy = e.touches[0].clientY - touchTapOriginRef.current.y;
@@ -471,12 +608,29 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       const curRelX = midX - rect.left;
       const curRelY = midY - rect.top;
 
-      let tx = ps.startScrollLeft + curRelX - relScale * ps.startContentX;
-      const ty = ps.startScrollTop + curRelY - relScale * ps.startContentY;
-      const scaledContentW = contentEl.offsetWidth * relScale;
-      if (scaledContentW >= el.clientWidth) {
-        const minTx = el.clientWidth - scaledContentW;
-        tx = Math.min(0, Math.max(minTx, tx));
+      // Exact screen origin of untransformed contentEl accounting for any scroll offset
+      const curOriginX = ps.startOriginX - (el.scrollLeft - ps.startScrollLeft);
+      const curOriginY = ps.startOriginY - (el.scrollTop - ps.startScrollTop);
+
+      let tx = curRelX - curOriginX - relScale * ps.startLocalX;
+      let ty = curRelY - curOriginY - relScale * ps.startLocalY;
+
+      const scaledW = contentEl.offsetWidth * relScale;
+      if (scaledW >= el.clientWidth) {
+        const minTx = el.clientWidth - scaledW - curOriginX;
+        const maxTx = -curOriginX;
+        tx = Math.min(maxTx, Math.max(minTx, tx));
+      } else {
+        tx = (el.clientWidth - scaledW) / 2 - curOriginX;
+      }
+
+      const scaledH = contentEl.offsetHeight * relScale;
+      if (scaledH >= el.clientHeight) {
+        const minTy = el.clientHeight - scaledH - curOriginY;
+        const maxTy = -curOriginY;
+        ty = Math.min(maxTy, Math.max(minTy, ty));
+      } else {
+        ty = (el.clientHeight - scaledH) / 2 - curOriginY;
       }
 
       contentEl.style.transformOrigin = '0 0';
@@ -494,33 +648,93 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       const ps = pinchStateRef.current;
       if (e.touches.length < 2 && ps?.active) {
         pinchStateRef.current = null;
-        if (pdfContentRef.current) {
-          pdfContentRef.current.style.transform = '';
-          pdfContentRef.current.style.transformOrigin = '';
-          pdfContentRef.current.style.willChange = '';
+        awaitingPinchReleaseRef.current = e.touches.length > 0;
+        const el = scrollContainerRef.current;
+        const contentEl = pdfContentRef.current;
+
+        // Measure the exact visually-transformed page position under the viewport center BEFORE clearing transform
+        let measuredTargetIdx = 0;
+        let measuredFx = 0.5;
+        let measuredFy = 0.5;
+        let probeRelX = 0;
+        let probeRelY = 0;
+
+        if (el && contentEl) {
+          const elRect = el.getBoundingClientRect();
+          probeRelX = elRect.width / 2;
+          probeRelY = elRect.height / 2;
+          const probeX = elRect.left + probeRelX;
+          const probeY = elRect.top + probeRelY;
+          const pageEls = Array.from(contentEl.children) as HTMLElement[];
+          for (let i = 0; i < pageEls.length; i++) {
+            const r = pageEls[i].getBoundingClientRect();
+            measuredTargetIdx = i;
+            if (probeY <= r.bottom) break;
+          }
+          const targetRect = pageEls[measuredTargetIdx]?.getBoundingClientRect();
+          if (targetRect && targetRect.width > 0 && targetRect.height > 0) {
+            measuredFx = Math.max(0, Math.min(1, (probeX - targetRect.left) / targetRect.width));
+            measuredFy = Math.max(0, Math.min(1, (probeY - targetRect.top) / targetRect.height));
+          }
+
+          contentEl.style.transform = '';
+          contentEl.style.transformOrigin = '';
+          contentEl.style.willChange = '';
+
+          if (Math.abs(ps.lastNextZoom - zoomRef.current) <= 0.001) {
+            // Zoom level unchanged (e.g. clamped or 2-finger pan): sync scroll to exact transformed view
+            if (zoomRef.current > 1.02 && targetRect) {
+              const pageEl = pageEls[measuredTargetIdx];
+              if (pageEl) {
+                const newPageRect = pageEl.getBoundingClientRect();
+                const pageLeftInScroll = el.scrollLeft + (newPageRect.left - elRect.left);
+                const pageTopInScroll = el.scrollTop + (newPageRect.top - elRect.top);
+                el.scrollLeft = Math.max(0, pageLeftInScroll + measuredFx * newPageRect.width - probeRelX);
+                el.scrollTop = Math.max(0, pageTopInScroll + measuredFy * newPageRect.height - probeRelY);
+              }
+            }
+            return;
+          }
         }
-        applyAnchoredZoom(ps.lastNextZoom, ps.lastClientX, ps.lastClientY, ps.startContentX, ps.startContentY);
+
+        applyAnchoredZoom(ps.lastNextZoom, ps.lastClientX, ps.lastClientY, {
+          animate: false,
+          overrideTargetIdx: measuredTargetIdx,
+          overrideFx: measuredFx,
+          overrideFy: measuredFy,
+          overrideRelX: probeRelX,
+          overrideRelY: probeRelY,
+        });
         return;
       }
-      if (e.touches.length === 0 && e.changedTouches.length === 1) {
-        const tapOrigin = touchTapOriginRef.current;
-        touchTapOriginRef.current = null;
-        if (tapOrigin?.moved) {
+
+      if (e.touches.length === 0) {
+        if (awaitingPinchReleaseRef.current) {
+          awaitingPinchReleaseRef.current = false;
+          touchTapOriginRef.current = null;
           lastTapRef.current = { time: 0, x: 0, y: 0 };
           return;
         }
-        const t = e.changedTouches[0];
-        const now = Date.now();
-        const prev = lastTapRef.current;
-        const tapDist = Math.hypot(t.clientX - prev.x, t.clientY - prev.y);
-        if (now - prev.time < 320 && tapDist < 56) {
-          e.preventDefault();
-          lastTouchDoubleTapAtRef.current = now;
-          const nextZoom = zoomRef.current > 1.15 ? 1.0 : 2.25;
-          applyAnchoredZoom(nextZoom, t.clientX, t.clientY);
-          lastTapRef.current = { time: 0, x: 0, y: 0 };
-        } else {
-          lastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+        if (e.changedTouches.length === 1) {
+          const tapOrigin = touchTapOriginRef.current;
+          touchTapOriginRef.current = null;
+          if (tapOrigin?.moved) {
+            lastTapRef.current = { time: 0, x: 0, y: 0 };
+            return;
+          }
+          const t = e.changedTouches[0];
+          const now = Date.now();
+          const prev = lastTapRef.current;
+          const tapDist = Math.hypot(t.clientX - prev.x, t.clientY - prev.y);
+          if (now - prev.time < 320 && tapDist < 56) {
+            e.preventDefault();
+            lastTouchDoubleTapAtRef.current = now;
+            const nextZoom = zoomRef.current > 1.15 ? 1.0 : 2.25;
+            applyAnchoredZoom(nextZoom, t.clientX, t.clientY, { animate: true });
+            lastTapRef.current = { time: 0, x: 0, y: 0 };
+          } else {
+            lastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+          }
         }
       }
     },
@@ -532,7 +746,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       // Ignore synthetic dblclick fired by mobile browsers right after touch double-tap
       if (Date.now() - lastTouchDoubleTapAtRef.current < 500) return;
       const nextZoom = zoomRef.current > 1.15 ? 1.0 : 2.25;
-      applyAnchoredZoom(nextZoom, e.clientX, e.clientY);
+      applyAnchoredZoom(nextZoom, e.clientX, e.clientY, { animate: true });
     },
     [applyAnchoredZoom]
   );
@@ -1094,6 +1308,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               }}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
+              onTouchCancel={handleTouchEnd}
               onDoubleClick={handleDoubleClickZoom}
               onWheel={(e) => {
                 if (e.ctrlKey || e.metaKey) {
@@ -1115,7 +1330,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 touchAction: zoom > 1.02 ? 'pan-x pan-y' : 'pan-y',
               }}
             >
-              <div ref={pdfContentRef} className={`flex flex-col gap-0 py-0 ${zoom > 1.02 ? 'items-start my-0' : 'items-center my-auto'} min-w-full`}>
+              <div ref={pdfContentRef} className={`flex flex-col gap-0 py-0 w-fit min-w-full items-center ${zoom > 1.02 ? 'my-0' : 'my-auto'}`}>
                 {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pNum) => (
                   <ContinuousPageItem
                     key={`page-${pNum}`}
