@@ -824,4 +824,80 @@ export async function cfLookupYouTubeChannel(
   };
 }
 
+export async function cfGetAppsScriptBridgeStatus(workspaceId?: string): Promise<{
+  ok: boolean;
+  configured?: boolean;
+  hasSecret?: boolean;
+  hasWebhookUrl?: boolean;
+  recentLogs?: Array<{
+    id: string;
+    direction: string;
+    action: string;
+    actorEmail: string | null;
+    status: string;
+    createdAt: string;
+  }>;
+  error?: string;
+}> {
+  const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+  const res = await cfRequest<{
+    ok?: boolean;
+    configured?: boolean;
+    hasSecret?: boolean;
+    hasWebhookUrl?: boolean;
+    recentLogs?: Array<{
+      id: string;
+      direction: string;
+      action: string;
+      actorEmail: string | null;
+      status: string;
+      createdAt: string;
+    }>;
+    error?: string;
+  }>(`/api/admin/apps-script/status${qs}`, { method: 'GET' }, { requireAuth: true, timeoutMs: 8000 });
+
+  return {
+    ok: res.ok && Boolean(res.data?.ok),
+    configured: res.data?.configured,
+    hasSecret: res.data?.hasSecret,
+    hasWebhookUrl: res.data?.hasWebhookUrl,
+    recentLogs: res.data?.recentLogs || [],
+    error: res.data?.error,
+  };
+}
+
+export async function cfPushToAppsScriptBridge(payload: {
+  action: string;
+  workspaceId?: string;
+  testId?: string;
+  data: unknown;
+}): Promise<{
+  ok: boolean;
+  needsSetup?: boolean;
+  receipt?: Record<string, unknown> | null;
+  error?: string;
+}> {
+  const res = await cfRequest<{
+    ok?: boolean;
+    needsSetup?: boolean;
+    receipt?: Record<string, unknown>;
+    error?: string;
+  }>(
+    '/api/admin/apps-script/push',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    { requireAuth: true, timeoutMs: 20000 }
+  );
+
+  return {
+    ok: res.ok && Boolean(res.data?.ok),
+    needsSetup: Boolean(res.data?.needsSetup),
+    receipt: res.data?.receipt || null,
+    error: res.data?.error || (!res.ok ? `Worker request failed (HTTP ${res.status || 'network'})` : undefined),
+  };
+}
+
+
 

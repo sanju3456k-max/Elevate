@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    * { box-sizing: border-box; font-family: 'Google Sans', Roboto, Arial, sans-serif; }
+    body { margin: 0; padding: 14px; background: #f8fafd; color: #1f1f1f; font-size: 12px; }
+    .card { background: #ffffff; border: 1px solid #e2e7ef; border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+    .title { font-size: 14px; font-weight: 700; color: #0b57d0; margin: 0 0 4px; display: flex; align-items: center; justify-content: space-between; }
+    .sub { font-size: 11px; color: #5f6368; margin: 0 0 10px; line-height: 1.4; }
+    label { display: block; font-size: 11px; font-weight: 600; color: #3c4043; margin: 8px 0 4px; }
+    input, select { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid #d2d7e0; font-size: 12px; background: #fff; color: #1f1f1f; }
+    input:focus, select:focus { outline: none; border-color: #0b57d0; }
+    .btn { width: 100%; padding: 8px 12px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; margin-top: 8px; transition: opacity 0.15s; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: #0b57d0; color: #fff; }
+    .btn-green { background: #137333; color: #fff; }
+    .btn-soft { background: #e8f0fe; color: #0b57d0; }
+    .btn-neutral { background: #eef2f8; color: #1f1f1f; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+    .badge-ok { background: #e6f4ea; color: #137333; }
+    .badge-warn { background: #fef7e0; color: #b06000; }
+    .status { border-radius: 10px; padding: 8px 10px; font-size: 11px; margin-bottom: 10px; display: none; word-break: break-word; }
+    .status.ok { display: block; background: #e6f4ea; color: #137333; }
+    .status.err { display: block; background: #fce8e6; color: #b3261e; }
+    details summary { cursor: pointer; font-weight: 600; font-size: 12px; color: #3c4043; }
+  </style>
+</head>
+<body>
+  <div id="statusBox" class="status"></div>
+
+  <div class="card">
+    <div class="title">
+      <span>Elevate Studio</span>
+      <span id="connBadge" class="badge badge-warn">Checking...</span>
+    </div>
+    <p class="sub">Zero-trust encrypted sync across any Google Sheet exported from Elevate.</p>
+
+    <details id="settingsDrawer">
+      <summary>Connection Settings</summary>
+      <label for="workerUrl">Cloudflare Worker URL</label>
+      <input id="workerUrl" type="url" placeholder="https://elevate-live-chat.elevate-live-chat.workers.dev">
+
+      <label for="workspaceId">Institute Workspace ID</label>
+      <input id="workspaceId" type="text" placeholder="primary">
+
+      <label for="hmacSecret">HMAC Secret <span id="secretHint" style="font-weight:400;color:#5f6368;"></span></label>
+      <input id="hmacSecret" type="password" placeholder="Paste ELEVATE_HMAC_SECRET">
+
+      <div class="row-2">
+        <button id="saveBtn" class="btn btn-primary" type="button">Save Key</button>
+        <button id="pingBtn" class="btn btn-soft" type="button">Test Ping</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <div class="title"><span>Test Report Sync</span></div>
+    <button id="loadCatalogBtn" class="btn btn-soft" type="button">Load Batches &amp; Tests</button>
+
+    <label for="batchSelect">Batch</label>
+    <select id="batchSelect">
+      <option value="">All Batches</option>
+    </select>
+
+    <label for="testSelect">Test</label>
+    <select id="testSelect">
+      <option value="">-- Load or enter Canonical ID below --</option>
+    </select>
+
+    <label for="manualCanonicalId">Or Custom Canonical Test ID</label>
+    <input id="manualCanonicalId" type="text" placeholder="e.g. test_id_123">
+
+    <label for="targetMode">Write Mode</label>
+    <select id="targetMode">
+      <option value="standard">Update Summary &amp; Student Performance</option>
+      <option value="per_test_tab">Create Separate Tab ("Perf - Test")</option>
+    </select>
+
+    <button id="pullReportBtn" class="btn btn-green" type="button">Pull Test Performance</button>
+  </div>
+
+  <div class="card">
+    <div class="title"><span>Workspace Data &amp; Tools</span></div>
+    <button id="pullRosterBtn" class="btn btn-neutral" type="button">Pull Enrolled Roster</button>
+    <button id="pullCatalogBtn" class="btn btn-neutral" type="button">Pull Published Catalog</button>
+    <button id="pullRemedialBtn" class="btn btn-neutral" type="button">Pull Remedial Directives</button>
+    <div class="row-2">
+      <button id="formatBtn" class="btn btn-soft" type="button">Format Sheet</button>
+      <button id="matrixBtn" class="btn btn-soft" type="button">Attempt Matrix</button>
+    </div>
+  </div>
+
+  <script>
+    var catalogState = { batches: [], publishedTests: [] };
+
+    function setStatus(kind, msg) {
+      var box = document.getElementById('statusBox');
+      box.className = 'status ' + (kind === 'ok' ? 'ok' : 'err');
+      box.textContent = msg;
+    }
+
+    function setBusy(busy) {
+      var buttons = document.querySelectorAll('button');
+      for (var i = 0; i < buttons.length; i++) buttons[i].disabled = busy;
+    }
+
+    function onFailure(err) {
+      setBusy(false);
+      setStatus('err', (err && err.message) ? err.message : String(err));
+    }
+
+    function populateTestsDropdown() {
+      var batchId = document.getElementById('batchSelect').value;
+      var testSel = document.getElementById('testSelect');
+      testSel.innerHTML = '';
+
+      var tests = [];
+      if (batchId) {
+        for (var i = 0; i < catalogState.batches.length; i++) {
+          if (catalogState.batches[i].batchId === batchId) {
+            tests = catalogState.batches[i].tests || [];
+            break;
+          }
+        }
+      } else {
+        var seen = {};
+        for (var b = 0; b < catalogState.batches.length; b++) {
+          var list = catalogState.batches[b].tests || [];
+          for (var t = 0; t < list.length; t++) {
+            if (!seen[list[t].canonicalId]) {
+              seen[list[t].canonicalId] = true;
+              tests.push(list[t]);
+            }
+          }
+        }
+        for (var p = 0; p < catalogState.publishedTests.length; p++) {
+          var pt = catalogState.publishedTests[p];
+          if (!seen[pt.canonicalId]) {
+            seen[pt.canonicalId] = true;
+            tests.push(pt);
+          }
+        }
+      }
+
+      var placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = tests.length ? '-- Select a test (' + tests.length + ') --' : '-- No tests loaded --';
+      testSel.appendChild(placeholder);
+
+      for (var k = 0; k < tests.length; k++) {
+        var opt = document.createElement('option');
+        opt.value = tests[k].canonicalId;
+        opt.textContent = tests[k].title + ' (' + (tests[k].questionsCount || 0) + ' Q)';
+        testSel.appendChild(opt);
+      }
+    }
+
+    function populateBatchesDropdown(batches) {
+      var sel = document.getElementById('batchSelect');
+      sel.innerHTML = '';
+      var allOpt = document.createElement('option');
+      allOpt.value = '';
+      allOpt.textContent = 'All Batches';
+      sel.appendChild(allOpt);
+
+      for (var i = 0; i < batches.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = batches[i].batchId;
+        opt.textContent = (batches[i].batchTitle || batches[i].batchId) + ' (' + ((batches[i].tests || []).length) + ')';
+        sel.appendChild(opt);
+      }
+      populateTestsDropdown();
+    }
+
+    function applySettingsToUi(s) {
+      document.getElementById('workerUrl').value = s.workerUrl || '';
+      document.getElementById('workspaceId').value = s.workspaceId || 'primary';
+      document.getElementById('secretHint').textContent = s.hasSecret ? '(Saved: ' + s.maskedSecret + ')' : '(Required)';
+      var badge = document.getElementById('connBadge');
+      if (s.hasSecret) {
+        badge.className = 'badge badge-ok';
+        badge.textContent = 'Key Saved';
+      } else {
+        badge.className = 'badge badge-warn';
+        badge.textContent = 'Setup Needed';
+        document.getElementById('settingsDrawer').open = true;
+      }
+      if (s.lastCanonicalId) {
+        document.getElementById('manualCanonicalId').value = s.lastCanonicalId;
+      }
+    }
+
+    document.getElementById('batchSelect').addEventListener('change', populateTestsDropdown);
+    document.getElementById('testSelect').addEventListener('change', function () {
+      var val = document.getElementById('testSelect').value;
+      if (val) document.getElementById('manualCanonicalId').value = val;
+    });
+
+    document.getElementById('saveBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (s) {
+          setBusy(false);
+          applySettingsToUi(s);
+          setStatus('ok', 'Connection settings saved cleanly to your Google User Properties.');
+        })
+        .withFailureHandler(onFailure)
+        .addonSaveSettings({
+          workerUrl: document.getElementById('workerUrl').value,
+          workspaceId: document.getElementById('workspaceId').value,
+          hmacSecret: document.getElementById('hmacSecret').value,
+        });
+    });
+
+    document.getElementById('pingBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          setStatus('ok', 'Connected! Server Time: ' + res.serverTime);
+        })
+        .withFailureHandler(onFailure)
+        .addonPingBridge();
+    });
+
+    document.getElementById('loadCatalogBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          catalogState.batches = res.batches || [];
+          catalogState.publishedTests = res.publishedTests || [];
+          populateBatchesDropdown(catalogState.batches);
+          setStatus('ok', 'Loaded ' + catalogState.batches.length + ' batch(es) and ' + catalogState.publishedTests.length + ' published tests.');
+        })
+        .withFailureHandler(onFailure)
+        .addonLoadBatchCatalogs();
+    });
+
+    document.getElementById('pullReportBtn').addEventListener('click', function () {
+      var canonicalId = document.getElementById('manualCanonicalId').value.trim() || document.getElementById('testSelect').value;
+      var testSel = document.getElementById('testSelect');
+      var selectedTitle = testSel.selectedIndex > 0 ? testSel.options[testSel.selectedIndex].textContent : canonicalId;
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          setStatus('ok', 'Synced ' + res.count + ' row(s) into "' + res.tabName + '".');
+        })
+        .withFailureHandler(onFailure)
+        .addonPullTestReport({
+          canonicalId: canonicalId,
+          batchId: document.getElementById('batchSelect').value,
+          testTitle: selectedTitle,
+          targetMode: document.getElementById('targetMode').value,
+        });
+    });
+
+    document.getElementById('pullRosterBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          setStatus('ok', 'Synced ' + res.count + ' enrollment(s) into "' + res.tabName + '".');
+        })
+        .withFailureHandler(onFailure)
+        .addonPullEnrollments(document.getElementById('batchSelect').value);
+    });
+
+    document.getElementById('pullCatalogBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          setStatus('ok', 'Synced ' + res.count + ' test(s) into "' + res.tabName + '".');
+        })
+        .withFailureHandler(onFailure)
+        .addonPullPublishedCatalog();
+    });
+
+    document.getElementById('pullRemedialBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          setStatus('ok', 'Synced ' + res.count + ' directive(s) into "' + res.tabName + '".');
+        })
+        .withFailureHandler(onFailure)
+        .addonPullRemedialDirectives();
+    });
+
+    document.getElementById('formatBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          setStatus(res.ok ? 'ok' : 'err', res.ok ? 'Formatted "' + res.sheetName + '".' : res.message);
+        })
+        .withFailureHandler(onFailure)
+        .addonFormatActiveSheet();
+    });
+
+    document.getElementById('matrixBtn').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          setStatus('ok', 'Built "' + res.tabName + '" for ' + res.students + ' student(s).');
+        })
+        .withFailureHandler(onFailure)
+        .addonBuildBatchAttemptMatrix();
+    });
+
+    google.script.run.withSuccessHandler(applySettingsToUi).withFailureHandler(onFailure).addonGetSettings();
+  </script>
+</body>
+</html>

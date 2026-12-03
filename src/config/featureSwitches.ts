@@ -22,6 +22,12 @@ export const FEATURE_SWITCHES = {
   CLOUDFLARE_CATALOGS_D1: true,
   /** Offload global published master test catalog (MASTER_CATALOG) to Cloudflare Workers KV + Edge Cache */
   CLOUDFLARE_PUBLISHED_CATALOG_KV: true,
+  /** Export Master Console per-test cohort reports directly to Google Sheets via drive.file */
+  MASTER_SHEETS_EXPORT: true,
+  /** Reuse & update the same linked Google Sheet per test on click instead of creating duplicates */
+  MASTER_SHEETS_LINKED_SYNC: true,
+  /** Show encrypted Cloudflare Worker -> Google Apps Script bridge sync action in Master Console */
+  MASTER_APPS_SCRIPT_BRIDGE: true,
 } as const;
 
 export type FeatureSwitchKey = keyof typeof FEATURE_SWITCHES;

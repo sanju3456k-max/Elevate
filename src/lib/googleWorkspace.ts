@@ -1586,6 +1586,7 @@ export function sanitizeFolderName(name: string): string {
 export const ELEVATE_STUDIO_ROOT_FOLDER_NAME = 'Elevate Studio';
 export const ELEVATE_HTML_NOTES_FOLDER_NAME = 'HTML Notes Studio';
 export const ELEVATE_TEST_NOTES_FOLDER_NAME = 'Test Notes';
+export const ELEVATE_TEST_REPORTS_FOLDER_NAME = 'Test Reports';
 export const ELEVATE_METADATA_FOLDER_NAME = 'System & Metadata';
 
 export const NOTES_STUDIO_ROOT_FOLDER_NAME = ELEVATE_STUDIO_ROOT_FOLDER_NAME;
@@ -1593,6 +1594,7 @@ export const NOTES_STUDIO_ROOT_FOLDER_NAME = ELEVATE_STUDIO_ROOT_FOLDER_NAME;
 let cachedElevateStudioRootFolderId: string | null = null;
 let cachedElevateHtmlNotesFolderId: string | null = null;
 let cachedElevateTestNotesFolderId: string | null = null;
+let cachedElevateTestReportsFolderId: string | null = null;
 let cachedNotesStudioRootFolderId: string | null = null;
 
 /**
@@ -1702,6 +1704,27 @@ export async function getOrCreateHtmlNotesRootFolder(accessToken: string): Promi
   }
   const createdId = await createDriveFolder(accessToken, ELEVATE_HTML_NOTES_FOLDER_NAME, rootId, { app: 'elevate_studio', role: 'html_notes_root' });
   cachedElevateHtmlNotesFolderId = createdId;
+  return createdId;
+}
+
+/**
+ * Resolves or creates the canonical "Test Reports" folder under "Elevate Studio".
+ */
+export async function getOrCreateTestReportsFolder(accessToken: string): Promise<string> {
+  if (cachedElevateTestReportsFolderId) {
+    return cachedElevateTestReportsFolderId;
+  }
+  const rootId = await getOrCreateElevateStudioRootFolder(accessToken);
+  const reportsFolderId = await deduplicateDriveFolder(accessToken, ELEVATE_TEST_REPORTS_FOLDER_NAME, rootId);
+  if (reportsFolderId) {
+    cachedElevateTestReportsFolderId = reportsFolderId;
+    return reportsFolderId;
+  }
+  const createdId = await createDriveFolder(accessToken, ELEVATE_TEST_REPORTS_FOLDER_NAME, rootId, {
+    app: 'elevate_studio',
+    role: 'test_reports_root',
+  });
+  cachedElevateTestReportsFolderId = createdId;
   return createdId;
 }
 
@@ -2285,6 +2308,87 @@ export async function syncNotesManifestToGoogleDrive(
     }
   } catch (err) {
     console.warn('Failed to sync notes manifest to Google Drive appDataFolder:', err);
+  }
+}
+
+/**
+ * Reads a JSON file from the user's hidden Drive `appDataFolder` scope (`drive.appdata`).
+ * Returns `null` when the file does not exist or cannot be parsed.
+ */
+export async function readAppDataJsonFile<T>(accessToken: string, fileName: string): Promise<T | null> {
+  try {
+    const safeName = fileName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const q = `name = '${safeName}' and trashed = false`;
+    const searchRes = await authedDriveFetch(
+      `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`,
+      {},
+      accessToken
+    );
+    if (!searchRes.ok) return null;
+    const searchData = await searchRes.json();
+    const fileId = searchData?.files?.[0]?.id as string | undefined;
+    if (!fileId) return null;
+
+    const downloadRes = await authedDriveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+      {},
+      accessToken
+    );
+    if (!downloadRes.ok) return null;
+    return (await downloadRes.json()) as T;
+  } catch (err) {
+    console.warn(`[DriveAppData] Could not read ${fileName}:`, err);
+    return null;
+  }
+}
+
+/**
+ * Creates or overwrites a JSON file in the user's hidden Drive `appDataFolder` scope (`drive.appdata`).
+ */
+export async function writeAppDataJsonFile<T>(
+  accessToken: string,
+  fileName: string,
+  data: T
+): Promise<boolean> {
+  try {
+    const safeName = fileName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const q = `name = '${safeName}' and trashed = false`;
+    const searchRes = await authedDriveFetch(
+      `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`,
+      {},
+      accessToken
+    );
+    const jsonPayload = JSON.stringify(data);
+    let fileId: string | undefined;
+    if (searchRes.ok) {
+      const searchData = await searchRes.json();
+      fileId = searchData?.files?.[0]?.id as string | undefined;
+    }
+
+    if (fileId) {
+      const patchRes = await authedDriveFetch(
+        `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: jsonPayload,
+        },
+        accessToken
+      );
+      return patchRes.ok;
+    }
+
+    await uploadFileToGoogleDrive(
+      accessToken,
+      fileName,
+      'application/json',
+      jsonPayload,
+      'appDataFolder'
+    );
+    return true;
+  } catch (err) {
+    console.warn(`[DriveAppData] Failed to write ${fileName}:`, err);
+    return false;
   }
 }
 

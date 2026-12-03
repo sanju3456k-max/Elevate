@@ -77,7 +77,18 @@ import {
   Share2,
   Loader2,
   Radio,
+  FileSpreadsheet,
+  ExternalLink,
 } from 'lucide-react';
+import { isFeatureEnabled } from '../config/featureSwitches';
+import {
+  buildTestReportSheetData,
+  exportCohortReportToGoogleSheets,
+  getLinkedTestSheetRecord,
+  GoogleSheetsReportExportResult,
+  LinkedTestSheetRecord,
+} from '../lib/googleSheetsReportService';
+import { cfPushToAppsScriptBridge } from '../lib/cloudflareApiClient';
 import type { MathTest, TestAttempt, RemedialFilterType, AssignedRemedialTest } from '../types';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
 import { 
@@ -272,6 +283,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     );
   }, [allBatches, activeWorkspace.id]);
 
+  const workspaceBatchIdsKey = useMemo(() => batches.map((b) => b.id).join(','), [batches]);
+
   const workspaceTests = useMemo(() => {
     return tests.filter(
       (t) => (t.workspaceId || PRIMARY_WORKSPACE_ID) === activeWorkspace.id
@@ -292,10 +305,10 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     if (concreteBatchId && !isAllBatchesSelected) {
       loadRosterForBatch(concreteBatchId);
       loadCurriculumForBatch(concreteBatchId);
-    } else if (isAllBatchesSelected && batches.length > 0) {
-      batches.forEach((b) => loadCurriculumForBatch(b.id));
+    } else if (isAllBatchesSelected && workspaceBatchIdsKey) {
+      workspaceBatchIdsKey.split(',').filter(Boolean).forEach((id) => loadCurriculumForBatch(id));
     }
-  }, [concreteBatchId, isAllBatchesSelected, batches, loadRosterForBatch, loadCurriculumForBatch]);
+  }, [concreteBatchId, isAllBatchesSelected, workspaceBatchIdsKey, loadRosterForBatch, loadCurriculumForBatch]);
 
   // Dynamic Browser / PWA Status Bar Synchronization (Pure White in Light Mode, #16181f in Dark Mode)
   useEffect(() => {
@@ -975,7 +988,8 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   const syncRemedialLedgerWithCloud = useCallback(async (showToast = false) => {
     setIsSyncingLedger(true);
     try {
-      const ledger = await fetchMasterDispatchLedgerFromCloud(batches.map((b) => b.id));
+      const ids = workspaceBatchIdsKey ? workspaceBatchIdsKey.split(',').filter(Boolean) : [];
+      const ledger = await fetchMasterDispatchLedgerFromCloud(ids);
       if (Array.isArray(ledger)) {
         setDispatchLedger(ledger);
       }
@@ -986,7 +1000,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     } finally {
       setIsSyncingLedger(false);
     }
-  }, [batches]);
+  }, [workspaceBatchIdsKey]);
 
   // Keep dispatch ledger authoritatively synced across multiple Master devices on open & Remedial tab switch
   React.useEffect(() => {
@@ -1345,6 +1359,111 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       return matchesSearch && matchesMode && matchesAudience && matchesTier && matchesQuadrant;
     });
   }, [testCohortAnalytics, analyticsSearchQuery, analyticsModeFilter, analyticsAudienceFilter, selectedTierFilter, selectedQuadrantFilter]);
+
+  const [isExportingSheets, setIsExportingSheets] = useState(false);
+  const [exportedSheetResult, setExportedSheetResult] = useState<GoogleSheetsReportExportResult | null>(null);
+  const [sheetsExportError, setSheetsExportError] = useState<string | null>(null);
+  const [isSyncingAppsScript, setIsSyncingAppsScript] = useState(false);
+  const [appsScriptMessage, setAppsScriptMessage] = useState<string | null>(null);
+  const [appsScriptError, setAppsScriptError] = useState<string | null>(null);
+  const activeAnalyticsTestIdRef = useRef(selectedAnalyticsTestId);
+  activeAnalyticsTestIdRef.current = selectedAnalyticsTestId;
+
+  const linkedSheetRecord: LinkedTestSheetRecord | null = useMemo(() => {
+    if (!selectedAnalyticsTestId || !isFeatureEnabled('MASTER_SHEETS_LINKED_SYNC')) return null;
+    return getLinkedTestSheetRecord(selectedAnalyticsTestId, activeWorkspaceId);
+  }, [selectedAnalyticsTestId, activeWorkspaceId, exportedSheetResult]);
+
+  useEffect(() => {
+    setExportedSheetResult(null);
+    setSheetsExportError(null);
+    setAppsScriptMessage(null);
+    setAppsScriptError(null);
+  }, [selectedAnalyticsTestId, selectedBatchId]);
+
+  const buildAnalyticsFilterLabel = () => {
+    const filterParts = [
+      currentBatch?.title || 'All Batches (Global)',
+      analyticsModeFilter !== 'all' ? `Mode: ${analyticsModeFilter.toUpperCase()}` : null,
+      analyticsAudienceFilter !== 'all' ? `Audience: ${analyticsAudienceFilter}` : null,
+      selectedTierFilter ? `Tier: ${selectedTierFilter}` : null,
+      selectedQuadrantFilter ? `Quadrant: ${selectedQuadrantFilter.toUpperCase()}` : null,
+      analyticsSearchQuery.trim() ? `Search: "${analyticsSearchQuery.trim()}"` : null,
+    ].filter(Boolean);
+    return filterParts.join(' | ');
+  };
+
+  const handleExportToGoogleSheets = async (forceNewSheet = false) => {
+    if (isExportingSheets) return;
+    if (!testCohortAnalytics || filteredStudentRows.length === 0) {
+      setSheetsExportError('No matching attempt records in the current view to export.');
+      setExportedSheetResult(null);
+      return;
+    }
+
+    const requestTestId = testCohortAnalytics.testId;
+    setIsExportingSheets(true);
+    setSheetsExportError(null);
+    try {
+      const result = await exportCohortReportToGoogleSheets(testCohortAnalytics, {
+        filterLabel: buildAnalyticsFilterLabel(),
+        rows: filteredStudentRows,
+        preferredEmail: currentUserEmail || undefined,
+        workspaceId: activeWorkspaceId,
+        forceNewSheet,
+      });
+      if (activeAnalyticsTestIdRef.current !== requestTestId) return;
+      setExportedSheetResult(result);
+    } catch (err: any) {
+      if (activeAnalyticsTestIdRef.current !== requestTestId) return;
+      setExportedSheetResult(null);
+      setSheetsExportError(err?.message || 'Failed to export test report to Google Sheets.');
+    } finally {
+      setIsExportingSheets(false);
+    }
+  };
+
+  const handlePushToAppsScriptBridge = async () => {
+    if (isSyncingAppsScript) return;
+    if (!testCohortAnalytics || filteredStudentRows.length === 0) {
+      setAppsScriptError('No matching attempt records in the current view to sync.');
+      setAppsScriptMessage(null);
+      return;
+    }
+
+    const requestTestId = testCohortAnalytics.testId;
+    setIsSyncingAppsScript(true);
+    setAppsScriptError(null);
+    setAppsScriptMessage(null);
+    try {
+      const sheetData = buildTestReportSheetData(testCohortAnalytics, {
+        filterLabel: buildAnalyticsFilterLabel(),
+        rows: filteredStudentRows,
+      });
+      const res = await cfPushToAppsScriptBridge({
+        action: 'sync_test_report',
+        workspaceId: activeWorkspaceId,
+        testId: requestTestId,
+        data: {
+          ...sheetData,
+          spreadsheetId: linkedSheetRecord?.spreadsheetId || undefined,
+        },
+      });
+      if (activeAnalyticsTestIdRef.current !== requestTestId) return;
+      if (!res.ok) {
+        setAppsScriptError(res.error || 'Apps Script bridge sync failed.');
+      } else {
+        setAppsScriptMessage(
+          `Encrypted Apps Script sync completed (${filteredStudentRows.length} student rows).`
+        );
+      }
+    } catch (err: any) {
+      if (activeAnalyticsTestIdRef.current !== requestTestId) return;
+      setAppsScriptError(err?.message || 'Apps Script bridge sync failed.');
+    } finally {
+      setIsSyncingAppsScript(false);
+    }
+  };
 
   const handleExportCsv = () => {
     if (!testCohortAnalytics || testCohortAnalytics.studentRows.length === 0) {
@@ -3392,6 +3511,46 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <span>{isRefreshingCohort || isLoadingCohort ? 'Refreshing...' : 'Refresh Attempts'}</span>
                   </button>
 
+                  {isFeatureEnabled('MASTER_SHEETS_EXPORT') && (
+                    <button
+                      onClick={() => handleExportToGoogleSheets(false)}
+                      disabled={isExportingSheets || !testCohortAnalytics || filteredStudentRows.length === 0}
+                      className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#e6f4ea] dark:bg-[#137333]/25 hover:bg-[#ceead6] dark:hover:bg-[#137333]/40 text-[#137333] dark:text-[#81c995] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none"
+                      title={
+                        linkedSheetRecord
+                          ? 'Update your linked Google Sheet in place (Elevate Studio > Test Reports)'
+                          : 'Export formatted test cohort report to Google Sheets (Elevate Studio > Test Reports)'
+                      }
+                    >
+                      {isExportingSheets ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isExportingSheets
+                          ? 'Syncing...'
+                          : linkedSheetRecord
+                          ? 'Sync Sheet'
+                          : 'Google Sheets'}
+                      </span>
+                    </button>
+                  )}
+                  {isFeatureEnabled('MASTER_APPS_SCRIPT_BRIDGE') && (
+                    <button
+                      onClick={handlePushToAppsScriptBridge}
+                      disabled={isSyncingAppsScript || !testCohortAnalytics || filteredStudentRows.length === 0}
+                      className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#f3e8fd] dark:bg-[#6b21a8]/25 hover:bg-[#e9d5ff] dark:hover:bg-[#6b21a8]/40 text-[#6b21a8] dark:text-[#d8b4fe] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none"
+                      title="Encrypted HMAC-SHA256 sync via Cloudflare Worker to your private Google Apps Script"
+                    >
+                      {isSyncingAppsScript ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isSyncingAppsScript ? 'Pushing...' : 'Apps Script'}</span>
+                    </button>
+                  )}
                   <button
                     onClick={handleExportCsv}
                     className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none"
@@ -3401,6 +3560,102 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              {(exportedSheetResult || sheetsExportError || appsScriptMessage || appsScriptError) && (
+                <div className="mb-4 space-y-2">
+                  {(exportedSheetResult || sheetsExportError) && (
+                    <div
+                      className={`rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                        sheetsExportError
+                          ? 'bg-[#fce8e6] dark:bg-[#3c1917] text-[#b3261e] dark:text-[#f28b82]'
+                          : 'bg-[#e6f4ea] dark:bg-[#13291b] text-[#137333] dark:text-[#81c995]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                        {sheetsExportError ? (
+                          <span className="font-medium break-words">{sheetsExportError}</span>
+                        ) : (
+                          <span className="font-medium truncate">
+                            {exportedSheetResult?.updatedExisting
+                              ? 'Updated linked Google Sheet'
+                              : exportedSheetResult?.recreatedAfterMissing
+                              ? 'Recreated missing linked Google Sheet'
+                              : 'Exported & linked Google Sheet'}{' '}
+                            (<strong>{exportedSheetResult?.exportedStudentsCount}</strong> rows) in{' '}
+                            <span className="font-semibold">Elevate Studio &gt; Test Reports</span>
+                            {exportedSheetResult?.usedCsvFallback ? ' (via Drive Spreadsheet conversion)' : ''}.
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {exportedSheetResult && (
+                          <>
+                            <a
+                              href={exportedSheetResult.spreadsheetUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#137333] hover:bg-[#0f5c28] text-white font-semibold transition-colors"
+                            >
+                              <span>Open Google Sheet</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            {isFeatureEnabled('MASTER_SHEETS_LINKED_SYNC') && (
+                              <button
+                                type="button"
+                                onClick={() => handleExportToGoogleSheets(true)}
+                                disabled={isExportingSheets}
+                                className="px-2.5 py-1 rounded-full bg-white/80 dark:bg-black/25 hover:bg-white dark:hover:bg-black/40 font-semibold transition-colors cursor-pointer border-0 text-current"
+                              >
+                                Save New Copy
+                              </button>
+                            )}
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportedSheetResult(null);
+                            setSheetsExportError(null);
+                          }}
+                          className="px-2 py-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 font-semibold transition-colors cursor-pointer border-0 bg-transparent text-current"
+                          aria-label="Dismiss notification"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {(appsScriptMessage || appsScriptError) && (
+                    <div
+                      className={`rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                        appsScriptError
+                          ? 'bg-[#fce8e6] dark:bg-[#3c1917] text-[#b3261e] dark:text-[#f28b82]'
+                          : 'bg-[#f3e8fd] dark:bg-[#2e1065]/60 text-[#6b21a8] dark:text-[#d8b4fe]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <span className="font-medium break-words">
+                          {appsScriptError || appsScriptMessage}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppsScriptMessage(null);
+                          setAppsScriptError(null);
+                        }}
+                        className="px-2 py-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 font-semibold transition-colors cursor-pointer border-0 bg-transparent text-current shrink-0"
+                        aria-label="Dismiss Apps Script notification"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Enhanced Test Selector Controls (Dropdown + Search + Prev/Next + Grid Toggle) */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">

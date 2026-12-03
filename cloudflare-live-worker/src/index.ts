@@ -38,6 +38,7 @@ import {
   upsertPublicConfigToD1,
   getBatchCurriculumFromD1,
   upsertBatchCurriculumToD1,
+  listBatchManifestSummariesFromD1,
 } from "./catalogD1Service";
 import {
   CATALOG_KV_KEYS,
@@ -52,6 +53,13 @@ import {
   putBatchManifestToKv,
   type KvStoredManifestRecord,
 } from "./kvCatalogService";
+import {
+  claimD1BridgeNonce,
+  encryptAndSignBridgePayload,
+  listRecentAppsScriptAudits,
+  recordAppsScriptAudit,
+  verifyAndDecryptBridgeEnvelope,
+} from "./appsScriptBridge";
 
 export { TestLeaderboardDO };
 
@@ -65,6 +73,9 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   ADMIN_EMAILS?: string;
   YOUTUBE_API_KEY?: string;
+  APPS_SCRIPT_HMAC_SECRET?: string;
+  APPS_SCRIPT_ENC_KEY?: string;
+  APPS_SCRIPT_WEBHOOK_URL?: string;
 }
 
 export interface LiveSessionRecord {
@@ -2216,6 +2227,273 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })),
       ]).catch(() => {});
       return jsonResponse({ ok: true, ...saved }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/apps-script/bridge" && request.method === "POST") {
+      if (!env.APPS_SCRIPT_HMAC_SECRET) {
+        return jsonResponse(
+          { error: "Apps Script bridge secret is not configured on Worker." },
+          503,
+          corsHeaders
+        );
+      }
+      const envelope = await request.json().catch(() => null);
+      const verified = await verifyAndDecryptBridgeEnvelope<{
+        action?: string;
+        params?: Record<string, unknown>;
+      }>(
+        envelope,
+        {
+          hmacSecret: env.APPS_SCRIPT_HMAC_SECRET,
+          encSecret: env.APPS_SCRIPT_ENC_KEY,
+        },
+        {
+          claimNonce: (nonce, expiresAtMs) => claimD1BridgeNonce(env.ELEVATE_DB, nonce, expiresAtMs),
+        }
+      );
+
+      if (!verified.ok) {
+        await recordAppsScriptAudit(env.ELEVATE_DB, {
+          direction: "inbound_gas",
+          action: "verify",
+          status: "rejected",
+          detail: { reason: verified.reason },
+        });
+        return jsonResponse({ error: verified.reason }, verified.status, corsHeaders);
+      }
+
+      const action = String(verified.payload?.action || "").trim();
+      const params = verified.payload?.params || {};
+      let result: unknown = null;
+
+      if (action === "ping") {
+        result = {
+          ok: true,
+          bridgeVersion: "v1",
+          serverTime: new Date().toISOString(),
+        };
+      } else if (action === "pull_enrollments") {
+        const batchId = typeof params.batchId === "string" ? params.batchId.trim() : undefined;
+        const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : undefined;
+        const enrollments = await listEnrollmentsForAdmin(env.ELEVATE_DB, { batchId, workspaceId });
+        result = { count: enrollments.length, enrollments };
+      } else if (action === "pull_remedial_directives") {
+        const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : undefined;
+        const batchIds = Array.isArray(params.batchIds)
+          ? params.batchIds.map((b) => String(b || "").trim()).filter(Boolean)
+          : undefined;
+        result = await listMasterDirectives(env.ELEVATE_DB, { workspaceId, batchIds });
+      } else if (action === "pull_published_catalog") {
+        const catalog = await getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV);
+        result = catalog || { tests: [], updatedAt: "" };
+      } else if (action === "pull_batch_catalogs") {
+        const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : undefined;
+        const batches = await listBatchManifestSummariesFromD1(env.ELEVATE_DB, workspaceId);
+        result = { count: batches.length, batches };
+      } else if (action === "pull_leaderboard") {
+        const canonicalId = String(params.canonicalId || "").trim().slice(0, 180);
+        if (!canonicalId) {
+          return jsonResponse({ error: "Missing canonicalId parameter." }, 400, corsHeaders);
+        }
+        const includeGuests = params.includeGuests !== false;
+        const batchId = typeof params.batchId === "string" ? params.batchId.trim() || undefined : undefined;
+        const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+        result = await lbStub.getAdminCohort(canonicalId, includeGuests, batchId);
+      } else {
+        await recordAppsScriptAudit(env.ELEVATE_DB, {
+          direction: "inbound_gas",
+          action: action || "unknown",
+          status: "rejected",
+          detail: { reason: "Unsupported bridge action" },
+        });
+        return jsonResponse({ error: `Unsupported bridge action: ${action}` }, 400, corsHeaders);
+      }
+
+      await recordAppsScriptAudit(env.ELEVATE_DB, {
+        direction: "inbound_gas",
+        action,
+        status: "ok",
+        detail: { nonce: verified.nonce },
+      });
+
+      const responseEnvelope = await encryptAndSignBridgePayload(
+        { ok: true, action, result },
+        {
+          hmacSecret: env.APPS_SCRIPT_HMAC_SECRET,
+          encSecret: env.APPS_SCRIPT_ENC_KEY,
+        }
+      );
+      return jsonResponse(responseEnvelope, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/apps-script/status" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      const recentLogs = await listRecentAppsScriptAudits(env.ELEVATE_DB, 15);
+      return jsonResponse(
+        {
+          ok: true,
+          hasSecret: Boolean(env.APPS_SCRIPT_HMAC_SECRET),
+          hasWebhookUrl: Boolean(env.APPS_SCRIPT_WEBHOOK_URL),
+          configured: Boolean(env.APPS_SCRIPT_HMAC_SECRET && env.APPS_SCRIPT_WEBHOOK_URL),
+          recentLogs,
+        },
+        200,
+        corsHeaders
+      );
+    }
+
+    if (pathname === "/api/admin/apps-script/push" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        action?: string;
+        workspaceId?: string;
+        testId?: string;
+        data?: unknown;
+      } | null;
+
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      if (!env.APPS_SCRIPT_HMAC_SECRET || !env.APPS_SCRIPT_WEBHOOK_URL) {
+        return jsonResponse(
+          {
+            error:
+              "Apps Script bridge is not yet configured on Cloudflare Worker (set APPS_SCRIPT_HMAC_SECRET & APPS_SCRIPT_WEBHOOK_URL).",
+            needsSetup: true,
+          },
+          400,
+          corsHeaders
+        );
+      }
+
+      const action = String(body?.action || "sync_test_report").trim() || "sync_test_report";
+      const envelope = await encryptAndSignBridgePayload(
+        {
+          action,
+          workspaceId: body?.workspaceId || "primary",
+          testId: body?.testId || "",
+          pushedBy: auth.user.email || auth.user.uid,
+          pushedAt: new Date().toISOString(),
+          data: body?.data ?? {},
+        },
+        {
+          hmacSecret: env.APPS_SCRIPT_HMAC_SECRET,
+          encSecret: env.APPS_SCRIPT_ENC_KEY,
+        }
+      );
+
+      let gasRes: Response;
+      try {
+        gasRes = await fetch(env.APPS_SCRIPT_WEBHOOK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(envelope),
+          redirect: "follow",
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        await recordAppsScriptAudit(env.ELEVATE_DB, {
+          direction: "outbound_gas",
+          action,
+          actorEmail: auth.user.email,
+          status: "error",
+          detail: { error: msg },
+        });
+        return jsonResponse({ error: `Failed to reach Apps Script webhook: ${msg}` }, 502, corsHeaders);
+      }
+
+      const gasJson = (await gasRes.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!gasRes.ok) {
+        await recordAppsScriptAudit(env.ELEVATE_DB, {
+          direction: "outbound_gas",
+          action,
+          actorEmail: auth.user.email,
+          status: "error",
+          detail: { httpStatus: gasRes.status, response: gasJson },
+        });
+        return jsonResponse(
+          {
+            error:
+              (gasJson?.error as string | undefined) ||
+              `Apps Script returned HTTP ${gasRes.status}`,
+          },
+          502,
+          corsHeaders
+        );
+      }
+
+      let decryptedReceipt: Record<string, unknown> | null = gasJson;
+      if (gasJson && gasJson.version === 1 && typeof gasJson.ciphertextB64 === "string") {
+        const verifiedReply = await verifyAndDecryptBridgeEnvelope<Record<string, unknown>>(
+          gasJson,
+          {
+            hmacSecret: env.APPS_SCRIPT_HMAC_SECRET,
+            encSecret: env.APPS_SCRIPT_ENC_KEY,
+          },
+          {
+            claimNonce: (nonce, exp) => claimD1BridgeNonce(env.ELEVATE_DB, nonce, exp),
+          }
+        );
+        if (!verifiedReply.ok) {
+          await recordAppsScriptAudit(env.ELEVATE_DB, {
+            direction: "outbound_gas",
+            action,
+            actorEmail: auth.user.email,
+            status: "rejected",
+            detail: { reason: verifiedReply.reason },
+          });
+          return jsonResponse(
+            { error: `Untrusted Apps Script response: ${verifiedReply.reason}` },
+            502,
+            corsHeaders
+          );
+        }
+        decryptedReceipt = verifiedReply.payload;
+      }
+
+      if (decryptedReceipt && decryptedReceipt.ok === false) {
+        await recordAppsScriptAudit(env.ELEVATE_DB, {
+          direction: "outbound_gas",
+          action,
+          actorEmail: auth.user.email,
+          status: "error",
+          detail: { receipt: decryptedReceipt },
+        });
+        return jsonResponse(
+          { error: String(decryptedReceipt.error || "Apps Script rejected the request.") },
+          502,
+          corsHeaders
+        );
+      }
+
+      await recordAppsScriptAudit(env.ELEVATE_DB, {
+        direction: "outbound_gas",
+        action,
+        actorEmail: auth.user.email,
+        status: "ok",
+        detail: { testId: body?.testId || null },
+      });
+
+      return jsonResponse({ ok: true, receipt: decryptedReceipt }, 200, corsHeaders);
     }
 
     return jsonResponse({ error: "Not found" }, 404, corsHeaders);

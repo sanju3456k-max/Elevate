@@ -1,3 +1,5 @@
+import type { BridgeD1Database } from "./appsScriptBridge";
+
 const TEST_CHUNK_CHARS = 700_000;
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -540,4 +542,108 @@ export async function upsertBatchCurriculumToD1(
     lectures,
     updatedAt: nowIso,
   };
+}
+
+export interface BridgeBatchCatalogSummary {
+  batchId: string;
+  batchTitle?: string;
+  workspaceId: string;
+  tests: Array<{
+    id: string;
+    canonicalId: string;
+    title: string;
+    topic: string;
+    questionsCount: number;
+    paperRevision: number;
+    timeLimitMinutes: number;
+  }>;
+  updatedAt: string;
+}
+
+const PRIMARY_WORKSPACE_ALIASES = new Set(["primary", "ws_primary", "elevate", ""]);
+
+function matchesBridgeWorkspace(rowWorkspaceId: string, requestedWorkspaceId?: string): boolean {
+  const req = String(requestedWorkspaceId || "primary").trim().toLowerCase();
+  const row = String(rowWorkspaceId || "primary").trim().toLowerCase();
+  if (req === "all" || req === "*") return true;
+  if (PRIMARY_WORKSPACE_ALIASES.has(req)) {
+    return PRIMARY_WORKSPACE_ALIASES.has(row);
+  }
+  return row === req;
+}
+
+/**
+ * Lists lightweight batch + test metadata for the Google Sheets Editor Add-on sidebar,
+ * stripping heavy question payloads while scoping cleanly by workspaceId.
+ */
+export async function listBatchManifestSummariesFromD1(
+  db: BridgeD1Database,
+  workspaceId?: string
+): Promise<BridgeBatchCatalogSummary[]> {
+  const manifestRes = await db
+    .prepare(
+      `SELECT batch_id, workspace_id, tests_json, updated_at
+       FROM batch_manifests
+       ORDER BY updated_at DESC
+       LIMIT 200`
+    )
+    .all<{
+      batch_id: string;
+      workspace_id: string;
+      tests_json: string;
+      updated_at: string;
+    }>();
+
+  const titleByBatchId = new Map<string, string>();
+  try {
+    const enrRes = await db
+      .prepare(
+        `SELECT DISTINCT batch_id, batch_title
+         FROM batch_enrollments
+         WHERE batch_title IS NOT NULL AND batch_title != ''
+         LIMIT 200`
+      )
+      .all<{ batch_id: string; batch_title: string }>();
+    for (const r of enrRes.results || []) {
+      if (r.batch_id && r.batch_title && !titleByBatchId.has(r.batch_id)) {
+        titleByBatchId.set(r.batch_id, r.batch_title);
+      }
+    }
+  } catch {
+    // Non-fatal if batch_enrollments table has no title rows
+  }
+
+  const summaries: BridgeBatchCatalogSummary[] = [];
+  for (const row of manifestRes.results || []) {
+    if (!matchesBridgeWorkspace(row.workspace_id, workspaceId)) continue;
+    const rawTests = safeJsonParse<Record<string, unknown>[]>(row.tests_json, []);
+    const tests = (Array.isArray(rawTests) ? rawTests : [])
+      .map((t) => {
+        const id = String(t?.id || "").trim();
+        if (!id) return null;
+        const paperRevision = Math.max(1, Number(t?.paperRevision || 1) || 1);
+        const canonicalId = paperRevision > 1 ? `${id}__r${paperRevision}` : id;
+        const questions = Array.isArray(t?.questions) ? t.questions : [];
+        return {
+          id,
+          canonicalId,
+          title: String(t?.title || "Untitled Test").trim(),
+          topic: String(t?.topic || t?.category || "").trim(),
+          questionsCount: questions.length > 0 ? questions.length : Number(t?.questionCount || 0) || 0,
+          paperRevision,
+          timeLimitMinutes: Number(t?.timeLimitMinutes || 0) || 0,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    summaries.push({
+      batchId: row.batch_id,
+      batchTitle: titleByBatchId.get(row.batch_id) || undefined,
+      workspaceId: row.workspace_id || "primary",
+      tests,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  return summaries;
 }

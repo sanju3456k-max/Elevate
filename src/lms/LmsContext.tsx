@@ -136,7 +136,7 @@ interface AppContextType {
   enrollStudentByContact: (params: { contact: string; batchId: string; name?: string; validityDays?: number }) => { success: boolean; message: string };
   revokeStudentEnrollment: (userId: string, batchId: string) => void;
   getEnrollmentsForBatch: (batchId: string) => BatchEnrollment[];
-  loadRosterForBatch: (batchId: string) => Promise<void>;
+  loadRosterForBatch: (batchId: string, forceRefresh?: boolean) => Promise<void>;
   loadCurriculumForBatch: (batchId: string, forceRefresh?: boolean) => Promise<void>;
   applyBatchCurriculumSnapshot: (batchId: string, kind: 'chapters' | 'lectures' | 'tests', snap: any) => void;
   searchStudents: (query: string) => { id: string; name: string; email?: string; phone?: string }[];
@@ -2273,6 +2273,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const targetBatch = batches.find((b) => b.id === batchId);
     const batchTitle = targetBatch?.title || 'Batch';
+    rosterLoadedAtRef.current.delete(batchId);
 
     // 1. Immediate Local State & Student Directory Update
     let student = students.find((s: any) =>
@@ -2366,6 +2367,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const contact = targetEnr?.studentEmail || targetEnr?.studentPhone || userIdOrContact;
 
     // Purge completely from local enrollments state
+    rosterLoadedAtRef.current.delete(batchId);
     setEnrollments((prev) =>
       prev.filter(
         (e) =>
@@ -2414,24 +2416,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return enrollments.filter((e) => e.batchId === batchId && e.status === 'active');
   };
 
-  const loadRosterForBatch = useCallback(async (batchId: string) => {
+  const activeRosterPromises = useRef<Map<string, Promise<void>>>(new Map());
+  const rosterLoadedAtRef = useRef<Map<string, number>>(new Map());
+  const ROSTER_TTL_MS = 2 * 60 * 1000;
+
+  const loadRosterForBatch = useCallback(async (batchId: string, forceRefresh = false) => {
     if (!batchId) return;
-    try {
-      const cloudList = await fetchBatchEnrollmentsFromFirestore(batchId);
-      const reportedCount = (cloudList as any)?.totalReported || cloudList.length;
-      // Synchronize batch roster with cloud state
-      setEnrollments((prev) => {
-        const others = prev.filter((e) => e.batchId !== batchId);
-        return [...others, ...cloudList];
-      });
-      setBatches((prev) =>
-        prev.map((b) =>
-          b.id === batchId ? { ...b, enrolledStudentsCount: Math.max(b.enrolledStudentsCount || 0, reportedCount) } : b
-        )
-      );
-    } catch (err) {
-      console.warn(`Roster load error for batch ${batchId}:`, err);
+    if (!forceRefresh) {
+      const inFlight = activeRosterPromises.current.get(batchId);
+      if (inFlight) return inFlight;
+      const lastLoaded = rosterLoadedAtRef.current.get(batchId) || 0;
+      if (lastLoaded > 0 && Date.now() - lastLoaded < ROSTER_TTL_MS) {
+        return;
+      }
     }
+
+    const promise = (async () => {
+      try {
+        const cloudList = await fetchBatchEnrollmentsFromFirestore(batchId);
+        rosterLoadedAtRef.current.set(batchId, Date.now());
+        const reportedCount = (cloudList as any)?.totalReported || cloudList.length;
+
+        // Synchronize batch roster without mutating state references if unchanged
+        setEnrollments((prev) => {
+          const prevForBatch = prev.filter((e) => e.batchId === batchId);
+          if (
+            prevForBatch.length === cloudList.length &&
+            prevForBatch.every(
+              (item, idx) =>
+                item.id === cloudList[idx]?.id &&
+                item.status === cloudList[idx]?.status &&
+                item.enrolledAt === cloudList[idx]?.enrolledAt
+            )
+          ) {
+            return prev;
+          }
+          const others = prev.filter((e) => e.batchId !== batchId);
+          return [...others, ...cloudList];
+        });
+
+        setBatches((prev) => {
+          let changed = false;
+          const next = prev.map((b) => {
+            if (b.id !== batchId) return b;
+            const nextCount = Math.max(b.enrolledStudentsCount || 0, reportedCount);
+            if (nextCount === (b.enrolledStudentsCount || 0)) return b;
+            changed = true;
+            return { ...b, enrolledStudentsCount: nextCount };
+          });
+          return changed ? next : prev;
+        });
+      } catch (err) {
+        console.warn(`Roster load error for batch ${batchId}:`, err);
+      } finally {
+        activeRosterPromises.current.delete(batchId);
+      }
+    })();
+
+    activeRosterPromises.current.set(batchId, promise);
+    return promise;
   }, []);
 
   const searchStudents = (queryStr: string) => {
@@ -2903,9 +2946,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           instituteId: getActiveAppInstituteIdOrPrimary(),
         }),
       });
-      const data = await res.json();
+      const rawText = await res.text().catch(() => '');
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = null;
+      }
       if (!res.ok) {
-        return { success: false, error: data.error || 'Failed to start live class' };
+        if (res.status === 429 || rawText.includes('1027')) {
+          return {
+            success: false,
+            error:
+              'Cloudflare Worker daily limit (Error 1027 / HTTP 429) reached for today. Resets at 00:00 UTC (5:30 AM IST), or upgrade Cloudflare Workers Paid.',
+          };
+        }
+        return {
+          success: false,
+          error: data?.error || `Live server error (HTTP ${res.status})${rawText ? `: ${rawText.slice(0, 120)}` : ''}`,
+        };
+      }
+      if (!data) {
+        return { success: false, error: 'Invalid response from live server.' };
       }
       await refreshLiveClasses();
       const targetBatches = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds : undefined;
@@ -2922,8 +2984,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
       }).catch(() => {});
       return { success: true, liveClass: data.liveClass as LiveClassSession };
-    } catch {
-      return { success: false, error: 'Live server unreachable on localhost:3000.' };
+    } catch (err: any) {
+      const base = getLiveApiBaseUrl() || 'localhost:3000';
+      return {
+        success: false,
+        error: `Live server unreachable (${base})${err?.message ? `: ${err.message}` : '.'}`,
+      };
     }
   };
 
