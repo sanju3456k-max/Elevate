@@ -294,6 +294,7 @@ export function useHtmlNotesSearch({
     handlePrevPreviewMatch,
     clearPreviewHighlights,
     headingsList,
+    setIframeHeadingPageMap,
     handleJumpToHeading,
     activeHeadingText,
     activeHeadingId,

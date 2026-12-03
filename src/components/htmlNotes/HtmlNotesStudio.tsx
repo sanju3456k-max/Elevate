@@ -4,6 +4,7 @@ import {
   type HtmlNotesStudioProps, 
   type ViewMode, 
   type ViewportMode,
+  type PaperSize,
   type HtmlProject,
   type HtmlNoteItem
 } from './types';
@@ -346,6 +347,8 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
   });
   const [leftBindingGutterMm, setLeftBindingGutterMm] = useState<number>(0);
   const [fontSizePx, setFontSizePx] = useState<number>(14);
+  const [paperSize, setPaperSize] = useState<PaperSize>('a4');
+  const [showPrintPageNumbers, setShowPrintPageNumbers] = useState<boolean>(true);
   const totalLeftMarginMm = sideMarginMm + leftBindingGutterMm;
 
   // Hook 2: Google Drive & Cloud Sync Engine
@@ -422,6 +425,7 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
     handlePrevPreviewMatch,
     clearPreviewHighlights,
     headingsList,
+    setIframeHeadingPageMap,
     handleJumpToHeading,
     activeHeadingText,
     activeHeadingId,
@@ -1079,7 +1083,7 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
       printFrame = document.createElement('iframe');
       printFrame.id = frameId;
       printFrame.setAttribute('aria-hidden', 'true');
-      printFrame.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:210mm;height:297mm;border:none;opacity:0;pointer-events:none;z-index:-9999;';
+      printFrame.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:210mm;height:auto;min-height:297mm;border:none;opacity:0;pointer-events:none;z-index:-9999;';
       document.body.appendChild(printFrame);
 
       const originalDocTitle = document.title;
@@ -1094,29 +1098,43 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
       fDoc.write(fullHtml);
       fDoc.close();
 
+      let cleanedUp = false;
       const cleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
         document.title = originalDocTitle;
         setIsPrinting(false);
+        window.removeEventListener('afterprint', cleanup);
+        try { printFrame?.contentWindow?.removeEventListener('afterprint', cleanup); } catch {}
         setTimeout(() => {
           if (printFrame && printFrame.parentNode) {
             printFrame.parentNode.removeChild(printFrame);
           }
-        }, 5000);
+        }, 1200);
       };
 
-      printFrame.contentWindow.addEventListener('afterprint', cleanup);
-      window.addEventListener('afterprint', cleanup);
+      printFrame.contentWindow.addEventListener('afterprint', cleanup, { once: true });
+      window.addEventListener('afterprint', cleanup, { once: true });
+      setTimeout(cleanup, 20000);
 
-      // Trigger print inside the isolated iframe after allowing fonts & KaTeX to settle
-      const triggerPrint = () => {
+      // Trigger print inside the isolated iframe (or native Capacitor PipBridge) after fonts & images settle
+      const triggerPrint = async () => {
         try {
+          const cap = (window as any).Capacitor;
+          if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) {
+            const bridge = cap.Plugins?.PipBridge;
+            if (bridge && typeof bridge.print === 'function') {
+              await bridge.print({ title: noteDocTitle, html: fullHtml });
+              cleanup();
+              return;
+            }
+          }
           printFrame?.contentWindow?.focus();
           printFrame?.contentWindow?.print();
         } catch (printErr) {
           console.warn('Iframe print failed, falling back to window.print:', printErr);
           window.print();
-        } finally {
-          setIsPrinting(false);
+          cleanup();
         }
       };
 
@@ -1182,8 +1200,68 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
   }, [handlePrintDocument]);
 
   const currentCode = code || '';
-  const lineCount = useMemo(() => currentCode.split('\n').length, [currentCode]);
-  const lineNumbers = useMemo(() => Array.from({ length: Math.max(lineCount, 1) }, (_, i) => i + 1), [lineCount]);
+  const lineCount = useMemo(() => {
+    let count = 1;
+    let idx = -1;
+    while ((idx = currentCode.indexOf('\n', idx + 1)) !== -1) {
+      count++;
+    }
+    return count;
+  }, [currentCode]);
+  const lineNumbers = useMemo(
+    () => (viewMode === 'preview' ? [] : Array.from({ length: Math.max(lineCount, 1) }, (_, i) => i + 1)),
+    [lineCount, viewMode]
+  );
+
+  const handleToggleWordWrap = useCallback(() => {
+    setIsEditorWordWrap(prev => !prev);
+  }, []);
+
+  const handleCloseEditorSearch = useCallback(() => {
+    setIsEditorSearchOpen(false);
+    setEditorSearchTerm('');
+  }, []);
+
+  const handleOpenFullAiPanel = useCallback((sel: string) => {
+    setSelectedTextForAi(sel);
+    setIsAiAssistantOpen(true);
+  }, []);
+
+  const handleClosePreviewSearch = useCallback(() => {
+    setIsPreviewSearchOpen(false);
+    setPreviewSearchTerm('');
+    clearPreviewHighlights();
+  }, [clearPreviewHighlights]);
+
+  const handleOpenMathModal = useCallback(() => {
+    setIsMathModalOpen(true);
+  }, []);
+
+  const handleHeadingsPageMapChange = useCallback((mapped: Array<{ id: string; text: string; pageIndex: number }>) => {
+    setIframeHeadingPageMap(
+      mapped.map((m, idx) => ({ id: m.id, level: 2, text: m.text, index: idx, pageIndex: m.pageIndex }))
+    );
+  }, []);
+
+  const handleExportPrintReadyHtml = useCallback(() => {
+    const activeFile = activeProjectFiles.find(f => f.id === activeFileId);
+    const docTitle = activeFile?.title || activeProject?.name || 'Document Note';
+    const html = previewPaneRef.current?.getExactPrintDocument?.(docTitle) || preparePrintHtml({
+      code,
+      sideMarginMm,
+      verticalMarginMm,
+      totalLeftMarginMm,
+      fontSizePx,
+      viewportMode: paperSize,
+    });
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(docTitle || 'note').replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}-print.html`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [activeProjectFiles, activeFileId, activeProject?.name, code, sideMarginMm, verticalMarginMm, totalLeftMarginMm, fontSizePx, paperSize]);
 
   const handleInsertCodeSnippetAtPointer = useCallback((snippet: string) => {
     if (!snippet) return;
@@ -1562,6 +1640,12 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
               setVerticalMarginMm={setVerticalMarginMm}
               fontSizePx={fontSizePx}
               setFontSizePx={setFontSizePx}
+              paperSize={paperSize}
+              setPaperSize={setPaperSize}
+              showPrintPageNumbers={showPrintPageNumbers}
+              setShowPrintPageNumbers={setShowPrintPageNumbers}
+              a4Pages={a4Pages}
+              onExportPrintReadyHtml={handleExportPrintReadyHtml}
             />
 
             <HtmlNotesWorkspace
@@ -1574,7 +1658,7 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
               isDark={isDark}
               lineCount={lineCount}
               isEditorWordWrap={isEditorWordWrap}
-              onToggleWordWrap={() => setIsEditorWordWrap(!isEditorWordWrap)}
+              onToggleWordWrap={handleToggleWordWrap}
               isEditorSearchOpen={isEditorSearchOpen}
               editorSearchTerm={editorSearchTerm}
               editorMatches={editorMatches}
@@ -1583,10 +1667,7 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
               onEditorSearchChange={handleEditorSearch}
               onPrevSearchMatch={handlePrevSearchMatch}
               onNextSearchMatch={handleNextSearchMatch}
-              onCloseEditorSearch={() => {
-                setIsEditorSearchOpen(false);
-                setEditorSearchTerm('');
-              }}
+              onCloseEditorSearch={handleCloseEditorSearch}
               lineNumbersRef={lineNumbersRef}
               textareaRef={textareaRef}
               code={code}
@@ -1607,10 +1688,7 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
               onInsertSnippetHere={handleInsertSnippetAtCharIndex}
               onSubmitSlantEdit={handleSubmitSlantEdit}
               isSlantLoading={isSlantLoading}
-              onOpenFullAiPanel={(sel) => {
-                setSelectedTextForAi(sel);
-                setIsAiAssistantOpen(true);
-              }}
+              onOpenFullAiPanel={handleOpenFullAiPanel}
               previewPaneRef={previewPaneRef}
               iframeRef={iframeRef}
               iframeSrcDoc={iframeSrcDoc}
@@ -1627,18 +1705,14 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
               onPreviewSearchChange={handlePreviewSearch}
               onPrevPreviewMatch={handlePrevPreviewMatch}
               onNextPreviewMatch={handleNextPreviewMatch}
-              onClosePreviewSearch={() => {
-                setIsPreviewSearchOpen(false);
-                setPreviewSearchTerm('');
-                clearPreviewHighlights();
-              }}
+              onClosePreviewSearch={handleClosePreviewSearch}
               sideMarginMm={sideMarginMm}
               verticalMarginMm={verticalMarginMm}
               totalLeftMarginMm={totalLeftMarginMm}
               fontSizePx={fontSizePx}
               onTriggerInsertImage={handleTriggerInsertImage}
               onPreviewTextSelected={handlePreviewTextSelected}
-              onOpenMathEditor={() => setIsMathModalOpen(true)}
+              onOpenMathEditor={handleOpenMathModal}
               title={title}
               activeNote={activeFile}
               isDriveConnected={isDriveAuth}
@@ -1651,6 +1725,10 @@ export const HtmlNotesStudio: React.FC<HtmlNotesStudioProps> = ({
               penColor={penColor}
               penWidth={penWidth}
               setViewportMode={setViewportMode}
+              paperSize={paperSize}
+              showPrintPageNumbers={showPrintPageNumbers}
+              onPageCountChange={setA4Pages}
+              onHeadingsPageMapChange={handleHeadingsPageMapChange}
             />
 
             {/* Stylus Pen & Highlighter Side Dock Toggle */}

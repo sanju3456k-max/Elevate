@@ -4,31 +4,41 @@ export const STUDIO_CSS_STYLES = `
   }
 
   .studio,
-  .studio * {
+  .studio .preview-scroll-wrapper,
+  .studio .sidebar-drawer,
+  .studio textarea {
     scrollbar-width: thin !important;
     -ms-overflow-style: auto !important;
     scrollbar-color: rgba(148, 163, 184, 0.5) transparent !important;
   }
 
   .studio.dark,
-  .studio.dark * {
+  .studio.dark .preview-scroll-wrapper,
+  .studio.dark .sidebar-drawer,
+  .studio.dark textarea {
     scrollbar-color: rgba(113, 113, 122, 0.6) transparent !important;
   }
 
   .studio::-webkit-scrollbar,
-  .studio *::-webkit-scrollbar {
+  .studio .preview-scroll-wrapper::-webkit-scrollbar,
+  .studio .sidebar-drawer::-webkit-scrollbar,
+  .studio textarea::-webkit-scrollbar {
     display: block !important;
     width: 6px !important;
     height: 6px !important;
   }
 
   .studio::-webkit-scrollbar-track,
-  .studio *::-webkit-scrollbar-track {
+  .studio .preview-scroll-wrapper::-webkit-scrollbar-track,
+  .studio .sidebar-drawer::-webkit-scrollbar-track,
+  .studio textarea::-webkit-scrollbar-track {
     background: transparent !important;
   }
 
   .studio::-webkit-scrollbar-thumb,
-  .studio *::-webkit-scrollbar-thumb {
+  .studio .preview-scroll-wrapper::-webkit-scrollbar-thumb,
+  .studio .sidebar-drawer::-webkit-scrollbar-thumb,
+  .studio textarea::-webkit-scrollbar-thumb {
     background-color: rgba(148, 163, 184, 0.5) !important;
     border-radius: 9999px !important;
     border: 1.5px solid transparent !important;
@@ -36,17 +46,23 @@ export const STUDIO_CSS_STYLES = `
   }
 
   .studio::-webkit-scrollbar-thumb:hover,
-  .studio *::-webkit-scrollbar-thumb:hover {
+  .studio .preview-scroll-wrapper::-webkit-scrollbar-thumb:hover,
+  .studio .sidebar-drawer::-webkit-scrollbar-thumb:hover,
+  .studio textarea::-webkit-scrollbar-thumb:hover {
     background-color: rgba(100, 116, 139, 0.8) !important;
   }
 
   .studio.dark::-webkit-scrollbar-thumb,
-  .studio.dark *::-webkit-scrollbar-thumb {
+  .studio.dark .preview-scroll-wrapper::-webkit-scrollbar-thumb,
+  .studio.dark .sidebar-drawer::-webkit-scrollbar-thumb,
+  .studio.dark textarea::-webkit-scrollbar-thumb {
     background-color: rgba(113, 113, 122, 0.6) !important;
   }
 
   .studio.dark::-webkit-scrollbar-thumb:hover,
-  .studio.dark *::-webkit-scrollbar-thumb:hover {
+  .studio.dark .preview-scroll-wrapper::-webkit-scrollbar-thumb:hover,
+  .studio.dark .sidebar-drawer::-webkit-scrollbar-thumb:hover,
+  .studio.dark textarea::-webkit-scrollbar-thumb:hover {
     background-color: rgba(161, 161, 170, 0.9) !important;
   }
 
@@ -358,7 +374,7 @@ export const STUDIO_CSS_STYLES = `
     cursor: pointer;
     background: #eff2f6;
     color: #334155;
-    transition: all 0.15s ease;
+    transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
     white-space: nowrap;
     box-shadow: none !important;
   }
@@ -414,7 +430,7 @@ export const STUDIO_CSS_STYLES = `
     display: flex;
     align-items: center;
     gap: 4px;
-    transition: all 0.15s ease;
+    transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
   .studio.dark .mode-switch button {
@@ -674,7 +690,7 @@ export const STUDIO_CSS_STYLES = `
     justify-content: center;
     border-radius: 8px;
     color: var(--muted);
-    transition: all 0.15s ease;
+    transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
   .sidebar-rail-btn:hover {
@@ -716,7 +732,7 @@ export const STUDIO_CSS_STYLES = `
     border-radius: 9999px;
     background: #e2e8f0;
     outline: none;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, opacity 0.2s ease;
   }
   .studio.dark .sidebar-drawer input[type="range"] {
     background: #334155;
@@ -851,7 +867,7 @@ export const STUDIO_CSS_STYLES = `
     margin: 0 !important;
     width: 100% !important;
     height: 100% !important;
-    background: #ffffff !important;
+    background: #ffffff;
     display: block !important;
     border: 0 !important;
     border-radius: 0 !important;
@@ -860,7 +876,7 @@ export const STUDIO_CSS_STYLES = `
   .studio.dark .preview-canvas-wrapper.is-full-background,
   .studio.dark .preview-pane .preview-canvas-wrapper:not(.is-a4-mode),
   .studio.dark.is-preview-active .preview-pane .preview-canvas-wrapper:not(.is-a4-mode) {
-    background: #14161d !important;
+    background: #14161d;
   }
 
   .preview-sheet-card {
@@ -994,6 +1010,14 @@ export const STUDIO_CSS_STYLES = `
     -webkit-overflow-scrolling: touch !important;
   }
 
+  .preview-scroll-wrapper.studio-preview-host:not(.is-a4-mode) {
+    background-color: #f8fafc;
+  }
+
+  .studio.dark .preview-scroll-wrapper.studio-preview-host:not(.is-a4-mode) {
+    background-color: #0f172a;
+  }
+
   .preview-scroll-wrapper,
   .preview-canvas,
   #preview-canvas,
@@ -1008,6 +1032,11 @@ export const STUDIO_CSS_STYLES = `
     word-break: break-word;
     outline: none;
     transition: background-color 0.2s, color 0.2s;
+  }
+
+  .preview-canvas:not(.a4-paper-sheet) {
+    background-color: #ffffff;
+    color: #0f172a;
   }
 
   /* Responsive Fluid Flow (Desktop 2-Col -> Mobile 1-Col Stacked in fluid preview) */
@@ -1077,6 +1106,14 @@ export const STUDIO_CSS_STYLES = `
   }
 
   .preview-canvas .a4-sheet .notes-layout > .full-width,
+  .preview-canvas .a4-sheet .notes-layout > .hero-header,
+  .preview-canvas .a4-sheet .notes-layout > .section-bar,
+  .preview-canvas .a4-sheet .notes-layout > h1,
+  .preview-canvas .a4-sheet .notes-layout > h2,
+  .preview-canvas .a4-sheet .notes-layout > table,
+  .preview-canvas .a4-sheet .notes-layout > .table-wrapper,
+  .preview-canvas .a4-sheet .notes-layout > pre,
+  .preview-canvas .a4-sheet .notes-layout > header,
   .preview-canvas .a4-sheet .full-width,
   .a4-sheet .full-width {
     grid-column: span 2 !important;
@@ -1133,7 +1170,7 @@ export const STUDIO_CSS_STYLES = `
     box-shadow: none !important;
   }
 
-  /* Authentic Multi-Page A4 Sheet Cards */
+  /* Authentic Multi-Page A4 Sheet Cards (GPU-virtualized offscreen sheets) */
   .preview-canvas .a4-sheet {
     box-sizing: border-box !important;
     position: relative !important;
@@ -1144,20 +1181,26 @@ export const STUDIO_CSS_STYLES = `
     min-height: 297mm !important;
     max-height: 297mm !important;
     container-type: inline-size !important;
-    background: #ffffff !important;
-    color: #0f172a !important;
+    contain: style;
+    background: #ffffff;
+    color: #0f172a;
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     line-height: 1.45;
-    text-rendering: optimizeLegibility !important;
+    text-rendering: optimizeSpeed !important;
     -webkit-font-smoothing: antialiased !important;
     border-radius: 2px !important;
     border: 1px solid #cbd5e1 !important;
-    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.12), 0 2px 6px -1px rgba(0, 0, 0, 0.08) !important;
-    margin: 0 auto 28px auto !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.10) !important;
+    margin: 0 auto 24px auto !important;
     overflow: hidden !important;
     page-break-after: always !important;
     break-after: page !important;
-    transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  }
+
+  .studio-pagination-stage .a4-sheet {
+    content-visibility: visible !important;
+    contain: none !important;
+    container-type: inline-size !important;
   }
 
   /* Discard top margin on the first element of any A4 sheet to match native print behavior */
@@ -1170,8 +1213,8 @@ export const STUDIO_CSS_STYLES = `
   }
 
   .studio.dark .preview-canvas .a4-sheet {
-    background: #ffffff !important;
-    color: #0f172a !important;
+    background: #ffffff;
+    color: #0f172a;
     border-color: #475569 !important;
     box-shadow: 0 12px 36px -4px rgba(0, 0, 0, 0.45), 0 4px 14px -2px rgba(0, 0, 0, 0.25) !important;
   }
@@ -1263,6 +1306,53 @@ export const STUDIO_CSS_STYLES = `
     border: 1px solid #e2e8f0;
   }
 
+  .preview-canvas pre,
+  .preview-canvas pre code {
+    font-family: 'Fira Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .preview-canvas pre {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin: 8px 0;
+    font-size: 8.5pt;
+    line-height: 1.45;
+    color: #0f172a;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .preview-canvas .page-break,
+  .preview-canvas hr.page-break,
+  .preview-canvas [data-page-break="true"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    margin: 10px 0;
+    border: none;
+    border-top: 1.5px dashed #94a3b8;
+    position: relative;
+  }
+
+  .preview-canvas .page-break::after,
+  .preview-canvas hr.page-break::after,
+  .preview-canvas [data-page-break="true"]::after {
+    content: 'PAGE BREAK';
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #64748b;
+    background: #f8fafc;
+    padding: 0 8px;
+    margin-top: -18px;
+  }
+
   .preview-canvas details,
   .preview-canvas .dropdown-box {
     border: 1px solid #e2e8f0;
@@ -1302,6 +1392,12 @@ export const STUDIO_CSS_STYLES = `
     align-items: center !important;
     overflow-y: auto !important;
     overflow-x: auto !important;
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  @media (max-width: 640px) {
+    .preview-scroll-wrapper.is-a4-mode {
+      padding: 14px 8px 40px !important;
+    }
   }
 
   .studio-img-widget {
@@ -1505,11 +1601,10 @@ export const STUDIO_CSS_STYLES = `
     align-items: center;
     gap: 4px;
     padding: 5px 8px;
-    background: rgba(15, 23, 42, 0.96);
-    backdrop-filter: blur(12px);
+    background: rgba(15, 23, 42, 0.98);
     color: #ffffff;
     border-radius: 9999px;
-    box-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.45), 0 4px 8px -2px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
     font-size: 11px;
     font-weight: 600;
     white-space: nowrap;

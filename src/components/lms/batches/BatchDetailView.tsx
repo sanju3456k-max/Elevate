@@ -1303,7 +1303,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
 
                 <div className="px-3.5 sm:px-4.5 pt-1.5 sm:pt-2 pb-2.5 sm:pb-3 flex-1 min-w-0 flex flex-col justify-between space-y-1.5 sm:space-y-2">
                   <div>
-                    <h3 className="text-[15px] sm:text-base font-bold text-[var(--md-sys-color-on-surface)] group-hover:text-[var(--md-sys-color-primary)] transition leading-snug line-clamp-1">
+                    <h3 className="web-scalable-batch-title text-[15px] sm:text-base font-bold text-[var(--md-sys-color-on-surface)] group-hover:text-[var(--md-sys-color-primary)] transition leading-snug line-clamp-1">
                       {b.title}
                     </h3>
                     {b.description && (
@@ -1479,7 +1479,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         <div className={`sticky ${
           isNativeAndroidApp
             ? 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))]'
-            : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+3.8rem)]'
+            : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+3.875rem)]'
         } z-30 bg-white dark:bg-[#0b0c10] -mx-3 sm:-mx-6 px-3 sm:px-6 pt-1 pb-2.5 space-y-3 border-0 shadow-none`}>
         {/* Top Header: Back Button & Dynamic Google Drive Breadcrumbs */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-1 border-0 border-none">

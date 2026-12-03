@@ -34,5 +34,6 @@ export interface HtmlNotesStudioProps {
 
 export type ViewMode = 'split' | 'editor' | 'preview';
 export type ViewportMode = 'slide' | 'a4' | 'desktop' | 'tablet' | 'mobile';
+export type PaperSize = 'a4' | 'letter';
 export type ActiveTab = 'notes' | 'templates' | 'export' | 'settings' | 'outline';
 export type SidebarTab = 'projects' | 'outline' | 'search';

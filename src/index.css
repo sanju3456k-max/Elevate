@@ -230,8 +230,9 @@
     }
 
     body:not(.is-native-android) #global-persistent-player-host.is-expanded {
-      top: 62px !important;
-      height: calc(100vh - 62px) !important;
+      top: 3.875rem !important;
+      height: calc(100vh - 3.875rem) !important;
+      height: calc(100dvh - 3.875rem) !important;
       bottom: 0 !important;
       overflow: hidden !important;
       width: 100% !important;
@@ -1501,5 +1502,159 @@ body.in-native-pip footer {
 @media (min-width: 1536px) {
   .responsive-tablet-tests-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+}
+
+/* ==========================================================================
+   Web App Display Experience Optimization (Android APK remains untouched)
+   - compact:     1.08x (matches previous comfortable baseline)
+   - standard:    1.16x (balanced default web reading & workspace density)
+   - comfortable: 1.24x (spacious high-legibility layout with wider card tracks)
+   ========================================================================== */
+:root[data-ui-platform="web"] .web-scalable-card-title {
+  font-size: 1.0625rem;
+}
+
+:root[data-ui-platform="web"] .web-scalable-batch-title {
+  font-size: 1rem;
+}
+
+:root[data-ui-platform="web"] .web-exam-question-text {
+  font-size: 1.125rem;
+  line-height: 1.62;
+}
+
+:root[data-ui-platform="web"] .web-exam-option-text {
+  font-size: 1.0625rem;
+  line-height: 1.48;
+}
+
+:root[data-ui-platform="web"] .web-exam-solution-text {
+  font-size: 1.125rem;
+  line-height: 1.65;
+}
+
+@media (min-width: 640px) {
+  :root[data-ui-platform="web"] .web-exam-question-text,
+  :root[data-ui-platform="web"] .web-exam-solution-text {
+    font-size: 1.1875rem;
+  }
+  :root[data-ui-platform="web"] .web-exam-option-text {
+    font-size: 1.125rem;
+  }
+}
+
+/* Web Standard (1.16x): Prevent cramped 4-5 column test grids & refine spacing */
+@media (min-width: 500px) and (max-width: 539px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] .responsive-tablet-tests-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@media (min-width: 540px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] .responsive-tablet-tests-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.875rem !important;
+  }
+}
+@media (min-width: 1024px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] .responsive-tablet-tests-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 1rem !important;
+  }
+}
+@media (min-width: 1536px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] .responsive-tablet-tests-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (min-width: 500px) and (max-width: 559px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] .responsive-tablet-batches-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@media (min-width: 560px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] .responsive-tablet-batches-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 1.25rem !important;
+  }
+}
+@media (min-width: 1280px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] .responsive-tablet-batches-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Web Comfortable (1.24x): Generous card tracks, reading measure, and breathing room */
+@media (min-width: 500px) and (max-width: 619px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-tests-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@media (min-width: 620px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-tests-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 1rem !important;
+  }
+}
+@media (min-width: 1200px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-tests-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 1.125rem !important;
+  }
+}
+@media (min-width: 1680px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-tests-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (min-width: 500px) and (max-width: 639px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-batches-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@media (min-width: 640px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-batches-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 1.375rem !important;
+  }
+}
+@media (min-width: 1360px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-batches-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .home-batch-slide-item {
+    width: calc(50% - 10px) !important;
+  }
+}
+
+@media (min-width: 768px) {
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .web-exam-reading-container {
+    max-width: 52rem;
+  }
+}
+
+/* Prevent narrow mobile-web header overflow when scaled up on web */
+@media (max-width: 430px) {
+  :root[data-ui-platform="web"][data-ui-density="standard"] #app-navbar-wrapper #open-nav-drawer-btn,
+  :root[data-ui-platform="web"][data-ui-density="standard"] #app-navbar-wrapper #header-notifications-ring-btn,
+  :root[data-ui-platform="web"][data-ui-density="standard"] #app-navbar-wrapper #header-chatbot-icon-btn,
+  :root[data-ui-platform="web"][data-ui-density="standard"] #app-navbar-wrapper #profile-dropdown-trigger,
+  :root[data-ui-platform="web"][data-ui-density="standard"] #app-navbar-wrapper #guest-profile-dropdown-trigger,
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] #app-navbar-wrapper #open-nav-drawer-btn,
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] #app-navbar-wrapper #header-notifications-ring-btn,
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] #app-navbar-wrapper #header-chatbot-icon-btn,
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] #app-navbar-wrapper #profile-dropdown-trigger,
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] #app-navbar-wrapper #guest-profile-dropdown-trigger {
+    width: 2rem;
+    height: 2rem;
+  }
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] #app-navbar-wrapper #header-master-console-btn {
+    height: 2rem;
+    padding-inline: 0.625rem;
   }
 }

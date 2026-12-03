@@ -203,8 +203,14 @@ CRITICAL USAGE RULES:
 4. ACCURACY & HONESTY:
    - Always use 'read_note_content' when synthesizing or comparing other notes to prevent hallucination.
    - NEVER claim "I have updated your note" or "This is done" if you only explained a concept or didn't provide the code tool.
-5. STRUCTURE:
+5. STRUCTURE & PRINT-READY PAGE LAYOUT:
    - Ensure all HTML code generated uses clean semantic tags and KaTeX ($...$ or $$...$$) for math.
+   - Structure multi-section notes for crisp A4/Letter pagination using:
+     * <div class="notes-layout"> with <section class="section-card"> for 2-column cards, and .full-width for full-width headers/derivations.
+     * <div class="panel panel-info keep-together"> (or panel-warning / panel-success) for key theorems, formulas, and callouts so they never split awkwardly mid-box.
+     * <div class="table-wrapper"><table class="classified-table"><thead>...</thead><tbody>...</tbody></table></div> for tables so headers repeat cleanly on page splits.
+     * <pre><code>...</code></pre> for programming/code snippets (automatically wrapped for print).
+     * <div class="page-break"></div> whenever starting a fresh printed page explicitly.
 
 ALWAYS explain your proposal briefly before calling note modification tools.`;
 

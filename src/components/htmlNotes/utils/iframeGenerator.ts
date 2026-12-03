@@ -7,6 +7,7 @@ import { getStylusInkEngineScript } from './iframe/stylusInkEngine';
 import { getA4PrintSpecStyles, getFluidPrintSpecStyles, getDocumentPrintSpecStyles } from './iframe/iframeStyles';
 import { sanitizeAndRepairCode } from '../../../lib/htmlNotesSync';
 import { renderMathInHtmlDocument } from '../../../lib/mathPipeline/htmlMathRenderer';
+import { PRINT_CODE_AND_PAGE_CSS } from './cssPrintExtractor';
 
 export type { PrepareIframeHtmlOptions };
 export { getInteractiveCanvasScript, getPaperImageAdjustmentScript, getCanvasImageEngineScript, getStylusInkEngineScript };
@@ -224,6 +225,7 @@ export function preparePrintHtml(options: PreparePrintHtmlOptions): string {
 <head>
   ${fontTags}
   ${printStyles}
+  <style id="studio-code-and-page-print-rules">${PRINT_CODE_AND_PAGE_CSS}</style>
   ${headHtml}
   <script>
     (function() {

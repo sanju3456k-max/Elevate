@@ -18,7 +18,7 @@ import {
   GripVertical
 } from 'lucide-react';
 import { type HtmlProject, type HtmlNoteItem } from '../../../lib/htmlNotesSync';
-import { type DocumentHeading, type ViewMode } from '../types';
+import { type DocumentHeading, type PaperSize, type ViewMode } from '../types';
 
 interface HtmlNotesSidebarProps {
   isSidebarOpen: boolean;
@@ -56,6 +56,12 @@ interface HtmlNotesSidebarProps {
   setVerticalMarginMm: (val: number) => void;
   fontSizePx: number;
   setFontSizePx: (val: number) => void;
+  paperSize?: PaperSize;
+  setPaperSize?: (size: PaperSize) => void;
+  showPrintPageNumbers?: boolean;
+  setShowPrintPageNumbers?: (show: boolean) => void;
+  a4Pages?: number;
+  onExportPrintReadyHtml?: () => void;
 }
 
 const HtmlNotesSidebarComponent: React.FC<HtmlNotesSidebarProps> = ({
@@ -91,7 +97,13 @@ const HtmlNotesSidebarComponent: React.FC<HtmlNotesSidebarProps> = ({
   verticalMarginMm,
   setVerticalMarginMm,
   fontSizePx,
-  setFontSizePx
+  setFontSizePx,
+  paperSize = 'a4',
+  setPaperSize,
+  showPrintPageNumbers = true,
+  setShowPrintPageNumbers,
+  a4Pages = 1,
+  onExportPrintReadyHtml,
 }) => {
   const [collapsedH2Ids, setCollapsedH2Ids] = React.useState<Set<string>>(new Set());
   const [outlineFilter, setOutlineFilter] = React.useState<string>('');
@@ -729,6 +741,68 @@ const HtmlNotesSidebarComponent: React.FC<HtmlNotesSidebarProps> = ({
                       className="w-full accent-[#0b57d0] dark:accent-[#a8c7fa] cursor-pointer"
                     />
                   </div>
+                </div>
+
+                {/* Paper & Print Structuring Controls */}
+                <div className="p-3 rounded-2xl bg-white dark:bg-[#1a1d24] ring-1 ring-slate-200/70 dark:ring-zinc-800 space-y-2.5 shadow-2xs">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-zinc-300">
+                      Print Sheet Setup
+                    </span>
+                    <span className="text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full">
+                      {a4Pages} {a4Pages === 1 ? 'Page' : 'Pages'}
+                    </span>
+                  </div>
+
+                  {setPaperSize && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPaperSize('a4')}
+                        className={`py-1.5 px-2 rounded-xl text-[10.5px] font-bold border-0 cursor-pointer ${
+                          paperSize === 'a4'
+                            ? 'bg-[#0b57d0] text-white'
+                            : 'bg-slate-100 dark:bg-[#222631] text-slate-700 dark:text-zinc-300'
+                        }`}
+                      >
+                        A4 (210×297mm)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaperSize('letter')}
+                        className={`py-1.5 px-2 rounded-xl text-[10.5px] font-bold border-0 cursor-pointer ${
+                          paperSize === 'letter'
+                            ? 'bg-[#0b57d0] text-white'
+                            : 'bg-slate-100 dark:bg-[#222631] text-slate-700 dark:text-zinc-300'
+                        }`}
+                      >
+                        Letter (8.5×11&quot;)
+                      </button>
+                    </div>
+                  )}
+
+                  {setShowPrintPageNumbers && (
+                    <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer pt-0.5">
+                      <span>Print Footer Page Numbers</span>
+                      <input
+                        type="checkbox"
+                        checked={showPrintPageNumbers}
+                        onChange={(e) => setShowPrintPageNumbers(e.target.checked)}
+                        className="accent-[#0b57d0] cursor-pointer"
+                      />
+                    </label>
+                  )}
+
+                  {onExportPrintReadyHtml && (
+                    <button
+                      type="button"
+                      onClick={onExportPrintReadyHtml}
+                      className="w-full py-1.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#222631] dark:hover:bg-[#2c313f] text-slate-800 dark:text-zinc-100 text-[11px] font-bold border-0 cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
+                      <span>Export Print-Ready .html</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}

@@ -490,7 +490,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             : `is-expanded fixed inset-x-0 bottom-0 w-full ${
                 isNativeAndroid()
                   ? 'top-0 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)]'
-                  : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[62px] md:h-[calc(100vh-62px)] pt-0 md:pt-4'
+                  : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[3.875rem] md:h-[calc(100dvh-3.875rem)] pt-0 md:pt-4'
               } z-[48] bg-[#e5e9f0] dark:bg-[#0b0c10] flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[max-content_minmax(0,1fr)] lg:gap-6 xl:gap-8 items-start overflow-hidden lg:overflow-y-auto px-0 lg:px-8 xl:px-10 pb-0 overscroll-contain select-text`
         }
       style={

@@ -123,7 +123,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = ({
         <h3
           className={
             titleClassName ||
-            'text-[17px] sm:text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words'
+            'web-scalable-card-title text-[17px] sm:text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words'
           }
         >
           {test.title}

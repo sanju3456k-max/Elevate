@@ -1,5 +1,5 @@
 import React from 'react';
-import { ViewMode, ViewportMode, EditorSearchMatch, HtmlNoteItem } from '../types';
+import { ViewMode, ViewportMode, PaperSize, EditorSearchMatch, HtmlNoteItem } from '../types';
 import { HtmlNotesEditorPane } from './HtmlNotesEditorPane';
 import { HtmlNotesSplitDivider } from './HtmlNotesSplitDivider';
 import { HtmlNotesPreviewPane, HtmlNotesPreviewPaneHandle } from './HtmlNotesPreviewPane';
@@ -97,6 +97,11 @@ interface HtmlNotesWorkspaceProps {
   penTool?: PenToolType;
   penColor?: string;
   penWidth?: number;
+  // Paper & Page Map Sync
+  paperSize?: PaperSize;
+  showPrintPageNumbers?: boolean;
+  onPageCountChange?: (count: number) => void;
+  onHeadingsPageMapChange?: (headings: Array<{ id: string; text: string; pageIndex: number }>) => void;
 }
 
 const HtmlNotesWorkspaceComponent: React.FC<HtmlNotesWorkspaceProps> = ({
@@ -175,6 +180,10 @@ const HtmlNotesWorkspaceComponent: React.FC<HtmlNotesWorkspaceProps> = ({
   penTool = 'pen',
   penColor = '#2563eb',
   penWidth = 2.5,
+  paperSize = 'a4',
+  showPrintPageNumbers = true,
+  onPageCountChange,
+  onHeadingsPageMapChange,
 }) => {
   return (
     <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden relative">
@@ -282,6 +291,10 @@ const HtmlNotesWorkspaceComponent: React.FC<HtmlNotesWorkspaceProps> = ({
           penColor={penColor}
           penWidth={penWidth}
           setViewportMode={setViewportMode}
+          paperSize={paperSize}
+          showPrintPageNumbers={showPrintPageNumbers}
+          onPageCountChange={onPageCountChange}
+          onHeadingsPageMapChange={onHeadingsPageMapChange}
         />
       </div>
 

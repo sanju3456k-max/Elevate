@@ -16,13 +16,29 @@ export function usePreviewZoom(options: UsePreviewZoomOptions) {
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [isManualZoom, setIsManualZoom] = useState<boolean>(false);
   const measuredWidthRef = useRef<number>(1200);
+  const prevViewportModeRef = useRef<string>(viewportMode);
+  const modeJustLeftA4 = prevViewportModeRef.current === 'a4' && viewportMode !== 'a4';
 
-  // Directly update CSS custom property inside both standard and full screen iframes for instant, 0ms lag-free zoom
+  // Directly update GPU compositor transform + sizer bounds for instant 0ms lag-free zoom
   const applyIframeZoom = useCallback((zoom: number) => {
-    // Also apply zoom directly to direct DOM preview canvas if active
+    const factor = zoom / 100;
     const canvas = document.getElementById('preview-canvas');
+    const sizer = document.getElementById('preview-zoom-sizer');
     if (canvas) {
-      (canvas.style as any).zoom = `${zoom}%`;
+      (canvas.style as any).zoom = '';
+      canvas.style.transformOrigin = 'top center';
+      canvas.style.transform = factor === 1 ? 'none' : `scale(${factor}) translateZ(0)`;
+      if (sizer) {
+        if (factor === 1) {
+          sizer.style.width = viewportMode === 'a4' ? '' : '100%';
+          sizer.style.height = '';
+        } else {
+          const naturalW = canvas.scrollWidth || canvas.offsetWidth;
+          const naturalH = canvas.scrollHeight || canvas.offsetHeight;
+          if (naturalW > 0) sizer.style.width = `${Math.round(naturalW * factor)}px`;
+          if (naturalH > 0) sizer.style.height = `${Math.round(naturalH * factor)}px`;
+        }
+      }
     }
 
     const targets = [iframeRef?.current, fullScreenIframeRef?.current];
@@ -31,7 +47,6 @@ export function usePreviewZoom(options: UsePreviewZoomOptions) {
       try {
         const doc = frame.contentDocument;
         if (doc) {
-          const factor = zoom / 100;
           doc.documentElement.style.setProperty('--paper-zoom', `${factor}`);
           if (doc.body) {
             doc.body.style.setProperty('--paper-zoom', `${factor}`);
@@ -52,7 +67,7 @@ export function usePreviewZoom(options: UsePreviewZoomOptions) {
         }
       } catch (_) {}
     });
-  }, [iframeRef, fullScreenIframeRef]);
+  }, [viewportMode, iframeRef, fullScreenIframeRef]);
 
   // Calculate the ideal zoom level to center and fit the A4 page within the available frame
   const calculateFitZoom = useCallback((containerWidth: number) => {
@@ -61,8 +76,8 @@ export function usePreviewZoom(options: UsePreviewZoomOptions) {
     if (containerWidth >= targetWidth + 48) {
       return 100;
     }
-    // In narrower preview frames (e.g. split mode, smaller screens), fit with 24px comfortable side gutter
-    const availablePaperWidth = Math.max(120, containerWidth - 24);
+    // In narrower preview frames (e.g. split mode, mobile screens), leave room for side padding & scrollbar
+    const availablePaperWidth = Math.max(120, containerWidth - 36);
     const fitPercentage = Math.floor((availablePaperWidth / targetWidth) * 100);
     return Math.min(100, Math.max(25, fitPercentage));
   }, [viewportMode]);
@@ -96,6 +111,7 @@ export function usePreviewZoom(options: UsePreviewZoomOptions) {
 
   // Automatically reset zoom when switching viewportMode (Paper <-> Fluid) or viewMode
   useEffect(() => {
+    prevViewportModeRef.current = viewportMode;
     setIsManualZoom(false);
     if (viewportMode !== 'a4') {
       setZoomLevel(100);
@@ -166,7 +182,7 @@ export function usePreviewZoom(options: UsePreviewZoomOptions) {
   }, [viewportMode, viewMode, isSidebarOpen, splitRatio, isManualZoom, isResizingRef, calculateFitZoom, applyIframeZoom]);
 
   return {
-    zoomLevel,
+    zoomLevel: modeJustLeftA4 ? 100 : zoomLevel,
     setZoomLevel,
     isManualZoom,
     setIsManualZoom,

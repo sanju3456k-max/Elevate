@@ -704,8 +704,8 @@ export function getFluidPrintSpecStyles(options: FluidStylesOptions): string {
   }
 
   html, body {
-    background: ${isDark ? '#14161d' : '#ffffff'} !important;
-    color: ${isDark ? '#e6edf3' : 'inherit'} !important;
+    background: ${isDark ? '#14161d !important' : '#ffffff'};
+    color: ${isDark ? '#e6edf3 !important' : 'inherit'};
     touch-action: pan-x pan-y !important;
   }
 
@@ -1425,10 +1425,15 @@ export function getDocumentPrintSpecStyles(options: DocumentPrintSpecOptions = {
   }
 
   html, body {
+    display: block !important;
     width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    container-type: normal !important;
     margin: 0 !important;
     padding: 0 !important;
-    background: #ffffff !important;
+    background: #ffffff;
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     font-size: ${fontSizePx ? `${fontSizePx}px` : '10.5pt'};
     line-height: 1.55;
@@ -1440,9 +1445,14 @@ export function getDocumentPrintSpecStyles(options: DocumentPrintSpecOptions = {
   }
 
   .print-document-content {
+    display: block !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    container-type: normal !important;
   }
 
   /* Table Architecture for PDF & Print - Natural Continuous Flow */

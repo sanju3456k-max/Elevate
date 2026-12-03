@@ -957,7 +957,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       {latestTest.topic}
                     </span>
                   )}
-                  <h3 className="text-[16px] sm:text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
+                  <h3 className="web-scalable-card-title text-[16px] sm:text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
                     {latestTest.title}
                   </h3>
                 </div>
@@ -1054,7 +1054,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   {displayedBatches.map((b, bIdx) => (
                     <div
                       key={b.id}
-                      className={`w-full sm:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] shrink-0 snap-start ${bIdx >= 4 ? 'virtual-card-render' : ''}`}
+                      className={`home-batch-slide-item w-full sm:w-[calc(50%-10px)] lg:w-[calc(33.333%-13.33px)] shrink-0 snap-start ${bIdx >= 4 ? 'virtual-card-render' : ''}`}
                     >
                       <M3BatchCard
                         batch={b}
@@ -1394,7 +1394,7 @@ const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: bo
 
       <div className="px-3.5 sm:px-4 pt-1.5 sm:pt-2 pb-1.5 sm:pb-2 flex-1 min-w-0 flex flex-col justify-between space-y-1 sm:space-y-1.5">
         <div>
-          <h3 className="text-[14.5px] sm:text-base font-bold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition leading-snug line-clamp-2">
+          <h3 className="web-scalable-batch-title text-[14.5px] sm:text-base font-bold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition leading-snug line-clamp-2">
             {batch.title}
           </h3>
           {batch.description && (

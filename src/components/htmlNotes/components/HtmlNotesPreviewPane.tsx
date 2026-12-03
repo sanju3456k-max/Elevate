@@ -7,8 +7,16 @@ import { getDomSelectionBoundingRect, type SelectionRect } from '../utils/select
 import { HtmlNotesSlantEditPopover } from './HtmlNotesSlantEditPopover';
 import { HtmlNotesZoomControls } from './HtmlNotesZoomControls';
 import { compressImageForDocument } from '../utils/imageCompressor';
-import { type ViewportMode } from '../types';
+import { type PaperSize, type ViewportMode } from '../types';
 import { normalizeLatexMath, PIPELINE_KATEX_MACROS } from '../../../lib/mathPipeline/katexCore';
+import { renderMathInDomSubtree } from '../../../lib/mathPipeline/htmlMathRenderer';
+import {
+  collectEssentialPrintHeadStyles,
+  extractMediaPrintCss,
+  PAPER_DIMENSIONS,
+  PRINT_CODE_AND_PAGE_CSS,
+  scopeDocumentCssForPreview,
+} from '../utils/cssPrintExtractor';
 import { useDirectCanvasPen } from '../hooks/useDirectCanvasPen';
 import type { PenToolType } from './HtmlNotesPenToolbar';
 
@@ -74,9 +82,13 @@ interface HtmlNotesPreviewPaneProps {
   penColor?: string;
   penWidth?: number;
   setViewportMode?: (mode: ViewportMode) => void;
+  paperSize?: PaperSize;
+  showPrintPageNumbers?: boolean;
+  onPageCountChange?: (count: number) => void;
+  onHeadingsPageMapChange?: (headings: Array<{ id: string; text: string; pageIndex: number }>) => void;
 }
 
-export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle, HtmlNotesPreviewPaneProps>(({
+const HtmlNotesPreviewPaneInner = React.forwardRef<HtmlNotesPreviewPaneHandle, HtmlNotesPreviewPaneProps>(({
   viewMode,
   viewportMode,
   splitRatio,
@@ -114,9 +126,16 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
   penColor = '#2563eb',
   penWidth = 2.5,
   setViewportMode,
+  paperSize = 'a4',
+  showPrintPageNumbers = true,
+  onPageCountChange,
+  onHeadingsPageMapChange,
 }, ref) => {
   const scrollWrapperRef = useRef<HTMLDivElement>(null);
+  const zoomSizerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const appliedBodyClassesRef = useRef<string[]>([]);
+  const appliedBodyStyleTagId = 'studio-doc-body-inline-mirror';
   const isSyncingFromCanvasRef = useRef<boolean>(false);
   const syncDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastMouseCoordsRef = useRef<{ clientX: number; clientY: number } | null>(null);
@@ -182,34 +201,54 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
     }
   }, [isPenModeActive, zoomLevel, onZoomIn, onZoomOut]);
 
-  // Dynamic ResizeObserver to monitor preview canvas width and seamlessly trigger fluid flow (desktop <-> mobile/tablet)
+  // Throttled, breakpoint-gated ResizeObserver so split-pane drags never trigger React re-render storms
   useEffect(() => {
     const el = canvasRef.current || scrollWrapperRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
 
+    const getBucket = (w: number) => (w < 480 ? 400 : w < 600 ? 500 : 1000);
+    let lastBucket = -1;
+    let rafId: number | null = null;
+
     const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const width = entry.contentRect.width;
-        if (width > 0) {
-          setPreviewCanvasWidth(width);
-          if (canvasRef.current) {
-            const isA4 = viewportMode === 'a4';
-            canvasRef.current.classList.toggle('is-compact-preview', !isA4 && width < 600);
-            canvasRef.current.classList.toggle('is-mobile-preview', !isA4 && width < 480);
-          }
+      const entry = entries[0];
+      if (!entry) return;
+      const width = entry.contentRect.width;
+      if (width <= 0) return;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (canvasRef.current) {
+          const isA4 = viewportMode === 'a4';
+          canvasRef.current.classList.toggle('is-compact-preview', !isA4 && width < 600);
+          canvasRef.current.classList.toggle('is-mobile-preview', !isA4 && width < 480);
         }
-      }
+        const bucket = getBucket(width);
+        if (bucket !== lastBucket) {
+          lastBucket = bucket;
+          setPreviewCanvasWidth(width);
+        }
+      });
     });
 
     ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+    return () => {
+      ro.disconnect();
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [viewportMode]);
 
   const isVisualEditActiveRef = useRef<boolean>(isVisualEditActive);
   isVisualEditActiveRef.current = isVisualEditActive;
 
-  // Synchronously render KaTeX math on an element using globally exposed renderMathInElement
+  // Render KaTeX math using our 3000-entry LRU cache first, falling back to auto-render if needed
   const renderMathSync = useCallback((container: HTMLElement) => {
+    try {
+      renderMathInDomSubtree(container);
+      return;
+    } catch {
+      // Fallback to global auto-render
+    }
     const rMath = (window as any).renderMathInElement;
     if (typeof rMath === 'function') {
       try {
@@ -747,12 +786,56 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
     return { verticalMm, sideMm, leftMm };
   }, []);
 
-  // Measure height of an element or text node in pixels within an authentic A4 measurement host
+  const resolvedPaperFontSize = (fontSizePx && fontSizePx !== 14) ? `${fontSizePx}px` : '9.5pt';
+  const resolvedPaperTableFontSize = (fontSizePx && fontSizePx !== 14) ? `${Math.max(fontSizePx - 2, 11)}px` : '9pt';
+
+  const buildPaperExactStyles = useCallback((
+    rawStyleTexts: string[],
+    pageVMargin: number,
+    pageLMargin: number,
+    pageSMargin: number
+  ): string => {
+    const printMediaCss = extractMediaPrintCss(rawStyleTexts);
+    return `
+      <style id="studio-paper-exact-spec">
+        ${printMediaCss}
+        .preview-canvas .a4-sheet,
+        #preview-canvas .a4-sheet,
+        .a4-sheet {
+          box-sizing: border-box !important;
+          padding-top: ${pageVMargin}mm !important;
+          padding-bottom: ${pageVMargin}mm !important;
+          padding-left: ${pageLMargin}mm !important;
+          padding-right: ${pageSMargin}mm !important;
+          font-size: ${resolvedPaperFontSize} !important;
+          line-height: 1.42 !important;
+        }
+        .a4-sheet table.classified-table th,
+        .a4-sheet table.classified-table td,
+        table.classified-table th,
+        table.classified-table td {
+          padding: 0.35rem 0.5rem !important;
+          font-size: 9.25pt !important;
+          line-height: 1.38 !important;
+        }
+        .a4-sheet .table-wrapper {
+          margin: 0.25rem 0 !important;
+          overflow: visible !important;
+        }
+        .a4-sheet .section-card {
+          break-inside: auto !important;
+        }
+      </style>
+    `;
+  }, [resolvedPaperFontSize]);
+
+  // Measure height and build multi-page A4/Letter sheets inside a detached offscreen stage (single DOM swap)
   const paginateDomIntoA4Sheets = useCallback((
     container: HTMLElement,
     stylesHtml: string,
     rawBodyHtml: string
   ) => {
+    const paperDims = PAPER_DIMENSIONS[paperSize] || PAPER_DIMENSIONS.a4;
     const pxPerMm = 3.779527559;
     const { verticalMm: pageVerticalMarginMm, sideMm: pageSideMarginMm, leftMm: pageLeftMarginMm } = getDocumentPageMargins(
       stylesHtml + '\n' + rawBodyHtml,
@@ -761,21 +844,15 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       totalLeftMarginMm
     );
 
-    const topMarginPx = Math.round(pageVerticalMarginMm * pxPerMm);
     const bottomMarginPx = Math.round(pageVerticalMarginMm * pxPerMm);
-    // Align safety margin precisely with printable sheet bottom boundary (1px subpixel tolerance)
-    const bottomSafetyMarginPx = bottomMarginPx;
-
-    // Temporarily reset zoom to 1 during DOM measurement so getBoundingClientRect reflects authentic 1:1 hardware pixels
-    const prevZoom = (container.style as any).zoom;
-    (container.style as any).zoom = '1';
+    // Keep at least 6px breathing room above bottom padding / page badge and prevent 296.5mm print edge clipping
+    const bottomSafetyMarginPx = Math.max(bottomMarginPx + 6, 30);
 
     const parser = new DOMParser();
     const parsedDoc = parser.parseFromString(rawBodyHtml, 'text/html');
     const sourceBody = parsedDoc.body;
     if (!sourceBody) return;
 
-    // Merge any previous split elements
     const splits = sourceBody.querySelectorAll('[data-split-id]');
     const splitMap: Record<string, HTMLElement> = {};
     splits.forEach(el => {
@@ -798,27 +875,52 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       }
     });
 
-    // Remove old badges and handles
     sourceBody.querySelectorAll('.a4-page-badge, .studio-resize-handle, .studio-resize-badge, #image-context-toolbar').forEach(el => el.remove());
 
-    // Pre-render KaTeX math ONCE across the parsed source body in memory.
-    // This eliminates hundreds of redundant KaTeX invocations and forced reflows during sheet allocation!
+    // Pre-render KaTeX math ONCE in memory using our LRU cache before any DOM measurement
     renderMathSync(sourceBody);
 
-    // Helper: identify elements that are atomic visual blocks and must NEVER be stripped of their outer container
+    const isExplicitPageBreak = (node: Node): boolean => {
+      if (node.nodeType !== 1) return false;
+      const el = node as HTMLElement;
+      return (
+        el.classList.contains('page-break') ||
+        el.getAttribute('data-page-break') === 'true' ||
+        el.style.pageBreakBefore === 'always' ||
+        el.style.breakBefore === 'page'
+      );
+    };
+
+    // Pre-scan CSS rules for styled card/banner/bar classes so CSS-styled headers & bars never unwrap into fragments
+    const styledCssClasses = new Set<string>();
+    try {
+      const ruleRe = /([^{}]+)\{([^}]+)\}/g;
+      let rm: RegExpExecArray | null;
+      while ((rm = ruleRe.exec(stylesHtml)) !== null) {
+        const selector = rm[1];
+        const decl = rm[2];
+        if (/(?:background|border(?!-collapse)|box-shadow|border-radius)/i.test(decl)) {
+          const clsMatches = selector.match(/\.[a-zA-Z_-][a-zA-Z0-9_-]*/g);
+          if (clsMatches) {
+            clsMatches.forEach((c) => styledCssClasses.add(c.slice(1).toLowerCase()));
+          }
+        }
+      }
+    } catch {}
+
+    const INLINE_ONLY_TAGS = new Set(['SPAN', 'A', 'STRONG', 'B', 'I', 'EM', 'U', 'S', 'CODE', 'MARK', 'SMALL', 'SUB', 'SUP', 'BR', 'LABEL']);
+
     const isAtomicStyledBlock = (el: HTMLElement): boolean => {
       if (!el || el.nodeType !== 1) return false;
-
-      // Special widgets, slides, and charts are atomic
       if (
         el.classList.contains('studio-img-widget') ||
         el.classList.contains('slide') ||
-        el.classList.contains('graph-card')
+        el.classList.contains('graph-card') ||
+        el.classList.contains('keep-together') ||
+        el.getAttribute('data-keep-together') === 'true'
       ) {
         return true;
       }
-
-      // Section cards, headers, and callouts must remain intact units to preserve 2-column grid layout and section margins
       if (
         el.classList.contains('section-card') ||
         el.classList.contains('academic-section') ||
@@ -827,8 +929,6 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       ) {
         return true;
       }
-
-      // Non-container semantic tags that must NEVER be unrolled
       const tag = el.tagName.toUpperCase();
       if ([
         'TABLE', 'FIGURE', 'PRE', 'BLOCKQUOTE', 'UL', 'OL', 'HR',
@@ -837,41 +937,61 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       ].includes(tag)) {
         return true;
       }
-
-      // Layout containers like .notes-layout must be unrolled so individual sections can be distributed across sheets
-      if (
-        el.classList.contains('notes-layout') ||
-        el.classList.contains('table-wrapper')
-      ) {
+      if (el.classList.contains('table-wrapper')) {
         return false;
       }
-
-      // Match common classes used for true small callout boxes, alerts, badges
+      if (el.classList.contains('notes-layout')) {
+        // Keep compact 2-column row grids intact so full-width headers/tables outside stay 100% width;
+        // unwrap multi-row whole-document .notes-layout containers (>2 children).
+        if (
+          el.children.length > 0 &&
+          el.children.length <= 2 &&
+          !el.querySelector('.notes-layout, .page-break, [data-page-break="true"]')
+        ) {
+          return true;
+        }
+        return false;
+      }
       const cls = (el.className || '').toLowerCase();
-      if (/(panel|callout|def-box|alert|note|tip|warning|info|success|danger|error|badge|banner|quote|formula-box)/i.test(cls)) {
+      // Never lock outer page/document/wrapper containers as atomic single-page blocks when they have multiple child blocks
+      if (/\b(page|doc|notes?|content|main|sheet|report|cards)[-_]?(wrapper|container|layout|body|root)\b/i.test(cls) && el.children.length > 1) {
+        return false;
+      }
+      if (/\b(panel|callout|def-box|alert|note|tip|warning|info|success|danger|error|badge|banner|quote|formula-box|section-card|chart-card|hero[-_]?header|hero|section[-_]?bar|section[-_]?hdr|title[-_]?bar|header[-_]?bar|header[-_]?card|card|summary[-_]?card|formula[-_]?card|feature[-_]?card|cheat[-_]?card)\b/i.test(cls)) {
         return true;
       }
-
-      // Any inline styling indicating custom background, border, shadow, padding, or layout
+      const clsTokens = cls.split(/\s+/).filter(Boolean);
+      if (
+        clsTokens.some((tok) => styledCssClasses.has(tok)) &&
+        el.children.length <= 4 &&
+        !el.querySelector('.notes-layout, table, .page-break, [data-page-break="true"]')
+      ) {
+        return true;
+      }
+      // Keep flex/inline bars (e.g. left label + right badge) together instead of tearing into bare <span> siblings
+      if (el.children.length > 0 && Array.from(el.children).every((ch) => INLINE_ONLY_TAGS.has(ch.tagName.toUpperCase()))) {
+        return true;
+      }
       const style = el.getAttribute('style') || '';
-      if (/background|border|box-shadow|display\s*:\s*(grid|flex)/i.test(style)) {
+      if (/display\s*:\s*(grid|flex)/i.test(style) && el.children.length > 1) {
+        return false;
+      }
+      if (/background|border|box-shadow/i.test(style)) {
+        // Unwrap large outer containers (>3 child blocks) unless styled like a compact card/callout
+        if (el.children.length > 3 && tag === 'DIV') return false;
         return true;
       }
-
       return false;
     };
 
-    // Helper: identify generic unstyled grouping containers that can have their direct children extracted
     const isGenericWrapper = (node: Node): boolean => {
       if (!node || node.nodeType !== 1) return false;
       const el = node as HTMLElement;
-      if (isAtomicStyledBlock(el)) return false;
-
+      if (isExplicitPageBreak(el) || isAtomicStyledBlock(el)) return false;
       const tag = el.tagName.toUpperCase();
       return tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE' || tag === 'MAIN' || tag === 'BODY';
     };
 
-    // Helper: recursively extract leaf/atomic blocks from nested containers
     const collectLeafBlocks = (parent: Node): Node[] => {
       const result: Node[] = [];
       Array.from(parent.childNodes).forEach(node => {
@@ -881,7 +1001,6 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
         }
         if (node.nodeType === 1) {
           const el = node as HTMLElement;
-          // Never treat ink SVG layers as flow document blocks during A4 pagination
           if (el.classList.contains('studio-ink-layer') || (el.tagName.toUpperCase() === 'SVG' && el.classList.contains('studio-ink-layer'))) {
             return;
           }
@@ -900,402 +1019,445 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       return result;
     };
 
-    const hasNotesLayout = sourceBody.querySelector('.notes-layout') !== null;
+    const hasNotesLayout = Array.from(sourceBody.children).some(
+      (child) => child.nodeType === 1 && (child as HTMLElement).classList?.contains('notes-layout') && (child as HTMLElement).children.length > 2
+    );
     const rawBlocks: Node[] = collectLeafBlocks(sourceBody);
 
-    // Set container to hold styles and assemble live sheets
-    container.innerHTML = stylesHtml;
+    // Offscreen measurement stage prevents visible DOM reflow thrashing on #preview-canvas.
+    // Force content-visibility: visible & contain: none so Chrome never skips layout of off-screen .a4-sheet children.
+    const stage = document.createElement('div');
+    stage.className = 'preview-canvas a4-paper-sheet studio-pagination-stage';
+    stage.style.cssText = `position:fixed;top:-99999px;left:-99999px;width:${paperDims.widthCss};visibility:hidden;pointer-events:none;contain:none;content-visibility:visible;`;
+    document.body.appendChild(stage);
 
-    // Helper: create a new discrete A4 sheet
-    const createSheet = (pageNum: number, withInnerLayout: boolean = hasNotesLayout): HTMLDivElement => {
-      const s = document.createElement('div');
-      s.className = 'a4-sheet';
-      s.setAttribute('data-page-number', pageNum.toString());
-      s.style.boxSizing = 'border-box';
-      s.style.position = 'relative';
-      s.style.width = '210mm';
-      s.style.minWidth = '210mm';
-      s.style.maxWidth = '210mm';
-      s.style.height = '297mm';
-      s.style.minHeight = '297mm';
-      s.style.maxHeight = '297mm';
-      s.style.containerType = 'inline-size';
-      s.style.overflow = 'hidden';
-      s.style.setProperty('padding-top', `${pageVerticalMarginMm}mm`, 'important');
-      s.style.setProperty('padding-bottom', `${pageVerticalMarginMm}mm`, 'important');
-      s.style.setProperty('padding-left', `${pageLeftMarginMm}mm`, 'important');
-      s.style.setProperty('padding-right', `${pageSideMarginMm}mm`, 'important');
-      const docBaseFontSize = (fontSizePx && fontSizePx !== 14) ? `${fontSizePx}px` : '9.5pt';
-      s.style.fontSize = docBaseFontSize;
-      s.style.setProperty('--doc-font-size', docBaseFontSize);
-      s.style.setProperty('--doc-font-size-table', (fontSizePx && fontSizePx !== 14) ? `${Math.max(fontSizePx - 2, 11)}px` : '9pt');
+    try {
+      stage.innerHTML = stylesHtml;
 
-      if (withInnerLayout) {
-        const layout = document.createElement('div');
-        layout.className = 'notes-layout';
-        layout.style.width = '100%';
-        layout.style.boxSizing = 'border-box';
-        s.appendChild(layout);
+      const createSheet = (pageNum: number, withInnerLayout: boolean = hasNotesLayout): HTMLDivElement => {
+        const s = document.createElement('div');
+        s.className = 'a4-sheet';
+        s.setAttribute('data-page-number', pageNum.toString());
+        s.style.boxSizing = 'border-box';
+        s.style.position = 'relative';
+        s.style.width = paperDims.widthCss;
+        s.style.minWidth = paperDims.widthCss;
+        s.style.maxWidth = paperDims.widthCss;
+        s.style.height = paperDims.heightCss;
+        s.style.minHeight = paperDims.heightCss;
+        s.style.maxHeight = paperDims.heightCss;
+        s.style.containerType = 'inline-size';
+        s.style.contain = 'none';
+        s.style.contentVisibility = 'visible';
+        s.style.overflow = 'hidden';
+        s.style.setProperty('padding-top', `${pageVerticalMarginMm}mm`, 'important');
+        s.style.setProperty('padding-bottom', `${pageVerticalMarginMm}mm`, 'important');
+        s.style.setProperty('padding-left', `${pageLeftMarginMm}mm`, 'important');
+        s.style.setProperty('padding-right', `${pageSideMarginMm}mm`, 'important');
+        s.style.fontSize = resolvedPaperFontSize;
+        s.style.setProperty('--doc-font-size', resolvedPaperFontSize);
+        s.style.setProperty('--doc-font-size-table', resolvedPaperTableFontSize);
+
+        if (withInnerLayout) {
+          const layout = document.createElement('div');
+          layout.className = 'notes-layout studio-sheet-grid-root';
+          layout.style.width = '100%';
+          layout.style.boxSizing = 'border-box';
+          s.appendChild(layout);
+        }
+
+        stage.appendChild(s);
+        return s;
+      };
+
+      const getTargetContainer = (sheet: HTMLDivElement): HTMLElement => {
+        return (sheet.querySelector(':scope > .studio-sheet-grid-root') as HTMLElement) || sheet;
+      };
+
+      const hasExplicitBreaks = rawBlocks.some(isExplicitPageBreak);
+
+      // Fast path: 1-page check only when content stays strictly within the safe printable bottom (badge & print margin safe)
+      if (!hasExplicitBreaks) {
+        const testSheet = createSheet(1, false);
+        while (sourceBody.firstChild) {
+          testSheet.appendChild(sourceBody.firstChild);
+        }
+        const testRect = testSheet.getBoundingClientRect();
+        const lastEl = testSheet.lastElementChild as HTMLElement | null;
+        const lastElBottom = lastEl ? (lastEl.getBoundingClientRect().bottom - testRect.top) : 0;
+        const isSinglePage =
+          testSheet.scrollHeight <= testSheet.clientHeight + 2 &&
+          lastElBottom <= testRect.height - bottomSafetyMarginPx + 1.5;
+        if (isSinglePage) {
+          const badge = document.createElement('div');
+          badge.className = 'a4-page-badge';
+          badge.textContent = 'Page 1 of 1';
+          testSheet.appendChild(badge);
+
+          const frag = document.createDocumentFragment();
+          while (stage.firstChild) frag.appendChild(stage.firstChild);
+          container.replaceChildren(frag);
+          onPageCountChange?.(1);
+          const headingMap = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6')).map((h, i) => ({
+            id: h.id || h.getAttribute('data-note-id') || `head_${i}`,
+            text: h.textContent?.trim() || '',
+            pageIndex: 1,
+          }));
+          onHeadingsPageMapChange?.(headingMap);
+          return;
+        }
+        while (testSheet.firstChild) {
+          sourceBody.appendChild(testSheet.firstChild);
+        }
+        testSheet.remove();
       }
 
-      container.appendChild(s);
-      return s;
-    };
+      if (rawBlocks.length === 0) {
+        const blankSheet = createSheet(1, hasNotesLayout);
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        getTargetContainer(blankSheet).appendChild(p);
+        const frag = document.createDocumentFragment();
+        while (stage.firstChild) frag.appendChild(stage.firstChild);
+        container.replaceChildren(frag);
+        onPageCountChange?.(1);
+        return;
+      }
 
-    const getTargetContainer = (sheet: HTMLDivElement): HTMLElement => {
-      return (sheet.querySelector('.notes-layout') as HTMLElement) || sheet;
-    };
+      const sheets: HTMLDivElement[] = [];
+      let currentSheet = createSheet(1, hasNotesLayout);
+      sheets.push(currentSheet);
 
-    // Fast path: Test if sourceBody fits completely inside a single A4 sheet
-    const testSheet = createSheet(1, false);
-    while (sourceBody.firstChild) {
-      testSheet.appendChild(sourceBody.firstChild);
-    }
+      const queue: Node[] = [...rawBlocks];
+      let safetyCounter = 0;
 
-    const isSinglePage = testSheet.scrollHeight <= testSheet.clientHeight + 8;
-
-    if (isSinglePage) {
-      // Document fits entirely on 1 A4 sheet without page splitting!
-      // Keep notes-layout, section-cards, 2-column grid, tables, and typography 100% intact.
-      const badge = document.createElement('div');
-      badge.className = 'a4-page-badge';
-      badge.textContent = 'Page 1 of 1';
-      testSheet.appendChild(badge);
-      (container.style as any).zoom = prevZoom || '';
-      return;
-    }
-
-    // If multi-page: move children back to sourceBody and proceed with block-level distribution
-    while (testSheet.firstChild) {
-      sourceBody.appendChild(testSheet.firstChild);
-    }
-    testSheet.remove();
-
-    if (rawBlocks.length === 0) {
-      const blankSheet = createSheet(1, hasNotesLayout);
-      const p = document.createElement('p');
-      p.innerHTML = '<br>';
-      getTargetContainer(blankSheet).appendChild(p);
-      (container.style as any).zoom = prevZoom || '';
-      return;
-    }
-
-    const sheets: HTMLDivElement[] = [];
-    let currentSheet = createSheet(1, hasNotesLayout);
-    sheets.push(currentSheet);
-
-    const queue: Node[] = [...rawBlocks];
-    let safetyCounter = 0;
-
-    // Helper: determine the minimal lead content of the next block (e.g. table header + 1st row, or list 1st item)
-    // so we can test whether a heading can stay on the current sheet without creating an orphan
-    const getMinLeadElement = (node: Node): HTMLElement => {
-      const el = node.nodeType === 1 ? (node as HTMLElement) : null;
-      if (!el) return (node.cloneNode(true) as HTMLElement);
-
-      const tbl = el.tagName.toUpperCase() === 'TABLE' ? (el as HTMLTableElement) : el.querySelector('table');
-      if (tbl) {
-        const colgroup = tbl.querySelector('colgroup');
-        let thead = tbl.querySelector('thead');
-        let allRows = Array.from(tbl.querySelectorAll('tbody > tr'));
-        if (allRows.length === 0) {
-          allRows = Array.from(tbl.querySelectorAll('tr')).filter(r => !r.closest('thead'));
-        }
-        if (!thead) {
-          const firstTr = tbl.querySelector('tr');
-          if (firstTr && firstTr.querySelector('th')) {
-            thead = document.createElement('thead');
-            thead.appendChild(firstTr.cloneNode(true));
-            allRows = allRows.filter(r => r !== firstTr);
+      const getMinLeadElement = (node: Node): HTMLElement => {
+        const el = node.nodeType === 1 ? (node as HTMLElement) : null;
+        if (!el) return (node.cloneNode(true) as HTMLElement);
+        const tbl = el.tagName.toUpperCase() === 'TABLE' ? (el as HTMLTableElement) : el.querySelector('table');
+        if (tbl) {
+          const colgroup = tbl.querySelector('colgroup');
+          let thead = tbl.querySelector('thead');
+          let allRows = Array.from(tbl.querySelectorAll('tbody > tr'));
+          if (allRows.length === 0) allRows = Array.from(tbl.querySelectorAll('tr')).filter(r => !r.closest('thead'));
+          if (!thead) {
+            const firstTr = tbl.querySelector('tr');
+            if (firstTr && firstTr.querySelector('th')) {
+              thead = document.createElement('thead');
+              thead.appendChild(firstTr.cloneNode(true));
+              allRows = allRows.filter(r => r !== firstTr);
+            }
           }
-        }
-        const sampleTbl = tbl.cloneNode(false) as HTMLTableElement;
-        if (colgroup) sampleTbl.appendChild(colgroup.cloneNode(true));
-        if (thead) sampleTbl.appendChild(thead.cloneNode(true));
-        const sampleTbody = document.createElement('tbody');
-        if (allRows.length > 0) {
-          sampleTbody.appendChild(allRows[0].cloneNode(true));
-        }
-        sampleTbl.appendChild(sampleTbody);
-
-        if (el.tagName.toUpperCase() === 'TABLE') {
-          return sampleTbl;
-        } else {
+          const sampleTbl = tbl.cloneNode(false) as HTMLTableElement;
+          if (colgroup) sampleTbl.appendChild(colgroup.cloneNode(true));
+          if (thead) sampleTbl.appendChild(thead.cloneNode(true));
+          const sampleTbody = document.createElement('tbody');
+          if (allRows.length > 0) sampleTbody.appendChild(allRows[0].cloneNode(true));
+          sampleTbl.appendChild(sampleTbody);
+          if (el.tagName.toUpperCase() === 'TABLE') return sampleTbl;
           const wrapper = el.cloneNode(false) as HTMLElement;
           wrapper.appendChild(sampleTbl);
           return wrapper;
         }
-      }
+        if (el.tagName.toUpperCase() === 'UL' || el.tagName.toUpperCase() === 'OL') {
+          const sampleList = el.cloneNode(false) as HTMLElement;
+          const firstLi = el.querySelector('li');
+          if (firstLi) sampleList.appendChild(firstLi.cloneNode(true));
+          return sampleList;
+        }
+        return el.cloneNode(true) as HTMLElement;
+      };
 
-      if (el.tagName.toUpperCase() === 'UL' || el.tagName.toUpperCase() === 'OL') {
-        const sampleList = el.cloneNode(false) as HTMLElement;
-        const firstLi = el.querySelector('li');
-        if (firstLi) sampleList.appendChild(firstLi.cloneNode(true));
-        return sampleList;
-      }
+      while (queue.length > 0 && safetyCounter < 5000) {
+        safetyCounter++;
+        const block = queue.shift();
+        if (!block) continue;
+        if (block.nodeType === 3 && !block.textContent?.trim()) continue;
 
-      return el.cloneNode(true) as HTMLElement;
-    };
+        const targetContainer = getTargetContainer(currentSheet);
 
-    while (queue.length > 0 && safetyCounter < 5000) {
-      safetyCounter++;
-      const block = queue.shift();
-      if (!block) continue;
-      if (block.nodeType === 3 && !block.textContent?.trim()) continue;
-
-      const isHeading = block.nodeType === 1 && (
-        /^H[1-6]$/i.test((block as HTMLElement).tagName) ||
-        (block as HTMLElement).classList.contains('module-header') ||
-        ((block as HTMLElement).children.length === 1 && /^H[1-6]$/i.test((block as HTMLElement).children[0].tagName))
-      );
-
-      // Clone node to append into live currentSheet for authentic browser layout measurement
-      const targetContainer = getTargetContainer(currentSheet);
-      const appendedNode = block.cloneNode(true) as HTMLElement;
-      targetContainer.appendChild(appendedNode);
-
-      // Check real rendered bottom position inside currentSheet
-      const sheetRect = currentSheet.getBoundingClientRect();
-      const nodeRect = appendedNode.nodeType === 1 
-        ? (appendedNode as HTMLElement).getBoundingClientRect()
-        : (() => {
-            const range = document.createRange();
-            range.selectNodeContents(appendedNode);
-            return range.getBoundingClientRect();
-          })();
-
-      const nodeBottomInSheet = nodeRect.bottom - sheetRect.top;
-      const maxAllowedBottom = sheetRect.height - bottomSafetyMarginPx + 1.0;
-
-      // Allow a minor buffer (+12px) if the block completes within bottom printable boundary before triggering page overflow
-      const fitsWithTolerance = nodeBottomInSheet <= maxAllowedBottom + 12.0;
-
-      const isFirstItemOnSheet = targetContainer.childNodes.length === 1;
-
-      if (nodeBottomInSheet <= maxAllowedBottom || fitsWithTolerance || isFirstItemOnSheet) {
-        // Fits! (Or it's the very first item on a fresh sheet, so it must stay)
-        
-        // Check orphan heading rule: if this is a heading and next item in queue cannot fit even its lead item, move heading to next sheet
-        if (isHeading && queue.length > 0 && !isFirstItemOnSheet) {
-          const nextBlock = queue[0];
-          const testLead = getMinLeadElement(nextBlock);
-          targetContainer.appendChild(testLead);
-          const testLeadRect = testLead.getBoundingClientRect();
-          const testLeadBottom = testLeadRect.bottom - sheetRect.top;
-          targetContainer.removeChild(testLead);
-
-          if (testLeadBottom > maxAllowedBottom + 12.0) {
-            // Even the very first chunk / row of the next item won't fit on this sheet; move this heading to start fresh on next sheet
-            targetContainer.removeChild(appendedNode);
+        if (isExplicitPageBreak(block)) {
+          if (targetContainer.childNodes.length > 0) {
             currentSheet = createSheet(sheets.length + 1, hasNotesLayout);
             sheets.push(currentSheet);
-            queue.unshift(block);
-            continue;
           }
+          continue;
         }
 
-        continue;
-      }
+        const isHeading = block.nodeType === 1 && (
+          /^H[1-6]$/i.test((block as HTMLElement).tagName) ||
+          (block as HTMLElement).classList.contains('module-header') ||
+          (block as HTMLElement).classList.contains('section-bar') ||
+          (block as HTMLElement).classList.contains('section-header') ||
+          (block as HTMLElement).classList.contains('section-title') ||
+          (block as HTMLElement).classList.contains('header-bar') ||
+          ((block as HTMLElement).children.length === 1 && /^H[1-6]$/i.test((block as HTMLElement).children[0].tagName))
+        );
 
-      // Does NOT fit on currentSheet!
-      targetContainer.removeChild(appendedNode);
+        const appendedNode = block.cloneNode(true) as HTMLElement;
+        targetContainer.appendChild(appendedNode);
 
-      // Check if block is a TABLE (or contains a table) that can be split across pages
-      // Only multi-row tables (>= 4 rows) should split; small definition/theorem tables (<= 3 rows) must remain intact!
-      const blockEl = block.nodeType === 1 ? (block as HTMLElement) : null;
-      const tbl = blockEl 
-        ? (blockEl.tagName.toUpperCase() === 'TABLE' ? (blockEl as HTMLTableElement) : blockEl.querySelector('table'))
-        : null;
+        const sheetRect = currentSheet.getBoundingClientRect();
+        const nodeRect = appendedNode.nodeType === 1
+          ? (appendedNode as HTMLElement).getBoundingClientRect()
+          : (() => {
+              const range = document.createRange();
+              range.selectNodeContents(appendedNode);
+              return range.getBoundingClientRect();
+            })();
 
-      if (tbl) {
-        let thead = tbl.querySelector('thead');
-        const colgroup = tbl.querySelector('colgroup');
-        let allRows = Array.from(tbl.querySelectorAll('tbody > tr'));
-        if (allRows.length === 0) {
-          allRows = Array.from(tbl.querySelectorAll('tr')).filter(r => !r.closest('thead'));
+        const nodeBottomInSheet = nodeRect.bottom - sheetRect.top;
+        const maxAllowedBottom = sheetRect.height - bottomSafetyMarginPx;
+        const fitsWithTolerance = nodeBottomInSheet <= maxAllowedBottom + 1.5;
+        const isFirstItemOnSheet = targetContainer.childNodes.length === 1;
+
+        if (nodeBottomInSheet <= maxAllowedBottom || fitsWithTolerance || isFirstItemOnSheet) {
+          if (isHeading && queue.length > 0 && !isFirstItemOnSheet && !isExplicitPageBreak(queue[0])) {
+            const nextBlock = queue[0];
+            const testLead = getMinLeadElement(nextBlock);
+            targetContainer.appendChild(testLead);
+            const testLeadBottom = testLead.getBoundingClientRect().bottom - sheetRect.top;
+            targetContainer.removeChild(testLead);
+
+            if (testLeadBottom > maxAllowedBottom + 1.5) {
+              targetContainer.removeChild(appendedNode);
+              currentSheet = createSheet(sheets.length + 1, hasNotesLayout);
+              sheets.push(currentSheet);
+              queue.unshift(block);
+              continue;
+            }
+          }
+          continue;
         }
-        if (!thead) {
-          const firstTr = tbl.querySelector('tr');
-          if (firstTr && firstTr.querySelector('th')) {
-            thead = document.createElement('thead');
-            thead.appendChild(firstTr.cloneNode(true));
-            allRows = allRows.filter(r => r !== firstTr);
+
+        // Does NOT fit on currentSheet
+        targetContainer.removeChild(appendedNode);
+
+        const blockEl = block.nodeType === 1 ? (block as HTMLElement) : null;
+        const tbl = blockEl
+          ? (blockEl.tagName.toUpperCase() === 'TABLE' ? (blockEl as HTMLTableElement) : blockEl.querySelector('table'))
+          : null;
+
+        if (tbl) {
+          let thead = tbl.querySelector('thead');
+          const colgroup = tbl.querySelector('colgroup');
+          let allRows = Array.from(tbl.querySelectorAll('tbody > tr'));
+          if (allRows.length === 0) {
+            allRows = Array.from(tbl.querySelectorAll('tr')).filter(r => !r.closest('thead'));
           }
-        }
-
-        // Only split larger multi-row data tables (>= 4 rows) where at least 2 rows fit on current sheet
-        // and at least 2 rows remain on the next sheet (prevents awkward 1-row table orphans with duplicate headers)
-        if (allRows.length >= 4) {
-          const testTable = tbl.cloneNode(false) as HTMLTableElement;
-          if (colgroup) testTable.appendChild(colgroup.cloneNode(true));
-          if (thead) testTable.appendChild(thead.cloneNode(true));
-          const testTbody = document.createElement('tbody');
-          testTable.appendChild(testTbody);
-
-          let testHost: HTMLElement = testTable;
-          if (blockEl && blockEl.tagName.toUpperCase() !== 'TABLE') {
-            testHost = blockEl.cloneNode(false) as HTMLElement;
-            const header = blockEl.querySelector('.module-header');
-            if (header) testHost.appendChild(header.cloneNode(true));
-            const tblWrapper = blockEl.querySelector('.table-wrapper');
-            if (tblWrapper) {
-              const tw = tblWrapper.cloneNode(false) as HTMLElement;
-              tw.appendChild(testTable);
-              testHost.appendChild(tw);
-            } else {
-              testHost.appendChild(testTable);
-            }
-          }
-          targetContainer.appendChild(testHost);
-
-          const fittedRows: Element[] = [];
-          const remainingRows: Element[] = [];
-
-          for (let rIdx = 0; rIdx < allRows.length; rIdx++) {
-            const rowClone = allRows[rIdx].cloneNode(true) as HTMLTableRowElement;
-            testTbody.appendChild(rowClone);
-            const hostRect = testHost.getBoundingClientRect();
-            if (hostRect.bottom - sheetRect.top <= maxAllowedBottom + 6.0) {
-              fittedRows.push(allRows[rIdx]);
-            } else {
-              testTbody.removeChild(rowClone);
-              remainingRows.push(...allRows.slice(rIdx));
-              break;
+          if (!thead) {
+            const firstTr = tbl.querySelector('tr');
+            if (firstTr && firstTr.querySelector('th')) {
+              thead = document.createElement('thead');
+              thead.appendChild(firstTr.cloneNode(true));
+              allRows = allRows.filter(r => r !== firstTr);
             }
           }
 
-          targetContainer.removeChild(testHost);
-
-          if (fittedRows.length >= 2 && remainingRows.length >= 2) {
-            // Split table across pages!
-            const splitId = 'tbl_split_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
-            const caption = tbl.querySelector('caption');
-
-            const chunkTable = tbl.cloneNode(false) as HTMLTableElement;
-            chunkTable.setAttribute('data-split-id', splitId);
-            if (caption) chunkTable.appendChild(caption.cloneNode(true));
-            if (colgroup) chunkTable.appendChild(colgroup.cloneNode(true));
-            if (thead) chunkTable.appendChild(thead.cloneNode(true));
-            const chunkTbody = document.createElement('tbody');
-            fittedRows.forEach(r => chunkTbody.appendChild(r.cloneNode(true)));
-            chunkTable.appendChild(chunkTbody);
-
-            let chunkHost: HTMLElement = chunkTable;
-            if (blockEl && blockEl.tagName.toUpperCase() !== 'TABLE') {
-              chunkHost = blockEl.cloneNode(false) as HTMLElement;
-              const header = blockEl.querySelector('.module-header');
-              if (header) chunkHost.appendChild(header.cloneNode(true));
-              const tblWrapper = blockEl.querySelector('.table-wrapper');
-              if (tblWrapper) {
-                const tw = tblWrapper.cloneNode(false) as HTMLElement;
-                tw.appendChild(chunkTable);
-                chunkHost.appendChild(tw);
-              } else {
-                chunkHost.appendChild(chunkTable);
+          if (allRows.length >= 4) {
+            const buildTestHost = (rowCount: number) => {
+              const tTable = tbl.cloneNode(false) as HTMLTableElement;
+              if (colgroup) tTable.appendChild(colgroup.cloneNode(true));
+              if (thead) tTable.appendChild(thead.cloneNode(true));
+              const tBody = document.createElement('tbody');
+              for (let i = 0; i < rowCount; i++) {
+                tBody.appendChild(allRows[i].cloneNode(true));
               }
-            }
-            targetContainer.appendChild(chunkHost);
-
-            const remainderTable = tbl.cloneNode(false) as HTMLTableElement;
-            remainderTable.setAttribute('data-split-id', splitId);
-            if (caption) {
-              const contCap = caption.cloneNode(true) as HTMLElement;
-              if (!contCap.textContent?.includes('(Cont.)')) {
-                contCap.textContent = (contCap.textContent || '').trim() + ' (Cont.)';
+              tTable.appendChild(tBody);
+              if (blockEl && blockEl.tagName.toUpperCase() !== 'TABLE') {
+                const host = blockEl.cloneNode(false) as HTMLElement;
+                const header = blockEl.querySelector('.module-header');
+                if (header) host.appendChild(header.cloneNode(true));
+                const tblWrapper = blockEl.querySelector('.table-wrapper');
+                if (tblWrapper) {
+                  const tw = tblWrapper.cloneNode(false) as HTMLElement;
+                  tw.appendChild(tTable);
+                  host.appendChild(tw);
+                } else {
+                  host.appendChild(tTable);
+                }
+                return host;
               }
-              remainderTable.appendChild(contCap);
-            }
-            if (colgroup) remainderTable.appendChild(colgroup.cloneNode(true));
-            if (thead) remainderTable.appendChild(thead.cloneNode(true));
-            const remainderTbody = document.createElement('tbody');
-            remainingRows.forEach(r => remainderTbody.appendChild(r.cloneNode(true)));
-            remainderTable.appendChild(remainderTbody);
+              return tTable;
+            };
 
-            let remainderHost: HTMLElement = remainderTable;
-            if (blockEl && blockEl.tagName.toUpperCase() !== 'TABLE') {
-              remainderHost = blockEl.cloneNode(false) as HTMLElement;
-              const header = blockEl.querySelector('.module-header');
-              if (header) {
-                const contH = header.cloneNode(true) as HTMLElement;
-                remainderHost.appendChild(contH);
-              }
-              const tblWrapper = blockEl.querySelector('.table-wrapper');
-              if (tblWrapper) {
-                const tw = tblWrapper.cloneNode(false) as HTMLElement;
-                tw.appendChild(remainderTable);
-                remainderHost.appendChild(tw);
-              } else {
-                remainderHost.appendChild(remainderTable);
+            // Binary search row count in O(log R) reflows instead of O(R)
+            const fitsRowCount = (count: number): boolean => {
+              const host = buildTestHost(count);
+              targetContainer.appendChild(host);
+              const fits = host.getBoundingClientRect().bottom - sheetRect.top <= maxAllowedBottom + 1.5;
+              targetContainer.removeChild(host);
+              return fits;
+            };
+
+            let fitCount = 0;
+            if (fitsRowCount(2)) {
+              let lo = 2;
+              let hi = allRows.length - 2;
+              fitCount = 2;
+              while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (fitsRowCount(mid)) {
+                  fitCount = mid;
+                  lo = mid + 1;
+                } else {
+                  hi = mid - 1;
+                }
               }
             }
 
-            currentSheet = createSheet(sheets.length + 1, hasNotesLayout);
-            sheets.push(currentSheet);
-            queue.unshift(remainderHost);
-            continue;
+            if (fitCount >= 2 && allRows.length - fitCount >= 2) {
+              const fittedRows = allRows.slice(0, fitCount);
+              const remainingRows = allRows.slice(fitCount);
+              const splitId = 'tbl_split_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+              const caption = tbl.querySelector('caption');
+
+              const makeChunkHost = (rows: Element[], isCont: boolean) => {
+                const tTable = tbl.cloneNode(false) as HTMLTableElement;
+                tTable.setAttribute('data-split-id', splitId);
+                if (caption) {
+                  const capClone = caption.cloneNode(true) as HTMLElement;
+                  if (isCont && !capClone.textContent?.includes('(Cont.)')) {
+                    capClone.textContent = (capClone.textContent || '').trim() + ' (Cont.)';
+                  }
+                  tTable.appendChild(capClone);
+                }
+                if (colgroup) tTable.appendChild(colgroup.cloneNode(true));
+                if (thead) tTable.appendChild(thead.cloneNode(true));
+                const tBody = document.createElement('tbody');
+                rows.forEach(r => tBody.appendChild(r.cloneNode(true)));
+                tTable.appendChild(tBody);
+
+                if (blockEl && blockEl.tagName.toUpperCase() !== 'TABLE') {
+                  const host = blockEl.cloneNode(false) as HTMLElement;
+                  const header = blockEl.querySelector('.module-header');
+                  if (header) host.appendChild(header.cloneNode(true));
+                  const tblWrapper = blockEl.querySelector('.table-wrapper');
+                  if (tblWrapper) {
+                    const tw = tblWrapper.cloneNode(false) as HTMLElement;
+                    tw.appendChild(tTable);
+                    host.appendChild(tw);
+                  } else {
+                    host.appendChild(tTable);
+                  }
+                  return host;
+                }
+                return tTable;
+              };
+
+              targetContainer.appendChild(makeChunkHost(fittedRows, false));
+              currentSheet = createSheet(sheets.length + 1, hasNotesLayout);
+              sheets.push(currentSheet);
+              queue.unshift(makeChunkHost(remainingRows, true));
+              continue;
+            }
           }
         }
-      }
 
-      // Check if previous element on currentSheet is an orphan heading, title, or caption:
-      const lastChildOnSheet = targetContainer.lastElementChild as HTMLElement | null;
-      const isOrphanHeading = lastChildOnSheet && (
-        /^H[1-6]$/i.test(lastChildOnSheet.tagName) ||
-        lastChildOnSheet.classList.contains('module-header') ||
-        (lastChildOnSheet.querySelector('h1, h2, h3, h4, h5, h6') !== null && !lastChildOnSheet.querySelector('table, p, ul, ol')) ||
-        lastChildOnSheet.classList.contains('example-title') ||
-        lastChildOnSheet.classList.contains('table-caption') ||
-        lastChildOnSheet.classList.contains('math-theorem-title') ||
-        lastChildOnSheet.classList.contains('math-definition-title') ||
-        lastChildOnSheet.style.breakAfter === 'avoid' ||
-        lastChildOnSheet.style.pageBreakAfter === 'avoid'
-      );
+        const lastChildOnSheet = targetContainer.lastElementChild as HTMLElement | null;
+        const isOrphanHeading = lastChildOnSheet && (
+          /^H[1-6]$/i.test(lastChildOnSheet.tagName) ||
+          lastChildOnSheet.classList.contains('module-header') ||
+          lastChildOnSheet.classList.contains('section-bar') ||
+          lastChildOnSheet.classList.contains('section-header') ||
+          lastChildOnSheet.classList.contains('section-title') ||
+          lastChildOnSheet.classList.contains('header-bar') ||
+          (lastChildOnSheet.querySelector('h1, h2, h3, h4, h5, h6') !== null && !lastChildOnSheet.querySelector('table, p, ul, ol')) ||
+          lastChildOnSheet.classList.contains('example-title') ||
+          lastChildOnSheet.classList.contains('table-caption') ||
+          lastChildOnSheet.classList.contains('math-theorem-title') ||
+          lastChildOnSheet.classList.contains('math-definition-title') ||
+          lastChildOnSheet.style.breakAfter === 'avoid' ||
+          lastChildOnSheet.style.pageBreakAfter === 'avoid'
+        );
 
-      if (isOrphanHeading && targetContainer.childNodes.length > 1) {
-        targetContainer.removeChild(lastChildOnSheet);
+        if (isOrphanHeading && targetContainer.childNodes.length > 1) {
+          targetContainer.removeChild(lastChildOnSheet);
+          currentSheet = createSheet(sheets.length + 1, hasNotesLayout);
+          sheets.push(currentSheet);
+          queue.unshift(block);
+          queue.unshift(lastChildOnSheet);
+          continue;
+        }
+
         currentSheet = createSheet(sheets.length + 1, hasNotesLayout);
         sheets.push(currentSheet);
         queue.unshift(block);
-        queue.unshift(lastChildOnSheet);
-        continue;
       }
 
-      // Normal overflow: start on next sheet!
-      currentSheet = createSheet(sheets.length + 1, hasNotesLayout);
-      sheets.push(currentSheet);
-      queue.unshift(block);
-    }
-
-    // Add page badges to all created sheets
-    const totalPages = sheets.length;
-    sheets.forEach((sheet, idx) => {
-      const pageNum = idx + 1;
-      const badge = document.createElement('div');
-      badge.className = 'a4-page-badge';
-      badge.setAttribute('contenteditable', 'false');
-      badge.textContent = `Page ${pageNum} of ${totalPages}`;
-      sheet.appendChild(badge);
-    });
-
-    // Restore original zoom style after completing measurement and sheet assembly
-    (container.style as any).zoom = prevZoom || '';
-
-    // If any images are still loading from network, re-paginate once all images finish loading
-    const pendingImgs = Array.from(container.querySelectorAll('img')).filter(img => !img.complete);
-    if (pendingImgs.length > 0) {
-      let loaded = 0;
-      const onDone = () => {
-        loaded++;
-        if (loaded >= pendingImgs.length) {
-          paginateDomIntoA4Sheets(container, stylesHtml, rawBodyHtml);
+      const totalPages = sheets.length;
+      const headingMap: Array<{ id: string; text: string; pageIndex: number }> = [];
+      let headingCounter = 0;
+      sheets.forEach((sheet, idx) => {
+        const pageNum = idx + 1;
+        if (sheet.scrollHeight > sheet.clientHeight + 16) {
+          sheet.setAttribute('data-overflow-sheet', 'true');
         }
-      };
-      pendingImgs.forEach(img => {
-        img.addEventListener('load', onDone, { once: true });
-        img.addEventListener('error', onDone, { once: true });
+        sheet.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((h) => {
+          headingMap.push({
+            id: h.id || h.getAttribute('data-note-id') || `head_${headingCounter}`,
+            text: h.textContent?.trim() || '',
+            pageIndex: pageNum,
+          });
+          headingCounter++;
+        });
+        const badge = document.createElement('div');
+        badge.className = 'a4-page-badge';
+        badge.setAttribute('contenteditable', 'false');
+        badge.textContent = `Page ${pageNum} of ${totalPages}`;
+        sheet.appendChild(badge);
       });
+
+      // Single atomic commit to live DOM
+      const finalFrag = document.createDocumentFragment();
+      while (stage.firstChild) {
+        finalFrag.appendChild(stage.firstChild);
+      }
+      container.replaceChildren(finalFrag);
+      onPageCountChange?.(totalPages);
+      onHeadingsPageMapChange?.(headingMap);
+
+      // Re-paginate once if external images finish loading with different dimensions
+      const pendingImgs = Array.from(container.querySelectorAll('img')).filter(img => !img.complete);
+      if (pendingImgs.length > 0) {
+        let loaded = 0;
+        const onDone = () => {
+          loaded++;
+          if (loaded >= pendingImgs.length) {
+            paginateDomIntoA4Sheets(container, stylesHtml, rawBodyHtml);
+          }
+        };
+        pendingImgs.forEach(img => {
+          img.addEventListener('load', onDone, { once: true });
+          img.addEventListener('error', onDone, { once: true });
+        });
+      }
+    } finally {
+      if (stage.parentNode) {
+        stage.parentNode.removeChild(stage);
+      }
     }
-  }, [fontSizePx, sideMarginMm, totalLeftMarginMm, verticalMarginMm, renderMathSync]);
+  }, [resolvedPaperFontSize, resolvedPaperTableFontSize, sideMarginMm, totalLeftMarginMm, verticalMarginMm, paperSize, renderMathSync, getDocumentPageMargins, onPageCountChange, onHeadingsPageMapChange]);
+
+  // Keep GPU zoom sizer wrapper synchronized with natural canvas bounds
+  const syncZoomSizerBounds = useCallback(() => {
+    const canvas = canvasRef.current;
+    const sizer = zoomSizerRef.current;
+    if (!canvas || !sizer) return;
+    const factor = (zoomLevel || 100) / 100;
+    if (viewportMode !== 'a4' || Math.abs(factor - 1) < 0.005) {
+      sizer.style.width = viewportMode === 'a4' ? '' : '100%';
+      sizer.style.height = '';
+      return;
+    }
+    const naturalW = canvas.scrollWidth || canvas.offsetWidth;
+    const naturalH = canvas.scrollHeight || canvas.offsetHeight;
+    if (naturalW > 0) sizer.style.width = `${Math.round(naturalW * factor)}px`;
+    if (naturalH > 0) sizer.style.height = `${Math.round(naturalH * factor)}px`;
+  }, [zoomLevel, viewportMode]);
+
+  const syncZoomSizerBoundsRef = useRef(syncZoomSizerBounds);
+  syncZoomSizerBoundsRef.current = syncZoomSizerBounds;
 
   // Render the live HTML document directly into the #preview-canvas DOM
   const renderLivePreview = useCallback(() => {
@@ -1304,9 +1466,35 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
 
     const parser = new DOMParser();
     const doc = parser.parseFromString(code || '', 'text/html');
-    const styleTags = Array.from(doc.querySelectorAll('style')).map(s => s.outerHTML).join('\n');
+    const previewMode: 'continuous' | 'a4' = viewportMode === 'a4' ? 'a4' : 'continuous';
+    const rawStyleTexts = Array.from(doc.querySelectorAll('style')).map(s => s.textContent || '');
+    const scopedStyleTags = rawStyleTexts
+      .map(css => {
+        const scoped = scopeDocumentCssForPreview(css, previewMode);
+        return scoped ? `<style>${scoped}</style>` : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    // Sync any classes and inline surface styles declared on the document's own <body>
+    if (appliedBodyClassesRef.current.length > 0) {
+      appliedBodyClassesRef.current.forEach(cls => canvas.classList.remove(cls));
+      appliedBodyClassesRef.current = [];
+    }
+    const nextBodyClasses = Array.from(doc.body?.classList || []).filter(
+      c => c && c !== 'preview-canvas' && c !== 'a4-paper-sheet' && c !== 'preview-editing' && c !== 'pen-mode-active'
+    );
+    if (nextBodyClasses.length > 0) {
+      nextBodyClasses.forEach(cls => canvas.classList.add(cls));
+      appliedBodyClassesRef.current = nextBodyClasses;
+    }
+    const bodyInlineStyle = doc.body?.getAttribute('style')?.trim() || '';
+    const bodyInlineCss = bodyInlineStyle
+      ? `<style id="${appliedBodyStyleTagId}">${scopeDocumentCssForPreview(`body { ${bodyInlineStyle} }`, previewMode)}</style>`
+      : '';
+
     const linkTags = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map(l => l.outerHTML).join('\n');
-    const styles = `${linkTags}\n${styleTags}`;
+    const styles = `${linkTags}\n${scopedStyleTags}${bodyInlineCss ? `\n${bodyInlineCss}` : ''}`;
     doc.body?.querySelectorAll('style, link').forEach(s => s.remove());
     const bodyHtml = doc.body ? doc.body.innerHTML : (code || '');
 
@@ -1318,62 +1506,7 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
         totalLeftMarginMm
       );
 
-      // In A4 Paper Mode, extract document's @media print rules and re-target them to .a4-sheet on screen
-      // so the on-screen paper preview matches the printed output font size, line height, and cell padding
-      let printMediaCss = '';
-      Array.from(doc.querySelectorAll('style')).forEach(s => {
-        const text = s.textContent || '';
-        const printMatches = text.match(/@media\s+print\s*\{([\s\S]*?)\}(?=\s*(@media|\/|$|\}))/gi) ||
-                             text.match(/@media\s+print\s*\{([\s\S]*)\}/gi);
-        if (printMatches) {
-          printMatches.forEach(block => {
-            const inner = block.replace(/^@media\s+print\s*\{/i, '').replace(/\}$/, '');
-            // Strip any body/html padding or margin rules meant solely for printer paper drivers
-            const sanitizedInner = inner.replace(/(\bbody\s*\{)([^}]*)(\})/gi, (_m, prefix, props, suffix) => {
-              const cleanProps = props
-                .replace(/(^|;)\s*padding[^;]+;?/gi, ';')
-                .replace(/(^|;)\s*margin[^;]+;?/gi, ';');
-              return `${prefix}${cleanProps}${suffix}`;
-            });
-            const transformed = sanitizedInner
-              .replace(/\bbody\b/g, '.a4-sheet')
-              .replace(/\bhtml\b/g, '#preview-canvas');
-            printMediaCss += transformed + '\n';
-          });
-        }
-      });
-
-      const paperExactStyles = `
-        <style id="studio-paper-exact-spec">
-          ${printMediaCss}
-          .preview-canvas .a4-sheet,
-          #preview-canvas .a4-sheet,
-          .a4-sheet {
-            box-sizing: border-box !important;
-            padding-top: ${pageVMargin}mm !important;
-            padding-bottom: ${pageVMargin}mm !important;
-            padding-left: ${pageLMargin}mm !important;
-            padding-right: ${pageSMargin}mm !important;
-            font-size: 9.5pt !important;
-            line-height: 1.42 !important;
-          }
-          .a4-sheet table.classified-table th,
-          .a4-sheet table.classified-table td,
-          table.classified-table th,
-          table.classified-table td {
-            padding: 0.35rem 0.5rem !important;
-            font-size: 9.25pt !important;
-            line-height: 1.38 !important;
-          }
-          .a4-sheet .table-wrapper {
-            margin: 0.25rem 0 !important;
-            overflow: visible !important;
-          }
-          .a4-sheet .section-card {
-            break-inside: auto !important;
-          }
-        </style>
-      `;
+      const paperExactStyles = buildPaperExactStyles(rawStyleTexts, pageVMargin, pageLMargin, pageSMargin);
 
       paginateDomIntoA4Sheets(canvas, `${styles}\n${paperExactStyles}`, bodyHtml);
     } else {
@@ -1395,12 +1528,13 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       } else {
         canvas.innerHTML = styles + '\n' + bodyHtml;
       }
+      onPageCountChange?.(1);
     }
 
     canvas.contentEditable = isVisualEditActive ? 'true' : 'false';
     canvas.classList.toggle('preview-editing', isVisualEditActive);
 
-    // In continuous mode, render KaTeX formulas. (In A4 mode, math is pre-rendered once during pagination).
+    // In continuous mode, render KaTeX formulas via LRU cache. (In A4 mode, math is pre-rendered during pagination).
     if (viewportMode !== 'a4') {
       renderMathSync(canvas);
     }
@@ -1418,6 +1552,8 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
         activeEl.classList.add('studio-selected-img');
       }
     }
+
+    requestAnimationFrame(() => syncZoomSizerBoundsRef.current());
   }, [
     code,
     isVisualEditActive,
@@ -1427,15 +1563,25 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
     sideMarginMm,
     totalLeftMarginMm,
     fontSizePx,
+    paperSize,
     paginateDomIntoA4Sheets,
+    buildPaperExactStyles,
     renderMathSync,
     bindInteractiveImagesInPreview,
-    penEngine
+    penEngine,
+    onPageCountChange
   ]);
 
   const codeDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const layoutRafRef = useRef<number | null>(null);
+  const hasMountedPreviewRef = useRef<boolean>(false);
 
-  // Immediate update when layout configuration (viewport mode, margins, font size) changes
+  // Sync zoom sizer bounds whenever zoom level changes
+  useEffect(() => {
+    syncZoomSizerBounds();
+  }, [zoomLevel, syncZoomSizerBounds]);
+
+  // Paint click/slider visual feedback first, then run DOM preview/pagination on next animation frame
   useEffect(() => {
     if (isSyncingFromCanvasRef.current) {
       isSyncingFromCanvasRef.current = false;
@@ -1445,10 +1591,28 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       clearTimeout(codeDebounceTimerRef.current);
       codeDebounceTimerRef.current = null;
     }
-    renderLivePreview();
-  }, [viewportMode, verticalMarginMm, sideMarginMm, totalLeftMarginMm, fontSizePx]);
+    if (layoutRafRef.current !== null) {
+      cancelAnimationFrame(layoutRafRef.current);
+      layoutRafRef.current = null;
+    }
+    if (!hasMountedPreviewRef.current) {
+      hasMountedPreviewRef.current = true;
+      renderLivePreview();
+      return;
+    }
+    layoutRafRef.current = requestAnimationFrame(() => {
+      layoutRafRef.current = null;
+      renderLivePreview();
+    });
+    return () => {
+      if (layoutRafRef.current !== null) {
+        cancelAnimationFrame(layoutRafRef.current);
+        layoutRafRef.current = null;
+      }
+    };
+  }, [viewportMode, paperSize, verticalMarginMm, sideMarginMm, totalLeftMarginMm, fontSizePx]);
 
-  // Debounced update when document code changes (typing in editor) to guarantee 60 FPS typing without UI stutter
+  // Adaptive debounced update when document code changes to guarantee smooth 60fps typing
   useEffect(() => {
     if (isSyncingFromCanvasRef.current) {
       isSyncingFromCanvasRef.current = false;
@@ -1457,9 +1621,10 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
     if (codeDebounceTimerRef.current) {
       clearTimeout(codeDebounceTimerRef.current);
     }
+    const delayMs = (code || '').length > 15000 ? 350 : 160;
     codeDebounceTimerRef.current = setTimeout(() => {
       renderLivePreview();
-    }, 150);
+    }, delayMs);
 
     return () => {
       if (codeDebounceTimerRef.current) {
@@ -1809,6 +1974,7 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
       const canvas = canvasRef.current;
       if (!canvas) return '';
 
+      const paperDims = PAPER_DIMENSIONS[paperSize] || PAPER_DIMENSIONS.a4;
       const { verticalMm: pageVMargin, sideMm: pageSMargin, leftMm: pageLMargin } = getDocumentPageMargins(
         code || '',
         verticalMarginMm,
@@ -1816,119 +1982,71 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
         totalLeftMarginMm
       );
 
-      // STRICT USER REQUIREMENT: Always use the authentic Paper mode structure for printing,
-      // regardless of whether the user is currently viewing in Fluid mode or Paper mode.
       let clone: HTMLElement;
 
       if (viewportMode === 'a4' && canvas.querySelector('.a4-sheet')) {
-        // Already rendered in Paper mode: clone live canvas directly
         clone = canvas.cloneNode(true) as HTMLElement;
       } else {
-        // In Fluid mode, Editor mode, or Split mode: synthesize the exact authentic Paper mode DOM structure
         const tempContainer = document.createElement('div');
-        tempContainer.className = 'preview-canvas a4-paper-sheet';
-        tempContainer.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:210mm;visibility:hidden;pointer-events:none;';
-        document.body.appendChild(tempContainer);
+        tempContainer.className = 'preview-canvas a4-paper-sheet studio-pagination-stage';
 
-        try {
-          const parser = new DOMParser();
-          const doc = parser.parseFromString(code || '', 'text/html');
-          const styleTags = Array.from(doc.querySelectorAll('style')).map(s => s.outerHTML).join('\n');
-          const linkTags = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map(l => l.outerHTML).join('\n');
-          const styles = `${linkTags}\n${styleTags}`;
-          doc.body?.querySelectorAll('style, link').forEach(s => s.remove());
-          const bodyHtml = doc.body ? doc.body.innerHTML : (code || '');
-
-          let printMediaCss = '';
-          Array.from(doc.querySelectorAll('style')).forEach(s => {
-            const text = s.textContent || '';
-            const printMatches = text.match(/@media\s+print\s*\{([\s\S]*?)\}(?=\s*(@media|\/|$|\}))/gi) ||
-                                 text.match(/@media\s+print\s*\{([\s\S]*)\}/gi);
-            if (printMatches) {
-              printMatches.forEach(block => {
-                const inner = block.replace(/^@media\s+print\s*\{/i, '').replace(/\}$/, '');
-                // Strip any body/html padding or margin rules meant solely for printer paper drivers
-                const sanitizedInner = inner.replace(/(\bbody\s*\{)([^}]*)(\})/gi, (_m, prefix, props, suffix) => {
-                  const cleanProps = props
-                    .replace(/(^|;)\s*padding[^;]+;?/gi, ';')
-                    .replace(/(^|;)\s*margin[^;]+;?/gi, ';');
-                  return `${prefix}${cleanProps}${suffix}`;
-                });
-                const transformed = sanitizedInner
-                  .replace(/\bbody\b/g, '.a4-sheet')
-                  .replace(/\bhtml\b/g, '#preview-canvas');
-                printMediaCss += transformed + '\n';
-              });
-            }
-          });
-
-          const paperExactStyles = `
-            <style id="studio-paper-exact-spec">
-              ${printMediaCss}
-              .preview-canvas .a4-sheet,
-              #preview-canvas .a4-sheet,
-              .a4-sheet {
-                box-sizing: border-box !important;
-                padding-top: ${pageVMargin}mm !important;
-                padding-bottom: ${pageVMargin}mm !important;
-                padding-left: ${pageLMargin}mm !important;
-                padding-right: ${pageSMargin}mm !important;
-                font-size: 9.5pt !important;
-                line-height: 1.42 !important;
-              }
-              .a4-sheet table.classified-table th,
-              .a4-sheet table.classified-table td,
-              table.classified-table th,
-              table.classified-table td {
-                padding: 0.35rem 0.5rem !important;
-                font-size: 9.25pt !important;
-                line-height: 1.38 !important;
-              }
-              .a4-sheet .table-wrapper {
-                margin: 0.25rem 0 !important;
-                overflow: visible !important;
-              }
-              .a4-sheet .section-card {
-                break-inside: auto !important;
-              }
-            </style>
-          `;
-
-          paginateDomIntoA4Sheets(tempContainer, `${styles}\n${paperExactStyles}`, bodyHtml);
-
-          // Copy any ink strokes drawn in canvas to tempContainer
-          const liveInkLayers = canvas.querySelectorAll<SVGSVGElement>('.studio-ink-layer');
-          liveInkLayers.forEach(ink => {
-            if (ink.querySelector('.studio-ink-stroke')) {
-              tempContainer.appendChild(ink.cloneNode(true));
-            }
-          });
-
-          clone = tempContainer.cloneNode(true) as HTMLElement;
-        } finally {
-          if (tempContainer.parentNode) {
-            tempContainer.parentNode.removeChild(tempContainer);
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(code || '', 'text/html');
+        const rawStyleTexts = Array.from(doc.querySelectorAll('style')).map(s => s.textContent || '');
+        const styleTags = rawStyleTexts
+          .map(css => {
+            const scoped = scopeDocumentCssForPreview(css, 'a4');
+            return scoped ? `<style>${scoped}</style>` : '';
+          })
+          .filter(Boolean)
+          .join('\n');
+        Array.from(doc.body?.classList || []).forEach(c => {
+          if (c && c !== 'preview-canvas' && c !== 'a4-paper-sheet' && c !== 'preview-editing' && c !== 'pen-mode-active') {
+            tempContainer.classList.add(c);
           }
-        }
+        });
+        const bodyInlineStyle = doc.body?.getAttribute('style')?.trim() || '';
+        const bodyInlineCss = bodyInlineStyle
+          ? `<style id="${appliedBodyStyleTagId}">${scopeDocumentCssForPreview(`body { ${bodyInlineStyle} }`, 'a4')}</style>`
+          : '';
+        const linkTags = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map(l => l.outerHTML).join('\n');
+        const styles = `${linkTags}\n${styleTags}${bodyInlineCss ? `\n${bodyInlineCss}` : ''}`;
+        doc.body?.querySelectorAll('style, link').forEach(s => s.remove());
+        const bodyHtml = doc.body ? doc.body.innerHTML : (code || '');
+
+        const paperExactStyles = buildPaperExactStyles(rawStyleTexts, pageVMargin, pageLMargin, pageSMargin);
+
+        paginateDomIntoA4Sheets(tempContainer, `${styles}\n${paperExactStyles}`, bodyHtml);
+
+        const liveInkLayers = canvas.querySelectorAll<SVGSVGElement>('.studio-ink-layer');
+        liveInkLayers.forEach(ink => {
+          if (ink.querySelector('.studio-ink-stroke')) {
+            tempContainer.appendChild(ink.cloneNode(true));
+          }
+        });
+
+        clone = tempContainer;
       }
 
-      // In Paper mode, preserve .a4-sheet containers so printed output matches the exact multi-page preview layout 1:1.
-      // Strip UI page badges from sheets before printing
-      clone.querySelectorAll('.a4-page-badge').forEach(b => b.remove());
+      if (!showPrintPageNumbers) {
+        clone.querySelectorAll('.a4-page-badge').forEach(b => b.remove());
+      }
 
-      // 2. Strip editor-only overlays and UI handles
       clone.querySelectorAll(
         '.studio-resize-handle, .studio-resize-badge, #image-context-toolbar, .image-context-toolbar, .studio-drop-indicator-line, .no-print'
       ).forEach(el => el.remove());
 
-      // 3. Clean interactive editing attributes and classes (including screen-width classes that squish print)
       clone.classList.remove('preview-editing', 'pen-mode-active', 'is-compact-preview', 'is-mobile-preview');
       clone.removeAttribute('contenteditable');
       clone.removeAttribute('suppresscontenteditablewarning');
+      clone.querySelectorAll<HTMLElement>('.a4-sheet').forEach(sheet => {
+        sheet.style.containerType = 'normal';
+        sheet.style.contain = 'none';
+        sheet.style.contentVisibility = 'visible';
+      });
       clone.querySelectorAll('.studio-selected-img').forEach(el => el.classList.remove('studio-selected-img'));
       clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
 
-      // 4. Ensure exact stretched dimensions on custom-height image widgets
       clone.querySelectorAll<HTMLElement>('.studio-img-widget').forEach(w => {
         w.removeAttribute('draggable');
         const innerImg = w.querySelector('img');
@@ -1947,7 +2065,6 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
         }
       });
 
-      // 5. Ensure all ink layers have pointer-events: none and exact positioning
       clone.querySelectorAll<SVGSVGElement>('.studio-ink-layer').forEach(layer => {
         if (!layer.querySelector('.studio-ink-stroke')) {
           layer.remove();
@@ -1964,29 +2081,18 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
         layer.style.pointerEvents = 'none';
       });
 
-      // 6. Gather all <link> and <style> from document.head
-      const headStyles = Array.from(document.head.querySelectorAll('link[rel="stylesheet"], style'))
-        .map(el => el.outerHTML)
-        .join('\n');
+      // Collect ONLY essential KaTeX/font stylesheets (avoids cloning 4MB host app UI styles)
+      const headStyles = collectEssentialPrintHeadStyles();
+      const pageSizeKeyword = paperSize === 'letter' ? 'letter portrait' : 'A4 portrait';
 
-      const isA4 = viewportMode === 'a4' || clone.querySelectorAll('.a4-sheet').length > 0;
-
-      // 7. Authoritative 1:1 WYSIWYG Print Stylesheet
-      // Note: !important is strictly forbidden on descriptors inside @page rules per W3C spec; using it causes Chrome to discard the margin declaration!
       const printSpecCss = `
         @page {
-          size: A4 portrait;
+          size: ${pageSizeKeyword};
           margin: 0;
         }
-        @page :first {
-          margin: 0;
-        }
-        @page :left {
-          margin: 0;
-        }
-        @page :right {
-          margin: 0;
-        }
+        @page :first { margin: 0; }
+        @page :left { margin: 0; }
+        @page :right { margin: 0; }
         *, *::before, *::after {
           box-sizing: border-box !important;
           -webkit-print-color-adjust: exact !important;
@@ -1996,7 +2102,12 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           margin: 0 !important;
           padding: 0 !important;
           background: #ffffff !important;
-          width: 210mm !important;
+          width: ${paperDims.widthCss} !important;
+          height: auto !important;
+          max-height: none !important;
+          overflow: visible !important;
+          display: block !important;
+          container-type: normal !important;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
@@ -2004,43 +2115,62 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           margin: 0 !important;
           padding: 0 !important;
           background: #ffffff !important;
-          width: 210mm !important;
-          min-width: 210mm !important;
-          max-width: 210mm !important;
-          font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif !important;
+          width: ${paperDims.widthCss} !important;
+          min-width: ${paperDims.widthCss} !important;
+          max-width: ${paperDims.widthCss} !important;
+          height: auto !important;
+          max-height: none !important;
+          overflow: visible !important;
+          display: block !important;
+          container-type: normal !important;
+          font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
         .preview-canvas,
         #preview-canvas,
-        main.preview-canvas {
+        main.preview-canvas,
+        .preview-canvas.a4-paper-sheet {
+          display: block !important;
+          position: static !important;
           margin: 0 !important;
           padding: 0 !important;
           background: #ffffff !important;
-          width: 210mm !important;
+          width: ${paperDims.widthCss} !important;
+          height: auto !important;
           min-height: auto !important;
+          max-height: none !important;
+          overflow: visible !important;
+          container-type: normal !important;
+          contain: none !important;
+          content-visibility: visible !important;
           border: none !important;
           box-shadow: none !important;
           zoom: 1 !important;
           transform: none !important;
-          font-size: ${fontSizePx}px !important;
-          --doc-font-size: ${fontSizePx}px !important;
+          font-size: ${resolvedPaperFontSize} !important;
+          line-height: 1.42 !important;
+          --doc-font-size: ${resolvedPaperFontSize} !important;
         }
         .preview-canvas .a4-sheet,
         .a4-sheet {
           position: relative !important;
-          width: 210mm !important;
-          min-width: 210mm !important;
-          max-width: 210mm !important;
-          height: 297mm !important;
-          min-height: 297mm !important;
-          max-height: 297mm !important;
-          overflow: visible !important;
+          display: block !important;
+          width: ${paperDims.widthCss} !important;
+          min-width: ${paperDims.widthCss} !important;
+          max-width: ${paperDims.widthCss} !important;
+          height: ${paperDims.printHeightCss} !important;
+          min-height: ${paperDims.printHeightCss} !important;
+          max-height: ${paperDims.printHeightCss} !important;
+          overflow: hidden !important;
+          container-type: normal !important;
+          contain: none !important;
+          content-visibility: visible !important;
           page-break-after: always !important;
           break-after: page !important;
           page-break-inside: avoid !important;
           break-inside: avoid !important;
-          background: #ffffff !important;
+          background: #ffffff;
           margin: 0 !important;
           box-shadow: none !important;
           border: none !important;
@@ -2050,10 +2180,20 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           padding-bottom: ${pageVMargin}mm !important;
           padding-left: ${pageLMargin}mm !important;
           padding-right: ${pageSMargin}mm !important;
-          font-size: ${fontSizePx}px !important;
-          --doc-font-size: ${fontSizePx}px !important;
-          --doc-font-size-table: ${Math.max((fontSizePx || 14) - 2, 11)}px !important;
+          font-size: ${resolvedPaperFontSize} !important;
+          line-height: 1.42 !important;
+          --doc-font-size: ${resolvedPaperFontSize} !important;
+          --doc-font-size-table: ${resolvedPaperTableFontSize} !important;
         }
+        .preview-canvas .a4-sheet[data-overflow-sheet="true"],
+        .a4-sheet[data-overflow-sheet="true"] {
+          height: auto !important;
+          max-height: none !important;
+          overflow: visible !important;
+          page-break-inside: auto !important;
+          break-inside: auto !important;
+        }
+        ${PRINT_CODE_AND_PAGE_CSS}
         .preview-canvas .a4-sheet:last-child,
         .a4-sheet:last-child {
           page-break-after: auto !important;
@@ -2068,6 +2208,14 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           box-sizing: border-box !important;
         }
         .notes-layout > .full-width,
+        .notes-layout > .hero-header,
+        .notes-layout > .section-bar,
+        .notes-layout > h1,
+        .notes-layout > h2,
+        .notes-layout > table,
+        .notes-layout > .table-wrapper,
+        .notes-layout > pre,
+        .notes-layout > header,
         .full-width {
           grid-column: span 2 !important;
           width: 100% !important;
@@ -2207,7 +2355,7 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           pointer-events: none !important;
           letter-spacing: 0.02em !important;
           z-index: 10 !important;
-          display: block !important;
+          display: ${showPrintPageNumbers ? 'block' : 'none'} !important;
         }
         .studio-ink-layer {
           position: absolute !important;
@@ -2245,7 +2393,7 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Outfit:wght@500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
+  ${headStyles.includes('katex') ? '' : '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">'}
   ${headStyles}
   <style>
     ${printSpecCss}
@@ -2267,7 +2415,7 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
     clearAllPenStrokes: () => {
       penEngine.clearAll();
     }
-  }), [handleDirectInsertImage, syncPreviewCanvasToEditor, penEngine, viewportMode, verticalMarginMm, totalLeftMarginMm, sideMarginMm, fontSizePx, code, getDocumentPageMargins]);
+  }), [handleDirectInsertImage, syncPreviewCanvasToEditor, penEngine, viewportMode, verticalMarginMm, totalLeftMarginMm, sideMarginMm, fontSizePx, code, paperSize, showPrintPageNumbers, paginateDomIntoA4Sheets, getDocumentPageMargins]);
 
   // Paste handler: inserts images directly into the strings at active caret position
   const handleContainerPaste = async (e: React.ClipboardEvent | ClipboardEvent) => {
@@ -2376,29 +2524,8 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
     }
   };
 
-  // Prevent preview scrolling from getting trapped over wide tables, KaTeX formulas, or non-scrollable children
-  const handleScrollWrapperWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (isPenModeActive) return;
-    const wrapper = scrollWrapperRef.current;
-    if (!wrapper) return;
-
-    // Allow pure horizontal gestures to scroll horizontal children natively
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-
-    // Check if target is a distinct inner vertical scroll container with room to scroll
-    const target = e.target as HTMLElement | null;
-    const innerScroll = target?.closest('.overflow-y-auto') as HTMLElement | null;
-    if (innerScroll && innerScroll !== wrapper) {
-      const atTop = innerScroll.scrollTop <= 0 && e.deltaY < 0;
-      const atBottom = innerScroll.scrollTop + innerScroll.clientHeight >= innerScroll.scrollHeight - 1 && e.deltaY > 0;
-      if (!atTop && !atBottom) return;
-    }
-
-    // Directly scroll the preview scroll wrapper smoothly
-    if (e.deltaY !== 0) {
-      wrapper.scrollTop += e.deltaY;
-    }
-  };
+      // Let browser native compositor handle scrolling; avoid redundant scrollTop += deltaY double-scroll
+  const handleScrollWrapperWheel = (_e: React.WheelEvent<HTMLDivElement>) => {};
 
   return (
     <section 
@@ -2519,7 +2646,7 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
         onDrop={handleContainerDrop}
         onTouchStart={handlePreviewTouchStart}
         onTouchMove={handlePreviewTouchMove}
-        className={`preview-scroll-wrapper ${viewportMode === 'a4' ? 'is-a4-mode' : ''} ${isPenModeActive ? 'pen-mode-active' : ''}`}
+        className={`preview-scroll-wrapper studio-preview-host ${viewportMode === 'a4' ? 'is-a4-mode' : ''} ${isPenModeActive ? 'pen-mode-active' : ''}`}
         data-scrollable="true"
         style={{ 
           position: 'relative', 
@@ -2532,7 +2659,7 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           overscrollBehavior: 'contain',
           outline: 'none',
           containerType: 'inline-size',
-          backgroundColor: viewportMode === 'a4' ? (isDark ? '#090d16' : '#e2e8f0') : (isDark ? '#0f172a' : '#f8fafc'),
+          backgroundColor: viewportMode === 'a4' ? (isDark ? '#090d16' : '#e2e8f0') : undefined,
           padding: viewportMode === 'a4' ? '28px 16px 48px' : '0',
           WebkitOverflowScrolling: 'touch',
           touchAction: isPenModeActive ? 'none' : 'pan-y pan-x',
@@ -2564,52 +2691,64 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           />
         )}
 
-        {/* Direct DOM Preview Canvas (Adapts to A4 Paper 210mm x 297mm when viewportMode === 'a4') */}
-        <main
-          id="preview-canvas"
-          ref={canvasRef}
-          className={`preview-canvas ${isVisualEditActive ? 'preview-editing' : ''} ${viewportMode === 'a4' ? 'a4-paper-sheet' : ''} ${isPenModeActive ? 'pen-mode-active' : ''} ${viewportMode !== 'a4' && previewCanvasWidth < 720 ? 'is-compact-preview' : ''} ${viewportMode !== 'a4' && previewCanvasWidth < 520 ? 'is-mobile-preview' : ''}`}
-          contentEditable={isVisualEditActive && !isPenModeActive ? 'true' : 'false'}
-          suppressContentEditableWarning={true}
+        {/* GPU-Composited Zoom Sizer + Direct DOM Preview Canvas */}
+        <div
+          id="preview-zoom-sizer"
+          ref={zoomSizerRef}
           style={{
-            width: viewportMode === 'a4' ? '210mm' : '100%',
-            minWidth: viewportMode === 'a4' ? '210mm' : 'auto',
-            maxWidth: viewportMode === 'a4' ? 'none' : '100%',
-            boxSizing: 'border-box',
-            overflowX: 'visible',
-            minHeight: viewportMode === 'a4' ? '297mm' : '100%',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'flex-start',
             margin: viewportMode === 'a4' ? '0 auto' : '0',
-            containerType: 'inline-size',
-            backgroundColor: viewportMode === 'a4' ? 'transparent' : '#ffffff',
-            color: '#0f172a',
-            boxShadow: 'none',
-            border: 'none',
-            borderRadius: '0',
-            paddingTop: viewportMode === 'a4' ? '0' : `${verticalMarginMm}mm`,
-            paddingBottom: viewportMode === 'a4' ? '0' : `${verticalMarginMm}mm`,
-            paddingLeft: viewportMode === 'a4' ? '0' : `${totalLeftMarginMm}mm`,
-            paddingRight: viewportMode === 'a4' ? '0' : `${sideMarginMm}mm`,
-            fontSize: `${fontSizePx}px`,
-            zoom: `${zoomLevel}%`,
-            transition: 'width 0.2s ease, margin 0.2s ease',
-            userSelect: isPenModeActive ? 'none' : (isVisualEditActive ? 'text' : 'auto'),
-            WebkitUserSelect: isPenModeActive ? 'none' : (isVisualEditActive ? 'text' : 'auto'),
-            touchAction: isPenModeActive ? 'none' : 'auto',
-            cursor: isPenModeActive 
-              ? (penTool === 'eraser' ? 'pointer' : 'crosshair') 
-              : (isVisualEditActive ? 'text' : 'default')
+            width: viewportMode === 'a4' ? undefined : '100%',
+            overflow: 'visible',
           }}
-          onInput={() => {
-            if (isVisualEditActive && !isPenModeActive) {
-              triggerDebouncedSync();
-            }
-          }}
-          onBlur={() => {
-            if (isVisualEditActive && !isPenModeActive) {
-              flushPendingSync();
-            }
-          }}
-        />
+        >
+          <main
+            id="preview-canvas"
+            ref={canvasRef}
+            className={`preview-canvas ${isVisualEditActive ? 'preview-editing' : ''} ${viewportMode === 'a4' ? 'a4-paper-sheet' : ''} ${isPenModeActive ? 'pen-mode-active' : ''} ${viewportMode !== 'a4' && previewCanvasWidth < 600 ? 'is-compact-preview' : ''} ${viewportMode !== 'a4' && previewCanvasWidth < 480 ? 'is-mobile-preview' : ''}`}
+            contentEditable={isVisualEditActive && !isPenModeActive ? 'true' : 'false'}
+            suppressContentEditableWarning={true}
+            style={{
+              width: viewportMode === 'a4' ? (PAPER_DIMENSIONS[paperSize] || PAPER_DIMENSIONS.a4).widthCss : '100%',
+              minWidth: viewportMode === 'a4' ? (PAPER_DIMENSIONS[paperSize] || PAPER_DIMENSIONS.a4).widthCss : 'auto',
+              maxWidth: viewportMode === 'a4' ? 'none' : '100%',
+              boxSizing: 'border-box',
+              overflowX: 'visible',
+              minHeight: viewportMode === 'a4' ? (PAPER_DIMENSIONS[paperSize] || PAPER_DIMENSIONS.a4).heightCss : '100%',
+              margin: viewportMode === 'a4' ? '0 auto' : '0',
+              containerType: 'inline-size',
+              backgroundColor: viewportMode === 'a4' ? 'transparent' : undefined,
+              boxShadow: 'none',
+              border: 'none',
+              borderRadius: '0',
+              paddingTop: viewportMode === 'a4' ? '0' : `${verticalMarginMm}mm`,
+              paddingBottom: viewportMode === 'a4' ? '0' : `${verticalMarginMm}mm`,
+              paddingLeft: viewportMode === 'a4' ? '0' : `${totalLeftMarginMm}mm`,
+              paddingRight: viewportMode === 'a4' ? '0' : `${sideMarginMm}mm`,
+              fontSize: `${fontSizePx}px`,
+              transformOrigin: 'top center',
+              transform: zoomLevel === 100 ? 'none' : `scale(${zoomLevel / 100}) translateZ(0)`,
+              userSelect: isPenModeActive ? 'none' : (isVisualEditActive ? 'text' : 'auto'),
+              WebkitUserSelect: isPenModeActive ? 'none' : (isVisualEditActive ? 'text' : 'auto'),
+              touchAction: isPenModeActive ? 'none' : 'auto',
+              cursor: isPenModeActive 
+                ? (penTool === 'eraser' ? 'pointer' : 'crosshair') 
+                : (isVisualEditActive ? 'text' : 'default')
+            }}
+            onInput={() => {
+              if (isVisualEditActive && !isPenModeActive) {
+                triggerDebouncedSync();
+              }
+            }}
+            onBlur={() => {
+              if (isVisualEditActive && !isPenModeActive) {
+                flushPendingSync();
+              }
+            }}
+          />
+        </div>
 
         {/* Floating Context Toolbar for Selected Image Widget */}
         {/* Image Context Toolbar */}
@@ -2698,14 +2837,6 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           </div>
         )}
 
-        {/* Floating Zoom Controls Pill */}
-        <HtmlNotesZoomControls
-          zoomLevel={zoomLevel}
-          onZoomIn={onZoomIn}
-          onZoomOut={onZoomOut}
-          onZoomReset={onZoomReset}
-        />
-
         {/* Floating Slant AI Edit Popover for Preview Canvas */}
         {!isPenModeActive && previewSelection && selectionRect && onSubmitSlantEdit && (
           <HtmlNotesSlantEditPopover
@@ -2723,6 +2854,16 @@ export const HtmlNotesPreviewPane = React.forwardRef<HtmlNotesPreviewPaneHandle,
           />
         )}
       </div>
+
+      {/* Pinned Floating Zoom Controls Pill (stays fixed at bottom-right corner outside scroll container) */}
+      <HtmlNotesZoomControls
+        zoomLevel={zoomLevel}
+        onZoomIn={onZoomIn}
+        onZoomOut={onZoomOut}
+        onZoomReset={onZoomReset}
+      />
     </section>
   );
 });
+
+export const HtmlNotesPreviewPane = React.memo(HtmlNotesPreviewPaneInner);

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { 
-  Code, Search, ChevronUp, ChevronDown, X, Sparkles, Table, Info
+  Code, Search, ChevronUp, ChevronDown, X, Sparkles, Table, Info,
+  FilePlus2, Columns, Braces
 } from 'lucide-react';
 import { HtmlNotesSlantEditPopover } from './HtmlNotesSlantEditPopover';
 
@@ -45,7 +46,7 @@ interface HtmlNotesEditorPaneProps {
   onOpenFullAiPanel?: (selectedText: string) => void;
 }
 
-export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
+const HtmlNotesEditorPaneInner: React.FC<HtmlNotesEditorPaneProps> = ({
   viewMode,
   splitRatio,
   lineCount,
@@ -88,45 +89,51 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
   const [slashMenuOpen, setSlashMenuOpen] = useState<boolean>(false);
   const [slashMenuPos, setSlashMenuPos] = useState<{ top: number; left: number }>({ top: 40, left: 60 });
   const [lineHeights, setLineHeights] = useState<number[]>([]);
-  const [editorFontSize, setEditorFontSize] = useState<number>(13);
+  const [editorFontSize] = useState<number>(13);
+  const charWidthCacheRef = useRef<Record<number, number>>({});
 
-
-  // Synchronize line height map for pre-wrapped lines in word-wrap mode
+  // Debounced, cached line-height computation for wrapped gutter alignment (zero per-keystroke canvas churn)
   useEffect(() => {
-    if (!isEditorWordWrap || !textareaRef.current) {
-      setLineHeights([]);
+    if (viewMode === 'preview' || !isEditorWordWrap || !textareaRef.current) {
+      setLineHeights((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
-    const textarea = textareaRef.current;
-    // Available width inside textarea excluding 24px padding (12px left + 12px right)
-    const availableWidth = Math.max(80, textarea.clientWidth - 24);
-    
-    // Accurate character width measurement for JetBrains Mono 13px
-    let charWidth = 7.82;
-    try {
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.font = "13px 'JetBrains Mono', monospace";
-        const measured = ctx.measureText("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ").width / 52;
-        if (measured > 5 && measured < 15) {
-          charWidth = measured;
-        }
+    const timer = setTimeout(() => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      const availableWidth = Math.max(80, textarea.clientWidth - 24);
+
+      let charWidth = charWidthCacheRef.current[editorFontSize];
+      if (!charWidth) {
+        charWidth = 7.82 * (editorFontSize / 13);
+        try {
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.font = `${editorFontSize}px 'JetBrains Mono', monospace`;
+            const measured = ctx.measureText('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ').width / 52;
+            if (measured > 4 && measured < 20) {
+              charWidth = measured;
+            }
+          }
+        } catch {}
+        charWidthCacheRef.current[editorFontSize] = charWidth;
       }
-    } catch (e) {}
 
-    const maxChars = Math.max(10, Math.floor(availableWidth / charWidth));
+      const maxChars = Math.max(10, Math.floor(availableWidth / charWidth));
+      const lines = (code || '').split('\n');
+      const heights = lines.map((lineText) => {
+        if (!lineText) return 22;
+        const visualSubLines = Math.max(1, Math.ceil(lineText.length / maxChars));
+        return visualSubLines * 22;
+      });
 
-    const lines = (code || '').split('\n');
-    const heights = lines.map((lineText) => {
-      if (!lineText) return 22;
-      const visualSubLines = Math.max(1, Math.ceil(lineText.length / maxChars));
-      return visualSubLines * 22;
-    });
+      setLineHeights(heights);
+    }, 110);
 
-    setLineHeights(heights);
-  }, [code, isEditorWordWrap, splitRatio, viewMode]);
+    return () => clearTimeout(timer);
+  }, [code, isEditorWordWrap, splitRatio, viewMode, editorFontSize]);
 
   // Calculate cumulative top pixel offset of line lineIdx in the editor textarea
   const getLineTopOffset = useCallback((lineIdx: number) => {
@@ -188,9 +195,8 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
       const textBeforeCursor = val.substring(0, cursorStart);
       const lastLine = textBeforeCursor.split('\n').pop() || '';
       
-      // Only trigger if typing a command (/ai, /katex, /table, /callout) or starting an empty line with /
       const isStandaloneSlash = lastLine.trim() === '/';
-      const isExplicitCmd = /(?:^|\s)\/(?:ai|katex|table|callout)$/i.test(lastLine);
+      const isExplicitCmd = /(?:^|\s)\/(?:ai|katex|table|callout|code|break|grid)$/i.test(lastLine);
 
       if (isStandaloneSlash || isExplicitCmd) {
         setSlashMenuOpen(true);
@@ -205,7 +211,28 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
     }
   };
 
-  const handleApplySlashSnippet = (snippetType: 'katex' | 'callout' | 'table' | 'ai') => {
+  type SlashSnippetKind = 'katex' | 'callout' | 'table' | 'ai' | 'code' | 'break' | 'grid';
+
+  const getSnippetForKind = (snippetType: Exclude<SlashSnippetKind, 'ai'>): string => {
+    if (snippetType === 'katex') {
+      return '\n$$\\int_{a}^{b} f(x) \\, dx = F(b) - F(a)$$\n';
+    }
+    if (snippetType === 'code') {
+      return '\n<pre><code>// Print-safe code block\nfunction solve(n) {\n  return n * (n + 1) / 2;\n}</code></pre>\n';
+    }
+    if (snippetType === 'break') {
+      return '\n<div class="page-break"></div>\n';
+    }
+    if (snippetType === 'grid') {
+      return '\n<div class="notes-layout">\n  <section class="section-card">\n    <h3>Concept A</h3>\n    <p>Key points and equations here...</p>\n  </section>\n  <section class="section-card">\n    <h3>Concept B</h3>\n    <p>Key points and examples here...</p>\n  </section>\n</div>\n';
+    }
+    if (snippetType === 'callout') {
+      return '\n<div class="panel panel-info keep-together">\n  <strong>Important Theorem:</strong>\n  <p style="margin:4px 0 0 0;">Enter explanation here...</p>\n</div>\n';
+    }
+    return '\n<div class="table-wrapper">\n  <table class="classified-table">\n    <thead>\n      <tr><th>Topic</th><th>Formula</th></tr>\n    </thead>\n    <tbody>\n      <tr><td>Property 1</td><td>$e^{i\\pi} + 1 = 0$</td></tr>\n    </tbody>\n  </table>\n</div>\n';
+  };
+
+  const handleApplySlashSnippet = (snippetType: SlashSnippetKind) => {
     setSlashMenuOpen(false);
     if (!textareaRef.current) return;
 
@@ -214,8 +241,7 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
     const textBefore = code.substring(0, start);
     const lastLine = textBefore.split('\n').pop() || '';
     
-    // Find the slash trigger that triggered the menu (e.g. "/katex", "/ai", or "/")
-    const slashMatch = lastLine.match(/(\/(?:ai|katex|table|callout)?)$/i);
+    const slashMatch = lastLine.match(/(\/(?:ai|katex|table|callout|code|break|grid)?)$/i);
     const triggerLen = slashMatch ? slashMatch[1].length : 1;
     const replaceStart = Math.max(0, start - triggerLen);
     const linePrefix = code.substring(0, replaceStart);
@@ -226,15 +252,7 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
       return;
     }
 
-    let insertText = '';
-    if (snippetType === 'katex') {
-      insertText = '\n$$\\int_{a}^{b} f(x) \\, dx = F(b) - F(a)$$\n';
-    } else if (snippetType === 'callout') {
-      insertText = '\n<div style="background:#f0f4f9; border-left:4px solid #0b57d0; padding:12px 16px; border-radius:0 8px 8px 0; margin:1rem 0;">\n  <strong style="color:#0b57d0;">Important Theorem:</strong>\n  <p style="margin:4px 0 0 0;">Enter explanation here...</p>\n</div>\n';
-    } else if (snippetType === 'table') {
-      insertText = '\n<table style="width:100%; border-collapse:collapse; margin:1rem 0;">\n  <thead>\n    <tr style="background:#f1f5f9;"><th style="padding:8px; border:1px solid #cbd5e1;">Topic</th><th style="padding:8px; border:1px solid #cbd5e1;">Formula</th></tr>\n  </thead>\n  <tbody>\n    <tr><td style="padding:8px; border:1px solid #cbd5e1;">Property 1</td><td style="padding:8px; border:1px solid #cbd5e1;">$e^{i\\pi} + 1 = 0$</td></tr>\n  </tbody>\n</table>\n';
-    }
-
+    const insertText = getSnippetForKind(snippetType);
     const newCode = linePrefix + insertText + afterCursor;
     onCodeChange(newCode);
   };
@@ -396,10 +414,10 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
       {slashMenuOpen && (
         <div
           style={{ top: `${slashMenuPos.top}px`, left: `${slashMenuPos.left}px` }}
-          className="absolute z-50 w-60 bg-white dark:bg-[#1a1c22] rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 py-1.5 text-xs text-slate-800 dark:text-zinc-200 animate-in fade-in zoom-in-95 duration-100"
+          className="absolute z-50 w-64 bg-white dark:bg-[#1a1c22] rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-700 py-1.5 text-xs text-slate-800 dark:text-zinc-200 animate-in fade-in zoom-in-95 duration-100"
         >
           <div className="px-3 py-1 text-[10px] font-bold text-slate-400 dark:text-zinc-500 tracking-wider uppercase">
-            AI & HTML Slash Commands
+            AI & Print Structuring (/)
           </div>
 
           <button
@@ -422,11 +440,38 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
 
           <button
             type="button"
+            onClick={() => handleApplySlashSnippet('code')}
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer border-0 bg-transparent"
+          >
+            <Braces className="w-3.5 h-3.5 text-amber-500" />
+            <span>/code - Print-Safe Code Block</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleApplySlashSnippet('break')}
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer border-0 bg-transparent"
+          >
+            <FilePlus2 className="w-3.5 h-3.5 text-emerald-500" />
+            <span>/break - Explicit A4 Page Break</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleApplySlashSnippet('grid')}
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer border-0 bg-transparent"
+          >
+            <Columns className="w-3.5 h-3.5 text-indigo-500" />
+            <span>/grid - 2-Column Section Layout</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => handleApplySlashSnippet('callout')}
             className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer border-0 bg-transparent"
           >
-            <Info className="w-3.5 h-3.5 text-indigo-500" />
-            <span>/callout - Insert Theorem Callout Box</span>
+            <Info className="w-3.5 h-3.5 text-sky-500" />
+            <span>/callout - Theorem Callout Box</span>
           </button>
 
           <button
@@ -435,7 +480,7 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
             className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer border-0 bg-transparent"
           >
             <Table className="w-3.5 h-3.5 text-amber-500" />
-            <span>/table - Insert HTML Summary Table</span>
+            <span>/table - Repeatable-Header Table</span>
           </button>
         </div>
       )}
@@ -527,7 +572,7 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
             boxSizing: 'border-box'
           }}
         >
-          {lineNumbers.map((num) => {
+          {viewMode === 'preview' ? null : lineNumbers.map((num) => {
             const isHighlighted = (
               highlightedLineRange
                 ? (num - 1 >= highlightedLineRange.start && num - 1 <= highlightedLineRange.end)
@@ -633,4 +678,6 @@ export const HtmlNotesEditorPane: React.FC<HtmlNotesEditorPaneProps> = ({
     </section>
   );
 };
+
+export const HtmlNotesEditorPane = React.memo(HtmlNotesEditorPaneInner);
 

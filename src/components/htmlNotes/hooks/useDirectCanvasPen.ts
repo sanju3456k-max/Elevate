@@ -25,6 +25,7 @@ export function useDirectCanvasPen({
   const activePathRef = useRef<SVGPathElement | null>(null);
   const pointsRef = useRef<Array<{ x: number; y: number; pressure: number }>>([]);
   const capturedElementRef = useRef<Element | null>(null);
+  const penFlushRafRef = useRef<number | null>(null);
 
   const undoStackRef = useRef<Array<{ action: 'add' | 'remove'; node: SVGPathElement; parent: SVGSVGElement }>>([]);
   const redoStackRef = useRef<Array<{ action: 'add' | 'remove'; node: SVGPathElement; parent: SVGSVGElement }>>([]);
@@ -394,20 +395,35 @@ export function useDirectCanvasPen({
       e.preventDefault();
       e.stopPropagation();
 
-      const coords = getLocalSvgCoordinates(activeSvgRef.current, e.clientX, e.clientY);
-      const pressure = (typeof e.pressure === 'number' && e.pressure > 0) ? e.pressure : 0.5;
+      const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+      const events = coalesced && coalesced.length > 0 ? coalesced : [e];
+      let latestPressure = 0.5;
+      for (const ev of events) {
+        const coords = getLocalSvgCoordinates(activeSvgRef.current, ev.clientX, ev.clientY);
+        const pressure = (typeof ev.pressure === 'number' && ev.pressure > 0) ? ev.pressure : 0.5;
+        latestPressure = pressure;
+        pointsRef.current.push({ x: coords.x, y: coords.y, pressure });
+      }
 
-      pointsRef.current.push({ x: coords.x, y: coords.y, pressure });
-      activePathRef.current.setAttribute('d', generatePathData(pointsRef.current));
-
-      if (penToolRef.current === 'fountain' && pointsRef.current.length % 3 === 0) {
-        const modulated = Math.max(1.2, penWidthRef.current * (0.6 + pressure * 0.8));
-        activePathRef.current.setAttribute('stroke-width', modulated.toFixed(1));
+      if (!penFlushRafRef.current) {
+        penFlushRafRef.current = requestAnimationFrame(() => {
+          penFlushRafRef.current = null;
+          if (!activePathRef.current || pointsRef.current.length === 0) return;
+          activePathRef.current.setAttribute('d', generatePathData(pointsRef.current));
+          if (penToolRef.current === 'fountain' && pointsRef.current.length % 3 === 0) {
+            const modulated = Math.max(1.2, penWidthRef.current * (0.6 + latestPressure * 0.8));
+            activePathRef.current.setAttribute('stroke-width', modulated.toFixed(1));
+          }
+        });
       }
     };
 
     const handlePointerUp = (e: PointerEvent) => {
       isErasingRef.current = false;
+      if (penFlushRafRef.current) {
+        cancelAnimationFrame(penFlushRafRef.current);
+        penFlushRafRef.current = null;
+      }
 
       if (!isDrawingRef.current) return;
       isDrawingRef.current = false;

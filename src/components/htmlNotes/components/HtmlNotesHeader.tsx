@@ -194,14 +194,35 @@ const HtmlNotesHeaderComponent: React.FC<HtmlNotesHeaderProps> = ({
     setDragOverTabId(null);
   };
 
-  // Firestore Document Size Guardrail: calculates byte footprint of active project
-  const docSizeResult = React.useMemo(() => {
-    if (!activeProject) return null;
-    try {
-      return checkFirestoreDocSize(activeProject, activeProject.name || 'Project');
-    } catch (e) {
-      return null;
+  // Firestore Document Size Guardrail: compute byte footprint asynchronously so renders stay 0ms
+  const [docSizeResult, setDocSizeResult] = React.useState<ReturnType<typeof checkFirestoreDocSize> | null>(null);
+  React.useEffect(() => {
+    if (!activeProject) {
+      setDocSizeResult(null);
+      return;
     }
+    let cancelled = false;
+    const compute = () => {
+      if (cancelled) return;
+      try {
+        setDocSizeResult(checkFirestoreDocSize(activeProject, activeProject.name || 'Project'));
+      } catch {
+        setDocSizeResult(null);
+      }
+    };
+    const w = window as any;
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(compute, { timeout: 300 });
+      return () => {
+        cancelled = true;
+        if (typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(id);
+      };
+    }
+    const timer = setTimeout(compute, 80);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [activeProject, activeProjectFiles]);
 
 

@@ -1,342 +1,435 @@
-// Built-in starter template: Module 1 — Set Cardinality & Countability (Production Academic Template)
-export const TEMPLATE_MATRICES = `<!DOCTYPE html>
+// Built-in starter sample: Vedic Mathematics — Speed Calculation & Mental Tricks (Minimal Modern Responsive + Chart UI)
+export const TEMPLATE_MATRICES = String.raw`<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Deep Dive: Module 1 — Set Cardinality & Countability</title>
-    <!-- Google Fonts: Inter & Fira Code -->
+    <title>Vedic Maths: Speed Calculation & Mental Tricks</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    
-    <!-- KaTeX CSS -->
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css">
-    
-    <!-- KaTeX JS & Auto-render extension -->
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body);"></script>
 
     <style>
         :root {
-            --primary-color: #1e3a8a;
-            --secondary-color: #0284c7;
-            --accent-color: #f59e0b;
-            --background-color: #f8fafc;
-            --card-background: #ffffff;
-            --text-color: #1e293b;
-            --border-color: #e2e8f0;
-            --table-header-bg: #1e3a8a;
-            --table-header-color: #ffffff;
-            --table-alt-bg: #f1f5f9;
+            --ink: #0f172a;
+            --ink-muted: #475569;
+            --ink-soft: #64748b;
+            --primary: #2563eb;
+            --primary-soft: #eff6ff;
+            --primary-border: #bfdbfe;
+            --emerald: #059669;
+            --emerald-soft: #ecfdf5;
+            --emerald-border: #a7f3d0;
+            --amber: #d97706;
+            --amber-soft: #fffbeb;
+            --surface: #ffffff;
+            --surface-alt: #f8fafc;
+            --border: #e2e8f0;
         }
 
         @page {
             size: A4 portrait;
-            margin: 10mm 10mm;
+            margin: 10mm;
         }
 
-        * {
+        *, *::before, *::after {
             box-sizing: border-box;
         }
 
         body {
-            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            font-weight: 500;
-            background-color: var(--background-color);
-            color: var(--text-color);
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: #f8fafc;
+            color: var(--ink);
             line-height: 1.5;
-            margin: 0;
-            padding: 0.5rem;
+            margin: 0 auto;
+            padding: 0.75rem;
             width: 100%;
-            max-width: 92rem;
-            margin-left: auto;
-            margin-right: auto;
+            max-width: 68rem;
+            -webkit-font-smoothing: antialiased;
         }
 
         @media (min-width: 768px) {
-            body {
-                padding: 1rem;
-            }
+            body { padding: 1.25rem; }
         }
 
         @media (min-width: 1024px) {
-            body {
-                padding: 2rem;
-            }
+            body { padding: 1.75rem; }
         }
 
-        /* --- Optimized Multi-Device Grid Flow (Mobile: 1 Col -> Tablet/Desktop: 2 Col) --- */
+        /* Responsive Bento Grid (Mobile 1-col -> Tablet/Desktop/A4 2-col) */
         .notes-layout {
             display: grid;
-            grid-template-columns: 1fr;
-            gap: 1rem;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.9rem;
+            width: 100%;
         }
 
-        @media (min-width: 768px) {
+        @media (min-width: 640px) {
             .notes-layout {
-                grid-template-columns: repeat(2, 1fr);
-                gap: 1.25rem;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 1rem;
             }
             .full-width {
                 grid-column: span 2;
             }
         }
 
-        @media (min-width: 1024px) {
-            .notes-layout {
-                gap: 1.5rem;
-            }
-        }
-
-        /* --- Container Query Fluid Flow for Embedded Preview and Responsive Split View --- */
         @container (max-width: 600px) {
             .notes-layout {
-                grid-template-columns: 1fr !important;
-                gap: 1rem !important;
+                grid-template-columns: minmax(0, 1fr) !important;
+                gap: 0.85rem !important;
             }
             .full-width {
                 grid-column: span 1 !important;
             }
-            .section-card {
-                width: 100% !important;
-                margin-right: 0 !important;
+            .split-diagram-grid {
+                grid-template-columns: minmax(0, 1fr) !important;
+            }
+            .kpi-strip {
+                grid-template-columns: minmax(0, 1fr) !important;
             }
         }
 
         @container (min-width: 601px) {
             .notes-layout {
-                grid-template-columns: repeat(2, 1fr);
-                gap: 1.25rem;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 1rem;
             }
             .full-width {
                 grid-column: span 2;
             }
         }
 
-        /* Clean Section block without white card background */
-        .section-card {
-            background: transparent;
-            padding: 0;
-            border: none;
-            box-shadow: none;
+        /* Clean Minimal Header */
+        .hero-header {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1rem 1.15rem;
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
-            page-break-inside: auto;
-            break-inside: auto;
-        } 
-
-        .header-plain {
-            padding: 0.25rem;
-            display: flex;
-            flex-direction: column;
-            gap: 0.375rem;
-            page-break-after: avoid;
-            break-after: avoid;
-            page-break-inside: avoid;
+            gap: 0.65rem;
             break-inside: avoid;
         }
 
-        .module-header {
-            border-bottom: 0.125rem solid var(--secondary-color);
-            padding-bottom: 0.375rem;
-            margin-top: 0;
-            margin-bottom: 0.25rem;
-            page-break-after: avoid;
-            break-after: avoid;
-            page-break-inside: avoid;
-            break-inside: avoid;
+        .hero-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 0.18rem 0.55rem;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface-alt);
+            color: var(--ink-muted);
+            letter-spacing: 0.01em;
+        }
+
+        .pill-blue {
+            background: var(--primary-soft);
+            border-color: var(--primary-border);
+            color: #1d4ed8;
+        }
+
+        .pill-emerald {
+            background: var(--emerald-soft);
+            border-color: var(--emerald-border);
+            color: #047857;
         }
 
         h1 {
-            color: var(--primary-color);
-            font-size: clamp(1.35rem, 3vw, 1.85rem);
             margin: 0;
-            font-weight: 700;
+            font-size: clamp(1.25rem, 2.6vw, 1.7rem);
+            font-weight: 800;
             letter-spacing: -0.025em;
-            page-break-after: avoid;
-            break-after: avoid;
+            color: var(--ink);
+            line-height: 1.22;
         }
 
-        h2 {
-            color: var(--secondary-color);
-            font-size: clamp(1.05rem, 2vw, 1.25rem);
-            margin: 0 0 0.5rem 0;
-            border-bottom: 0.0625rem solid var(--border-color);
-            padding-bottom: 0.25rem;
-            font-weight: 700;
-            page-break-after: avoid;
-            break-after: avoid;
-        }
-
-        ul {
-            list-style-type: none;
-            padding: 0;
+        .hero-sub {
             margin: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 0.375rem;
+            font-size: 0.88rem;
+            color: var(--ink-muted);
         }
 
-        li {
-            background: var(--table-alt-bg);
-            padding: 0.35rem 0.65rem;
-            border-radius: 0.3125rem;
-            border-left: 0.2rem solid var(--secondary-color);
-            word-break: break-word;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            font-size: 0.86rem;
-            line-height: 1.4;
+        /* Minimal Metric Strip */
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.65rem;
         }
 
-        .definition-term {
-            font-weight: 600;
-            color: var(--primary-color);
-        }
-
-        strong {
-            font-weight: 600;
-        }
-
-        p {
-            margin: 0.375rem 0;
-            orphans: 2;
-            widows: 2;
-        }
-
-        @media (min-width: 768px) {
-            p {
-                margin: 0.5rem 0;
+        @media (max-width: 560px) {
+            .kpi-strip {
+                grid-template-columns: minmax(0, 1fr);
             }
         }
 
-        /* --- Responsive Touch-Friendly Table Layout --- */
+        .kpi-card {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 0.6rem 0.75rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.15rem;
+        }
+
+        .kpi-label {
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--ink-soft);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .kpi-value {
+            font-size: 1.15rem;
+            font-weight: 800;
+            color: var(--ink);
+            letter-spacing: -0.02em;
+        }
+
+        .kpi-note {
+            font-size: 0.75rem;
+            color: var(--ink-muted);
+        }
+
+        /* Clean Minimal Content Cards */
+        .section-card,
+        .chart-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 0.9rem 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+            min-width: 0;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .section-card.allow-split {
+            break-inside: auto;
+            page-break-inside: auto;
+        }
+
+        .card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 0.45rem;
+            break-after: avoid;
+        }
+
+        .card-head h2 {
+            margin: 0;
+            font-size: 0.98rem;
+            font-weight: 700;
+            color: var(--ink);
+            border: none;
+            padding: 0;
+        }
+
+        .sutra-tag {
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--primary);
+            background: var(--primary-soft);
+            padding: 0.14rem 0.5rem;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+
+        .formula-pill {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--primary);
+            border-radius: 8px;
+            padding: 0.5rem 0.75rem;
+            font-size: 0.9rem;
+            overflow-x: auto;
+        }
+
+        .step-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .step-list li {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.45rem 0.65rem;
+            font-size: 0.84rem;
+            line-height: 1.45;
+            color: var(--ink);
+        }
+
+        .example-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 0.5rem;
+        }
+
+        .example-chip {
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.45rem 0.6rem;
+            font-size: 0.82rem;
+        }
+
+        .example-chip strong {
+            color: var(--primary);
+            display: block;
+            margin-bottom: 0.15rem;
+        }
+
+        /* Chart & Diagram Containers */
+        .chart-box {
+            width: 100%;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 0.65rem;
+            overflow: hidden;
+        }
+
+        .chart-box svg {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .chart-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.85rem;
+            font-size: 0.76rem;
+            color: var(--ink-muted);
+            align-items: center;
+        }
+
+        .legend-dot {
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            border-radius: 999px;
+            margin-right: 0.35rem;
+        }
+
+        .split-diagram-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+            gap: 0.85rem;
+            align-items: center;
+        }
+
+        @media (max-width: 639px) {
+            .split-diagram-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        /* Responsive Table */
         .table-wrapper {
             width: 100%;
             max-width: 100%;
             overflow-x: auto;
             -webkit-overflow-scrolling: touch;
-            margin: 0.25rem 0;
-            background: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-            box-sizing: border-box;
-            scrollbar-width: thin;
-            page-break-inside: auto;
-            break-inside: auto;
+            border: 1px solid var(--border);
+            border-radius: 10px;
         }
 
         table.classified-table {
-            width: 100% !important;
-            max-width: 100%;
+            width: 100%;
             border-collapse: collapse;
             text-align: left;
-            background: var(--card-background) !important;
-            min-width: 100%;
-            table-layout: auto;
-            border-radius: 0.375rem;
-            border: 1.04px solid var(--border-color);
-            page-break-inside: auto;
-            break-inside: auto;
-        }
-
-        @media (min-width: 768px) {
-            table.classified-table {
-                min-width: 36rem;
-            }
+            background: var(--surface);
+            font-size: 0.83rem;
         }
 
         thead {
             display: table-header-group;
-            page-break-inside: avoid;
-            break-inside: avoid;
         }
 
         tr {
-            page-break-inside: avoid;
             break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         table.classified-table th {
-            background-color: var(--table-header-bg);
-            color: var(--table-header-color);
-            padding: 0.35rem 0.5rem;
-            font-size: 0.84rem;
+            background: #0f172a;
+            color: #ffffff;
+            padding: 0.5rem 0.65rem;
             font-weight: 600;
-            border: 1.04px solid var(--table-header-bg);
+            font-size: 0.78rem;
+            letter-spacing: 0.01em;
+            white-space: nowrap;
         }
 
         table.classified-table td {
-            padding: 0.35rem 0.5rem;
-            border: 1.04px solid var(--border-color);
-            vertical-align: middle;
-            background: var(--card-background);
-            font-size: 0.84rem;
-            line-height: 1.38;
+            padding: 0.48rem 0.65rem;
+            border-top: 1px solid var(--border);
+            vertical-align: top;
+            color: var(--ink);
+            line-height: 1.4;
         }
 
-        table.classified-table tr:nth-child(even) td {
-            background-color: var(--table-alt-bg);
+        table.classified-table tbody tr:nth-child(even) td {
+            background: var(--surface-alt);
         }
 
-        /* --- Production Print Flow (Eliminates Blank Space & Forced Page Push) --- */
+        .tip-banner {
+            background: var(--emerald-soft);
+            border: 1px solid var(--emerald-border);
+            border-left: 3.5px solid var(--emerald);
+            border-radius: 8px;
+            padding: 0.5rem 0.75rem;
+            font-size: 0.83rem;
+            color: #065f46;
+        }
+
         @media print {
             body {
                 background: #ffffff !important;
                 padding: 0 !important;
                 max-width: 100% !important;
-                font-size: 9.5pt;
-                line-height: 1.45;
+                font-size: 9.2pt;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
             .notes-layout {
                 display: grid !important;
-                grid-template-columns: repeat(2, 1fr) !important;
-                gap: 1rem !important;
-                width: 100% !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                gap: 0.7rem !important;
             }
             .full-width {
                 grid-column: span 2 !important;
-                width: 100% !important;
             }
-            .section-card {
-                break-inside: auto !important;
-                page-break-inside: auto !important;
-                margin-bottom: 0.5rem !important;
-                width: 100% !important;
-            }
-            .section-card:not(.full-width) {
-                grid-column: span 1 !important;
-                width: 100% !important;
-                margin: 0 !important;
+            .section-card, .chart-card, .hero-header {
+                border-color: #cbd5e1 !important;
+                padding: 0.65rem 0.75rem !important;
             }
             .table-wrapper {
                 overflow: visible !important;
-                margin: 0.35rem 0 !important;
-            }
-            table.classified-table {
-                min-width: 100% !important;
-                width: 100% !important;
-                break-inside: auto !important;
-                page-break-inside: auto !important;
-            }
-            thead {
-                display: table-header-group !important;
-            }
-            tr {
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
-            }
-            h1, h2, .module-header {
-                break-after: avoid !important;
-                page-break-after: avoid !important;
-            }
-            li {
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
             }
         }
     </style>
@@ -345,336 +438,291 @@ export const TEMPLATE_MATRICES = `<!DOCTYPE html>
 
     <div class="notes-layout">
 
-        <!-- HEADER -->
-        <div class="header-plain full-width">
-            <div class="module-header" style="border-bottom: 0.1875rem solid var(--primary-color);">
-                <h1 data-note-id="head_mod1">Deep Dive: Module 1 — Set Cardinality &amp; Countability</h1>
+        <!-- HERO HEADER + KPI METRICS -->
+        <header class="hero-header full-width">
+            <div class="hero-badges">
+                <span class="pill pill-blue">Vedic Mathematics</span>
+                <span class="pill pill-emerald">Mental Speed Toolkit</span>
+                <span class="pill">Mobile · Tablet · A4 Print Ready</span>
             </div>
-        </div>
+            <h1 data-note-id="head_vedic_title">Vedic Maths: Speed Calculation &amp; Mental Tricks</h1>
+            <p class="hero-sub">High-speed arithmetic patterns built on minimal algebraic identities, visual step diagrams, and instant digit-root verification.</p>
 
-        <!-- SECTION 1 -->
-        <div class="section-card full-width">
-            <div class="module-header">
-                <h2 data-note-id="head_sec1">1. Mathematical Definitions &amp; Fundamental Concepts</h2>
+            <div class="kpi-strip">
+                <div class="kpi-card">
+                    <span class="kpi-label">Speed Gain</span>
+                    <span class="kpi-value" style="color: var(--primary);">3x – 6x Faster</span>
+                    <span class="kpi-note">Fewer intermediate carry steps</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Core Sutras</span>
+                    <span class="kpi-value">4 Essential</span>
+                    <span class="kpi-note">Squares, Base, Crosswise, Mod-9</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Error Check</span>
+                    <span class="kpi-value" style="color: var(--emerald);">100% Exact</span>
+                    <span class="kpi-note">2-second Beejank verification</span>
+                </div>
             </div>
-            <div class="table-wrapper">
-                <table data-note-id="block_sec1_table" class="classified-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 25%;">Term / Concept</th>
-                            <th style="width: 45%;">Precise Definition &amp; Conditions</th>
-                            <th style="width: 30%;">Key Properties / Mathematical Notation</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>Countable Set</strong></td>
-                            <td>A set \\(S\\) is defined as countable if it satisfies one of three conditions:<br>1. \\(S = \\emptyset\\) (Empty set).<br>2. \\(S\\) is a finite set.<br>3. \\(S\\) is a countably infinite set.</td>
-                            <td>Covers both finite and countably infinite sets.</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Countably Infinite (Denumerable) Set</strong></td>
-                            <td>An infinite set \\(S\\) is countably infinite if it is in a one-to-one correspondence (bijective equivalence) with the set of natural numbers \\(\\mathbb{N}\\).</td>
-                            <td>Written as \\(S \\sim \\mathbb{N}\\)<br>&bull; Cardinality: \\(|S| = |\\mathbb{N}| = \\aleph_0\\) (Aleph-null)</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Uncountable Set</strong></td>
-                            <td>A set \\(S\\) is uncountable if it is not countable.</td>
-                            <td>&bull; Cardinality Condition: \\(|S| > \\aleph_0\\)<br>&bull; Denoted as continuum cardinality \\(c = 2^{\\aleph_0}\\)</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Cardinal Equivalence</strong></td>
-                            <td>Two sets \\(A\\) and \\(B\\) have the same cardinality if and only if there exists a bijective function between them.</td>
-                            <td>\\(|A| = |B| \\iff \\exists f: A \\to B\\) that is both \\(1-1\\) (injective) and onto (surjective).</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Algebraic &amp; Transcendental</strong></td>
-                            <td>&bull; <strong>Algebraic Number:</strong> Any real or complex number that is the root of a non-zero polynomial with rational coefficients.<br>&bull; <strong>Transcendental Number:</strong> Any real number that is not algebraic.</td>
-                            <td>Classification of real/complex numbers based on polynomial roots.</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        </header>
 
-        <!-- SECTION 2 -->
-        <div class="section-card full-width">
-            <div class="module-header">
-                <h2 data-note-id="head_sec2">2. Injective &amp; Surjective Mapping Principles</h2>
+        <!-- CHART 1: SPEED COMPARISON BAR CHART -->
+        <section class="chart-card full-width">
+            <div class="card-head">
+                <h2 data-note-id="head_chart_speed">1. Mental Step Benchmark: Traditional vs. Vedic Sutra</h2>
+                <div class="chart-legend">
+                    <span><i class="legend-dot" style="background:#cbd5e1;"></i>Traditional Steps</span>
+                    <span><i class="legend-dot" style="background:#2563eb;"></i>Vedic Steps</span>
+                </div>
             </div>
-            <div class="table-wrapper">
-                <table data-note-id="block_sec2_table" class="classified-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 25%;">Theorem / Principle</th>
-                            <th style="width: 35%;">Core Definition &amp; Mapping Condition</th>
-                            <th style="width: 40%;">Implications, Results &amp; Mastery Points</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>Theorem (Injective Bound)</strong></td>
-                            <td>Let \\(A\\) and \\(B\\) be sets, and let \\(f: A \\to B\\) be a \\(1-1\\) (injective) function.</td>
-                            <td>&bull; Implication: \\(|A| \\le |B|\\).<br>&bull; Result 1: If \\(B\\) is countable, then \\(A\\) MUST be countable.<br>&bull; Result 2: If \\(A\\) is uncountable, then \\(B\\) MUST be uncountable.<br>&bull; <strong>Mastery Point (Converse Failure):</strong> If \\(A\\) is countable, \\(B\\) is not guaranteed to be countable; if \\(B\\) is uncountable, \\(A\\) is not guaranteed to be uncountable.</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Theorem (Surjective Bound)</strong></td>
-                            <td>Let \\(f: A \\to B\\) be an onto (surjective) function.</td>
-                            <td>&bull; Implication: If \\(A\\) is countable, then \\(B\\) MUST be countable.</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+            <div class="chart-box">
+                <svg viewBox="0 0 640 178" role="img" aria-label="Comparison chart of calculation steps: Traditional vs Vedic Maths">
+                    <!-- Subtle vertical gridlines -->
+                    <line x1="150" y1="14" x2="150" y2="150" stroke="#e2e8f0" stroke-width="1" />
+                    <line x1="265" y1="14" x2="265" y2="150" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1" />
+                    <line x1="380" y1="14" x2="380" y2="150" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1" />
+                    <line x1="495" y1="14" x2="495" y2="150" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1" />
+                    <line x1="610" y1="14" x2="610" y2="150" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1" />
 
-        <!-- SECTION 3: TAXONOMY TABLE -->
-        <div class="section-card full-width">
-            <div class="module-header">
-                <h2 data-note-id="head_sec3">3. Comprehensive Taxonomy of Standard Sets</h2>
-            </div>
-            <div class="table-wrapper">
-                <table data-note-id="block_taxonomy" class="classified-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 35%;">Set Description</th>
-                            <th style="width: 20%;">Symbol</th>
-                            <th style="width: 20%;">Cardinality</th>
-                            <th style="width: 25%;">Classification</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>Empty Set</strong></td>
-                            <td>$\\emptyset$</td>
-                            <td>$0$</td>
-                            <td>Countable (Finite)</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Natural Numbers</strong></td>
-                            <td>$\\mathbb{N}$</td>
-                            <td>$\\aleph_0$</td>
-                            <td>Countably Infinite</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Whole Numbers</strong></td>
-                            <td>$\\mathbb{W}$</td>
-                            <td>$\\aleph_0$</td>
-                            <td>Countably Infinite</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Integers</strong></td>
-                            <td>$\\mathbb{Z}$</td>
-                            <td>$\\aleph_0$</td>
-                            <td>Countably Infinite</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Rational Numbers</strong></td>
-                            <td>$\\mathbb{Q}$</td>
-                            <td>$\\aleph_0$</td>
-                            <td>Countably Infinite</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Algebraic Numbers</strong></td>
-                            <td>$\\mathbb{A}$</td>
-                            <td>$\\aleph_0$</td>
-                            <td>Countably Infinite</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Prime Numbers</strong></td>
-                            <td>$\\mathbb{P}$</td>
-                            <td>$\\aleph_0$</td>
-                            <td>Countably Infinite</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Sequence Ranges</strong></td>
-                            <td>$\\{a_n\\}$</td>
-                            <td>$\\le \\aleph_0$</td>
-                            <td>Countable</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Real Numbers</strong></td>
-                            <td>$\\mathbb{R}$</td>
-                            <td>$c = 2^{\\aleph_0}$</td>
-                            <td>Uncountable</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Irrational Numbers</strong></td>
-                            <td>$\\mathbb{Q}^c \\text{ or } \\mathbb{I}$</td>
-                            <td>$c = 2^{\\aleph_0}$</td>
-                            <td>Uncountable</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Transcendental Numbers</strong></td>
-                            <td>$\\mathbb{T}$</td>
-                            <td>$c = 2^{\\aleph_0}$</td>
-                            <td>Uncountable</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Intervals (Open/Closed/Semi)</strong></td>
-                            <td>$(a,b), [a,b]$</td>
-                            <td>$c = 2^{\\aleph_0}$</td>
-                            <td>Uncountable</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Power Set of Natural Numbers</strong></td>
-                            <td>$2^\\mathbb{N}$</td>
-                            <td>$c = 2^{\\aleph_0}$</td>
-                            <td>Uncountable</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Power Sets of Infinite Sets</strong></td>
-                            <td>$2^\\mathbb{Q}, 2^\\mathbb{R}, 2^\\mathbb{C}$</td>
-                            <td>$> \\aleph_0$</td>
-                            <td>Uncountable</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+                    <!-- Axis labels -->
+                    <text x="150" y="168" font-size="10" fill="#64748b" text-anchor="middle" font-family="Inter, sans-serif">0</text>
+                    <text x="265" y="168" font-size="10" fill="#64748b" text-anchor="middle" font-family="Inter, sans-serif">4 steps</text>
+                    <text x="380" y="168" font-size="10" fill="#64748b" text-anchor="middle" font-family="Inter, sans-serif">8 steps</text>
+                    <text x="495" y="168" font-size="10" fill="#64748b" text-anchor="middle" font-family="Inter, sans-serif">12 steps</text>
+                    <text x="610" y="168" font-size="10" fill="#64748b" text-anchor="middle" font-family="Inter, sans-serif">16 steps</text>
 
-        <!-- SECTION 4 -->
-        <div class="section-card full-width">
-            <div class="module-header">
-                <h2 data-note-id="head_sec4">4. Fundamental Theorems &amp; Structural Algebra</h2>
-            </div>
-            <div class="table-wrapper">
-                <table data-note-id="block_sec4_table" class="classified-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 25%;">Structural Category</th>
-                            <th style="width: 45%;">Theorem / Principle</th>
-                            <th style="width: 30%;">Mathematical Formulations &amp; Examples</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>A. Subset &amp; Superset Theorems</strong></td>
-                            <td>&bull; <strong>Theorem (Subset Rule):</strong> Every subset of a countable set is countable.<br>&bull; <strong>Theorem (Superset Rule):</strong> Every superset of an uncountable set is uncountable.</td>
-                            <td>Relates cardinality bounds between sets and their subsets/supersets.</td>
-                        </tr>
-                        <tr>
-                            <td><strong>B. Union &amp; Difference Theorems</strong></td>
-                            <td>&bull; <strong>Theorem (Countable Union):</strong> Countable union of countable sets is countable.<br>&bull; <strong>Theorem (Union with Uncountable):</strong> Countable \\(\\cup\\) Uncountable is uncountable.<br>&bull; <strong>Theorem (Set Difference):</strong> Uncountable \\(\\setminus\\) Countable is uncountable.</td>
-                            <td>Example: \\(\\mathbb{R} \\setminus \\mathbb{Q} = \\mathbb{Q}^c\\) (Irrational numbers are uncountable).</td>
-                        </tr>
-                        <tr>
-                            <td><strong>C. Product Theorems</strong></td>
-                            <td>&bull; Cartesian product of two countable sets is countable.<br>&bull; Infinite Cartesian product of non-singleton finite sets is uncountable.</td>
-                            <td>Expressed notationally as \\(\\prod_{i=1}^\\infty A_i\\).</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+                    <!-- Row 1: 85^2 (7 vs 2) -->
+                    <text x="12" y="34" font-size="12" font-weight="600" fill="#0f172a" font-family="Inter, sans-serif">Square: 85²</text>
+                    <rect x="150" y="19" width="201" height="10" rx="5" fill="#cbd5e1" />
+                    <rect x="150" y="32" width="58" height="10" rx="5" fill="#2563eb" />
+                    <text x="358" y="28" font-size="10.5" fill="#64748b" font-family="Inter, sans-serif">7</text>
+                    <text x="215" y="41" font-size="10.5" font-weight="700" fill="#2563eb" font-family="Inter, sans-serif">2 steps</text>
 
-        <!-- SECTION 5 -->
-        <div class="section-card">
-            <div class="module-header">
-                <h2 data-note-id="head_sec5">5. Function Spaces &amp; Power Sets</h2>
+                    <!-- Row 2: 97 x 94 (12 vs 2) -->
+                    <text x="12" y="68" font-size="12" font-weight="600" fill="#0f172a" font-family="Inter, sans-serif">Base: 97 × 94</text>
+                    <rect x="150" y="53" width="345" height="10" rx="5" fill="#cbd5e1" />
+                    <rect x="150" y="66" width="58" height="10" rx="5" fill="#2563eb" />
+                    <text x="502" y="62" font-size="10.5" fill="#64748b" font-family="Inter, sans-serif">12</text>
+                    <text x="215" y="75" font-size="10.5" font-weight="700" fill="#2563eb" font-family="Inter, sans-serif">2 steps</text>
+
+                    <!-- Row 3: 43 x 21 (9 vs 3) -->
+                    <text x="12" y="102" font-size="12" font-weight="600" fill="#0f172a" font-family="Inter, sans-serif">Cross: 43 × 21</text>
+                    <rect x="150" y="87" width="259" height="10" rx="5" fill="#cbd5e1" />
+                    <rect x="150" y="100" width="86" height="10" rx="5" fill="#2563eb" />
+                    <text x="416" y="96" font-size="10.5" fill="#64748b" font-family="Inter, sans-serif">9</text>
+                    <text x="243" y="109" font-size="10.5" font-weight="700" fill="#2563eb" font-family="Inter, sans-serif">3 steps</text>
+
+                    <!-- Row 4: 104 x 107 (14 vs 2) -->
+                    <text x="12" y="136" font-size="12" font-weight="600" fill="#0f172a" font-family="Inter, sans-serif">Above: 104 × 107</text>
+                    <rect x="150" y="121" width="402" height="10" rx="5" fill="#cbd5e1" />
+                    <rect x="150" y="134" width="58" height="10" rx="5" fill="#059669" />
+                    <text x="559" y="130" font-size="10.5" fill="#64748b" font-family="Inter, sans-serif">14</text>
+                    <text x="215" y="143" font-size="10.5" font-weight="700" fill="#059669" font-family="Inter, sans-serif">2 steps</text>
+                </svg>
             </div>
-            <ul>
-                <li><span class="definition-term">Function Set Cardinality:</span> For $S = \\{f \\mid f: A \\to B\\}$, total functions = $|B|^{|A|}$.<br>&bull; $f: \\mathbb{N} \\to \\{0,1\\}$ has cardinality $2^{\\aleph_0} = c$ (Uncountable).<br>&bull; $f: \\{0,1\\} \\to \\mathbb{N}$ has cardinality $\\aleph_0^2 = \\aleph_0$ (Countably Infinite).</li>
-                <li><span class="definition-term">Power Set Theorems:</span> $P(\\emptyset)$ is finite, $P(\\mathbb{N})$ is uncountable. No set has a power set of cardinality $\\aleph_0$. Finite subsets of $\\mathbb{N}$ are countable, while arbitrary subsets ($P(\\mathbb{N})$) are uncountable.</li>
+        </section>
+
+        <!-- TRICK 1: SQUARING ENDING IN 5 -->
+        <article class="section-card">
+            <div class="card-head">
+                <h2 data-note-id="head_trick1">2. Squaring Numbers Ending in 5</h2>
+                <span class="sutra-tag">Ekadhikena Purvena</span>
+            </div>
+            <div class="formula-pill">
+                $$(10a + 5)^2 = 100\,a(a + 1) + 25 \;\Longrightarrow\; \big[a(a+1)\big] \mid 25$$
+            </div>
+            <ul class="step-list">
+                <li><strong>Left Part:</strong> Take the prefix $a$ before $5$ and multiply by $(a + 1)$.</li>
+                <li><strong>Right Part:</strong> Always append $25$ at the end. Zero carry arithmetic needed.</li>
             </ul>
-        </div>
-
-        <!-- SECTION 6 -->
-        <div class="section-card">
-            <div class="module-header">
-                <h2 data-note-id="head_sec6">6. Exam Recognition Patterns &amp; Shortcut Tricks</h2>
+            <div class="example-row">
+                <div class="example-chip">
+                    <strong>$35^2$</strong>
+                    $3 \times 4 \mid 25 = 1225$
+                </div>
+                <div class="example-chip">
+                    <strong>$85^2$</strong>
+                    $8 \times 9 \mid 25 = 7225$
+                </div>
+                <div class="example-chip">
+                    <strong>$115^2$</strong>
+                    $11 \times 12 \mid 25 = 13225$
+                </div>
             </div>
-            <ul>
-                <li><span class="definition-term">Recognition Pattern 1 (\\(\\mathbb{R}^n\\) Algebraic Constraints):</span> Sets defined by linear constraints in rational coordinates are subsets of $\\mathbb{Q}^n$ (countable); continuous real equations in $\\mathbb{R}^2$ or $\\mathbb{R}^n$ form continuum lines (uncountable).</li>
-                <li><span class="definition-term">Recognition Pattern 2 (Recurring Decimals vs Irrational Constants):</span> Recurring decimals form subsets of $\\mathbb{Q}$ (countable). Primes mapping $\\mathbb{P} \\times \\mathbb{P}$ form countable sets.</li>
-            </ul>
-        </div>
+        </article>
 
-        <!-- SECTION 7: MATRIX TABLE -->
-        <div class="section-card full-width">
-            <div class="module-header">
-                <h2 data-note-id="head_sec7">7. Compact Revision Matrix: Module 1 Operations</h2>
+        <!-- TRICK 2: NIKHILAM BASE 100 -->
+        <article class="section-card">
+            <div class="card-head">
+                <h2 data-note-id="head_trick2">3. Base-100 Multiplication</h2>
+                <span class="sutra-tag">Nikhilam Sutra</span>
+            </div>
+            <div class="formula-pill">
+                $$(B + d_1)(B + d_2) = (B + d_1 + d_2)\,B + d_1 d_2$$
+            </div>
+            <div class="chart-box">
+                <svg viewBox="0 0 340 132" role="img" aria-label="Nikhilam Base 100 method for 97 times 94">
+                    <rect x="8" y="8" width="150" height="52" rx="8" fill="#ffffff" stroke="#e2e8f0" />
+                    <text x="24" y="30" font-size="13" font-weight="700" fill="#0f172a" font-family="Fira Code, monospace">97</text>
+                    <text x="64" y="30" font-size="12" font-weight="600" fill="#dc2626" font-family="Fira Code, monospace">- 03</text>
+                    <text x="112" y="30" font-size="10" fill="#64748b" font-family="Inter, sans-serif">(100 - 3)</text>
+                    <text x="24" y="50" font-size="13" font-weight="700" fill="#0f172a" font-family="Fira Code, monospace">94</text>
+                    <text x="64" y="50" font-size="12" font-weight="600" fill="#dc2626" font-family="Fira Code, monospace">- 06</text>
+                    <text x="112" y="50" font-size="10" fill="#64748b" font-family="Inter, sans-serif">(100 - 6)</text>
+
+                    <!-- Cross & Vertical arrows -->
+                    <line x1="44" y1="33" x2="62" y2="45" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="3 2" />
+                    <line x1="78" y1="56" x2="78" y2="74" stroke="#059669" stroke-width="1.8" />
+
+                    <!-- Result boxes -->
+                    <rect x="8" y="76" width="150" height="44" rx="8" fill="#eff6ff" stroke="#bfdbfe" />
+                    <text x="24" y="96" font-size="11" font-weight="700" fill="#1d4ed8" font-family="Inter, sans-serif">Cross: 97 - 6 = 91</text>
+                    <text x="24" y="112" font-size="11" font-weight="700" fill="#047857" font-family="Inter, sans-serif">Right: (-3)×(-6) = 18</text>
+
+                    <!-- Final pill -->
+                    <rect x="176" y="28" width="154" height="72" rx="10" fill="#0f172a" />
+                    <text x="253" y="54" font-size="10" font-weight="600" fill="#94a3b8" text-anchor="middle" font-family="Inter, sans-serif">FINAL ANSWER</text>
+                    <text x="253" y="82" font-size="22" font-weight="800" fill="#ffffff" text-anchor="middle" font-family="Fira Code, monospace">9118</text>
+                </svg>
+            </div>
+            <p style="margin:0; font-size:0.82rem; color: var(--ink-muted);"><strong>Above Base ($104 \times 107$):</strong> Cross add $(104 + 7 = 111)$, multiply excesses $(4 \times 7 = 28) \Rightarrow \mathbf{11128}$.</p>
+        </article>
+
+        <!-- TRICK 3: URDHVA TIRYAGBHYAM VISUAL DIAGRAM -->
+        <section class="section-card full-width">
+            <div class="card-head">
+                <h2 data-note-id="head_trick3">4. Universal 2×2 Multiplication (Vertical &amp; Crosswise)</h2>
+                <span class="sutra-tag">Urdhva Tiryagbhyam</span>
+            </div>
+            <div class="split-diagram-grid">
+                <div class="chart-box">
+                    <svg viewBox="0 0 360 132" role="img" aria-label="Three step vertical and crosswise diagram">
+                        <!-- Step 1 -->
+                        <rect x="8" y="10" width="104" height="112" rx="8" fill="#ffffff" stroke="#e2e8f0" />
+                        <text x="60" y="27" font-size="10.5" font-weight="700" fill="#2563eb" text-anchor="middle" font-family="Inter, sans-serif">1. Left Vertical</text>
+                        <circle cx="44" cy="52" r="10" fill="#eff6ff" stroke="#2563eb" /><text x="44" y="56" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">4</text>
+                        <circle cx="76" cy="52" r="10" fill="#f8fafc" stroke="#cbd5e1" /><text x="76" y="56" font-size="11" fill="#64748b" text-anchor="middle">3</text>
+                        <circle cx="44" cy="94" r="10" fill="#eff6ff" stroke="#2563eb" /><text x="44" y="98" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">2</text>
+                        <circle cx="76" cy="94" r="10" fill="#f8fafc" stroke="#cbd5e1" /><text x="76" y="98" font-size="11" fill="#64748b" text-anchor="middle">1</text>
+                        <line x1="44" y1="63" x2="44" y2="83" stroke="#2563eb" stroke-width="2.2" />
+                        <text x="60" y="116" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="middle">4×2 = 8</text>
+
+                        <!-- Step 2 -->
+                        <rect x="128" y="10" width="104" height="112" rx="8" fill="#ffffff" stroke="#e2e8f0" />
+                        <text x="180" y="27" font-size="10.5" font-weight="700" fill="#4f46e5" text-anchor="middle" font-family="Inter, sans-serif">2. Crosswise</text>
+                        <circle cx="164" cy="52" r="10" fill="#eef2ff" stroke="#4f46e5" /><text x="164" y="56" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">4</text>
+                        <circle cx="196" cy="52" r="10" fill="#eef2ff" stroke="#4f46e5" /><text x="196" y="56" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">3</text>
+                        <circle cx="164" cy="94" r="10" fill="#eef2ff" stroke="#4f46e5" /><text x="164" y="98" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">2</text>
+                        <circle cx="196" cy="94" r="10" fill="#eef2ff" stroke="#4f46e5" /><text x="196" y="98" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">1</text>
+                        <line x1="168" y1="62" x2="192" y2="84" stroke="#4f46e5" stroke-width="2" />
+                        <line x1="192" y1="62" x2="168" y2="84" stroke="#4f46e5" stroke-width="2" />
+                        <text x="180" y="116" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="middle">4+6 = 10</text>
+
+                        <!-- Step 3 -->
+                        <rect x="248" y="10" width="104" height="112" rx="8" fill="#ffffff" stroke="#e2e8f0" />
+                        <text x="300" y="27" font-size="10.5" font-weight="700" fill="#059669" text-anchor="middle" font-family="Inter, sans-serif">3. Right Vertical</text>
+                        <circle cx="284" cy="52" r="10" fill="#f8fafc" stroke="#cbd5e1" /><text x="284" y="56" font-size="11" fill="#64748b" text-anchor="middle">4</text>
+                        <circle cx="316" cy="52" r="10" fill="#ecfdf5" stroke="#059669" /><text x="316" y="56" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">3</text>
+                        <circle cx="284" cy="94" r="10" fill="#f8fafc" stroke="#cbd5e1" /><text x="284" y="98" font-size="11" fill="#64748b" text-anchor="middle">2</text>
+                        <circle cx="316" cy="94" r="10" fill="#ecfdf5" stroke="#059669" /><text x="316" y="98" font-size="11" font-weight="700" fill="#0f172a" text-anchor="middle">1</text>
+                        <line x1="316" y1="63" x2="316" y2="83" stroke="#059669" stroke-width="2.2" />
+                        <text x="300" y="116" font-size="10.5" font-weight="700" fill="#0f172a" text-anchor="middle">3×1 = 3</text>
+                    </svg>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:0.5rem;">
+                    <div class="formula-pill">
+                        $$(10a + b)(10c + d) = 100\,(ac) + 10\,(ad + bc) + (bd)$$
+                    </div>
+                    <ul class="step-list">
+                        <li><strong>Example $43 \times 21$:</strong> Buckets $= 8 \mid 10 \mid 3$. Carry the tens digit $1$ left into $8$: $(8+1) \mid 0 \mid 3 = \mathbf{903}$.</li>
+                        <li><strong>Works for ANY digits:</strong> Extend to $3 \times 3$ using 5 symmetric cross steps ($1\text{-}2\text{-}3\text{-}2\text{-}1$).</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- TRICK 4 & VERIFICATION -->
+        <article class="section-card">
+            <div class="card-head">
+                <h2 data-note-id="head_trick4">5. Instant Multiply by 11</h2>
+                <span class="sutra-tag">Adjacent Sum Rule</span>
+            </div>
+            <p style="margin:0; font-size:0.84rem; color: var(--ink-muted);">Keep outer digits fixed and add adjacent pairs right-to-left (carrying over $>9$).</p>
+            <div class="formula-pill">
+                $$254 \times 11 \;\longrightarrow\; 2 \;\mid\; (2+5) \;\mid\; (5+4) \;\mid\; 4 = \mathbf{2794}$$
+            </div>
+            <div class="tip-banner">
+                <strong>With Carry ($78 \times 11$):</strong> $7 \mid (7+8) \mid 8 = 7 \mid 15 \mid 8 = \mathbf{858}$.
+            </div>
+        </article>
+
+        <article class="section-card">
+            <div class="card-head">
+                <h2 data-note-id="head_beejank">6. Beejank (Digital Root Verification)</h2>
+                <span class="sutra-tag">Mod-9 Guard</span>
+            </div>
+            <p style="margin:0; font-size:0.84rem; color: var(--ink-muted);">Sum digits until 1 digit remains ($9 \equiv 0$). Verify any product in 2 seconds:</p>
+            <div class="formula-pill">
+                $$D(A \times B) \equiv D(A) \times D(B) \pmod{9}$$
+            </div>
+            <ul class="step-list">
+                <li><strong>Check $97 \times 94 = 9118$:</strong> $D(97) = 7,\; D(94) = 4 \Rightarrow 7 \times 4 = 28 \to 1$. Result $9+1+1+8 = 19 \to \mathbf{1}$ ✓</li>
+            </ul>
+        </article>
+
+        <!-- CHEAT-SHEET TABLE -->
+        <section class="section-card full-width allow-split">
+            <div class="card-head">
+                <h2 data-note-id="head_summary_table">7. Quick Revision Cheat-Sheet</h2>
+                <span class="sutra-tag">Print Reference</span>
             </div>
             <div class="table-wrapper">
-                <table data-note-id="block_matrix" class="classified-table">
+                <table data-note-id="block_vedic_matrix" class="classified-table">
                     <thead>
                         <tr>
-                            <th style="width: 25%;">Operation / Expression</th>
-                            <th style="width: 30%;">Conditions</th>
-                            <th style="width: 25%;">Resulting Cardinality</th>
-                            <th style="width: 20%;">Source Reference</th>
+                            <th>Sutra / Trick</th>
+                            <th>Best Trigger Condition</th>
+                            <th>Core Algebraic Rule</th>
+                            <th>Worked Example</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
-                            <td>$A \\cup B$</td>
-                            <td>$A, B$ countable</td>
-                            <td>Countable</td>
-                            <td>Standard Union</td>
+                            <td><strong>Ekadhikena Purvena</strong></td>
+                            <td>Square of number ending in $5$</td>
+                            <td>$[a(a+1)] \mid 25$</td>
+                            <td>$75^2 = 7\times8 \mid 25 = 5625$</td>
                         </tr>
                         <tr>
-                            <td>$A \\cup B$</td>
-                            <td>$A$ countable, $B$ uncountable</td>
-                            <td>Uncountable</td>
-                            <td>Mixed Union</td>
+                            <td><strong>Nikhilam Base</strong></td>
+                            <td>Both numbers near $10^k$ ($100, 1000$)</td>
+                            <td>$(B+d_1+d_2)B + d_1 d_2$</td>
+                            <td>$98 \times 96 = 94 \mid 08 = 9408$</td>
                         </tr>
                         <tr>
-                            <td>$A \\cap B$</td>
-                            <td>$A, B$ countable</td>
-                            <td>Countable</td>
-                            <td>Intersection Rule</td>
+                            <td><strong>Urdhva Tiryagbhyam</strong></td>
+                            <td>Any 2-digit or 3-digit numbers</td>
+                            <td>$100ac + 10(ad+bc) + bd$</td>
+                            <td>$32 \times 41 = 12 \mid 11 \mid 2 = 1312$</td>
                         </tr>
                         <tr>
-                            <td>$A \\times B$</td>
-                            <td>$A, B$ countable</td>
-                            <td>Countable</td>
-                            <td>Cartesian Product</td>
+                            <td><strong>Multiply by 11</strong></td>
+                            <td>Multiplying any integer by $11$</td>
+                            <td>Outer digits + adjacent sums</td>
+                            <td>$342 \times 11 = 3762$</td>
                         </tr>
                         <tr>
-                            <td>$\\prod_{i=1}^n A_i$</td>
-                            <td>$n \\in \\mathbb{N}, A_i \\text{ countable}$</td>
-                            <td>Countable</td>
-                            <td>Finite Product</td>
-                        </tr>
-                        <tr>
-                            <td>$\\prod_{i=1}^\\infty A_i$</td>
-                            <td>$|A_i| \\ge 2$</td>
-                            <td>Uncountable</td>
-                            <td>Infinite Product</td>
-                        </tr>
-                        <tr>
-                            <td>$A \\setminus B$</td>
-                            <td>$A \\text{ uncountable}, B \\text{ countable}$</td>
-                            <td>Uncountable</td>
-                            <td>Set Difference</td>
-                        </tr>
-                        <tr>
-                            <td>$f: A \\to B ; (1-1)$</td>
-                            <td>$B$ countable</td>
-                            <td>$A$ is Countable</td>
-                            <td>Injective Bound</td>
-                        </tr>
-                        <tr>
-                            <td>$f: A \\to B ; (1-1)$</td>
-                            <td>$A$ uncountable</td>
-                            <td>$B$ is Uncountable</td>
-                            <td>Injective Bound</td>
-                        </tr>
-                        <tr>
-                            <td>$B^A$</td>
-                            <td>$|A|=\\aleph_0, |B|=2$</td>
-                            <td>Uncountable $(2^{\\aleph_0})$</td>
-                            <td>Function Space</td>
-                        </tr>
-                        <tr>
-                            <td>$B^A$</td>
-                            <td>$|A|=2, |B|=\\aleph_0$</td>
-                            <td>Countable $(\\aleph_0^2)$</td>
-                            <td>Function Space</td>
+                            <td><strong>Beejank Check</strong></td>
+                            <td>Fast MCQ option elimination</td>
+                            <td>$D(P) \equiv D(A)\cdot D(B) \pmod 9$</td>
+                            <td>$43 \times 21 = 903 \Rightarrow 7\times3=21\to 3$</td>
                         </tr>
                     </tbody>
                 </table>
             </div>
-        </div>
+        </section>
 
     </div>
 
@@ -1159,21 +1207,25 @@ export const createNewNoteTemplate = (title: string) => {
 
     <style>
         :root {
-            --primary-color: #1e3a8a;
-            --secondary-color: #0284c7;
-            --accent-color: #f59e0b;
+            --primary-color: #0f172a;
+            --secondary-color: #2563eb;
+            --accent-color: #059669;
             --background-color: #f8fafc;
             --card-background: #ffffff;
-            --text-color: #1e293b;
+            --text-color: #0f172a;
+            --muted-color: #475569;
+            --subtle-color: #64748b;
             --border-color: #e2e8f0;
-            --table-header-bg: #1e3a8a;
+            --soft-surface: #f1f5f9;
+            --accent-soft: #eff6ff;
+            --table-header-bg: #0f172a;
             --table-header-color: #ffffff;
-            --table-alt-bg: #f1f5f9;
+            --table-alt-bg: #f8fafc;
         }
 
         @page {
             size: A4 portrait;
-            margin: 10mm 10mm;
+            margin: 10mm;
         }
 
         * {
@@ -1182,27 +1234,26 @@ export const createNewNoteTemplate = (title: string) => {
 
         body {
             font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            font-weight: 500;
+            font-weight: 400;
             background-color: var(--background-color);
             color: var(--text-color);
-            line-height: 1.5;
-            margin: 0;
-            padding: 0.5rem;
+            line-height: 1.55;
+            margin: 0 auto;
+            padding: 0.75rem;
             width: 100%;
-            max-width: 92rem;
-            margin-left: auto;
-            margin-right: auto;
+            max-width: 72rem;
+            -webkit-font-smoothing: antialiased;
         }
 
         @media (min-width: 600px) {
             body {
-                padding: 1rem;
+                padding: 1.15rem 1.25rem;
             }
         }
 
-        @media (min-width: 1024px) {
+        @media (min-width: 960px) {
             body {
-                padding: 1.5rem;
+                padding: 1.5rem 2rem;
             }
         }
 
@@ -1210,13 +1261,13 @@ export const createNewNoteTemplate = (title: string) => {
         .notes-layout {
             display: grid;
             grid-template-columns: 1fr;
-            gap: 1rem;
+            gap: 0.9rem;
         }
 
         @media (min-width: 600px) {
             .notes-layout {
-                grid-template-columns: repeat(2, 1fr);
-                gap: 1.25rem;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 1.1rem;
             }
             .full-width {
                 grid-column: span 2;
@@ -1224,78 +1275,175 @@ export const createNewNoteTemplate = (title: string) => {
         }
 
         @container (max-width: 600px) {
+            body {
+                padding: 0.5rem !important;
+            }
             .notes-layout {
                 grid-template-columns: 1fr !important;
-                gap: 1rem !important;
+                gap: 0.8rem !important;
             }
             .full-width {
                 grid-column: span 1 !important;
-            }
-            .section-card {
-                width: 100% !important;
-                margin-right: 0 !important;
             }
         }
 
         @container (min-width: 601px) {
             .notes-layout {
-                grid-template-columns: repeat(2, 1fr);
-                gap: 1.25rem;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 1.1rem;
             }
             .full-width {
                 grid-column: span 2;
             }
         }
 
-        .section-card {
-            background: transparent;
-            padding: 0;
-            border: none;
-            box-shadow: none;
+        /* --- Minimal Header & KPI Strip --- */
+        .hero-header {
+            background: var(--card-background);
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            padding: 1.1rem 1.25rem;
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
-            page-break-inside: auto;
-            break-inside: auto;
-        } 
-
-        .header-plain {
-            padding: 0.25rem;
-            display: flex;
-            flex-direction: column;
-            gap: 0.375rem;
+            gap: 0.55rem;
             page-break-after: avoid;
             break-after: avoid;
         }
 
+        .hero-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            align-self: flex-start;
+            gap: 0.35rem;
+            padding: 0.2rem 0.6rem;
+            border-radius: 9999px;
+            background: var(--accent-soft);
+            color: var(--secondary-color);
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+        }
+
+        .hero-subtitle {
+            color: var(--muted-color);
+            font-size: 0.9rem;
+            margin: 0;
+        }
+
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 0.75rem;
+        }
+
+        .kpi-card {
+            background: var(--card-background);
+            border: 1px solid var(--border-color);
+            border-radius: 0.625rem;
+            padding: 0.8rem 0.95rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .kpi-label {
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--subtle-color);
+        }
+
+        .kpi-value {
+            font-size: clamp(1.05rem, 2vw, 1.35rem);
+            font-weight: 700;
+            color: var(--primary-color);
+            letter-spacing: -0.02em;
+        }
+
+        .kpi-meta {
+            font-size: 0.78rem;
+            color: var(--muted-color);
+        }
+
+        /* --- Cards & Charts --- */
+        .section-card,
+        .chart-card,
+        .panel {
+            background: var(--card-background);
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            padding: 1rem 1.1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.65rem;
+            min-width: 0;
+            page-break-inside: auto;
+            break-inside: auto;
+        }
+
+        .keep-together {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
         .module-header {
-            border-bottom: 0.125rem solid var(--secondary-color);
-            padding-bottom: 0.375rem;
-            margin-top: 0;
-            margin-bottom: 0.25rem;
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.45rem;
+            margin: 0;
             page-break-after: avoid;
             break-after: avoid;
         }
 
         h1 {
             color: var(--primary-color);
-            font-size: clamp(1.35rem, 3vw, 1.85rem);
+            font-size: clamp(1.3rem, 2.8vw, 1.85rem);
             margin: 0;
             font-weight: 700;
             letter-spacing: -0.025em;
+            line-height: 1.2;
             page-break-after: avoid;
             break-after: avoid;
         }
 
         h2 {
-            color: var(--secondary-color);
-            font-size: clamp(1.05rem, 2vw, 1.25rem);
-            margin: 0 0 0.5rem 0;
-            border-bottom: 0.0625rem solid var(--border-color);
-            padding-bottom: 0.25rem;
+            color: var(--primary-color);
+            font-size: clamp(1rem, 1.8vw, 1.18rem);
+            margin: 0;
             font-weight: 700;
+            letter-spacing: -0.015em;
             page-break-after: avoid;
             break-after: avoid;
+        }
+
+        .chart-box {
+            width: 100%;
+            overflow: hidden;
+        }
+
+        .chart-box svg {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .formula-pill {
+            background: var(--soft-surface);
+            border: 1px solid var(--border-color);
+            border-left: 3px solid var(--secondary-color);
+            border-radius: 0.5rem;
+            padding: 0.55rem 0.8rem;
+            font-size: 0.92rem;
+            overflow-x: auto;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         ul {
@@ -1304,14 +1452,15 @@ export const createNewNoteTemplate = (title: string) => {
             margin: 0;
             display: flex;
             flex-direction: column;
-            gap: 0.375rem;
+            gap: 0.45rem;
         }
 
         li {
-            background: var(--table-alt-bg);
-            padding: 0.45rem 0.75rem;
-            border-radius: 0.3125rem;
-            border-left: 0.2rem solid var(--secondary-color);
+            background: var(--soft-surface);
+            padding: 0.55rem 0.75rem;
+            border-radius: 0.45rem;
+            border-left: 3px solid var(--secondary-color);
+            font-size: 0.9rem;
             word-break: break-word;
             page-break-inside: avoid;
             break-inside: avoid;
@@ -1327,9 +1476,26 @@ export const createNewNoteTemplate = (title: string) => {
         }
 
         p {
-            margin: 0.375rem 0;
+            margin: 0.25rem 0;
             orphans: 2;
             widows: 2;
+        }
+
+        pre, code {
+            font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+
+        pre {
+            background: var(--soft-surface);
+            border: 1px solid var(--border-color);
+            border-radius: 0.5rem;
+            padding: 0.7rem 0.85rem;
+            overflow-x: auto;
+            font-size: 0.82rem;
+            line-height: 1.5;
+            margin: 0.25rem 0;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .table-wrapper {
@@ -1337,26 +1503,20 @@ export const createNewNoteTemplate = (title: string) => {
             max-width: 100%;
             overflow-x: auto;
             -webkit-overflow-scrolling: touch;
-            margin: 0.5rem 0;
-            background: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-            box-sizing: border-box;
+            margin: 0.25rem 0 0 0;
+            border: 1px solid var(--border-color);
+            border-radius: 0.5rem;
             scrollbar-width: thin;
             page-break-inside: auto;
             break-inside: auto;
         }
 
         table.classified-table {
-            width: 100% !important;
-            max-width: 100%;
+            width: 100%;
             border-collapse: collapse;
             text-align: left;
-            background: var(--card-background) !important;
-            min-width: 100%;
-            table-layout: auto;
-            border-radius: 0.375rem;
-            border: 1.04px solid var(--border-color);
+            background: var(--card-background);
+            min-width: 480px;
             page-break-inside: auto;
             break-inside: auto;
         }
@@ -1375,19 +1535,19 @@ export const createNewNoteTemplate = (title: string) => {
         table.classified-table th {
             background-color: var(--table-header-bg);
             color: var(--table-header-color);
-            padding: 0.5rem 0.625rem;
+            padding: 0.55rem 0.7rem;
+            font-size: 0.8rem;
             font-weight: 600;
-            border: 1.04px solid var(--table-header-bg);
-            word-break: break-word;
-            overflow-wrap: break-word;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
         }
 
         table.classified-table td {
-            padding: 0.5rem 0.625rem;
-            border: 1.04px solid var(--border-color);
+            padding: 0.55rem 0.7rem;
+            border-top: 1px solid var(--border-color);
             vertical-align: middle;
             background: var(--card-background);
-            font-size: 0.88rem;
+            font-size: 0.86rem;
             line-height: 1.45;
             word-break: break-word;
             overflow-wrap: break-word;
@@ -1398,9 +1558,9 @@ export const createNewNoteTemplate = (title: string) => {
         }
 
         /* --- Mobile Screen Optimization (Prevents Right-Side Clipping) --- */
-        @media (max-width: 640px) {
+        @media (max-width: 600px) {
             body {
-                padding: 0.25rem 0.15rem;
+                padding: 0.5rem;
                 overflow-x: hidden;
             }
             .notes-layout {
@@ -1410,92 +1570,61 @@ export const createNewNoteTemplate = (title: string) => {
             .full-width {
                 grid-column: span 1 !important;
             }
-            .table-wrapper {
-                width: 100% !important;
-                max-width: 100% !important;
-                overflow-x: auto !important;
-                -webkit-overflow-scrolling: touch !important;
-                display: block !important;
-                margin: 0.35rem 0 !important;
-            }
-            table.classified-table {
-                min-width: 100% !important;
-                width: 100% !important;
-                table-layout: auto !important;
+            .hero-header,
+            .section-card,
+            .chart-card,
+            .panel {
+                padding: 0.85rem;
+                border-radius: 0.625rem;
             }
             table.classified-table th,
             table.classified-table td {
-                padding: 0.4rem 0.45rem !important;
-                font-size: 0.8rem !important;
-                line-height: 1.35 !important;
-                word-break: break-word !important;
-                overflow-wrap: break-word !important;
-            }
-            table.classified-table th {
-                font-size: 0.82rem !important;
+                padding: 0.45rem 0.5rem;
+                font-size: 0.8rem;
             }
             li {
-                padding: 0.35rem 0.5rem !important;
-                font-size: 0.84rem !important;
-                word-break: break-word !important;
-                overflow-wrap: break-word !important;
-            }
-            h1 {
-                font-size: 1.3rem !important;
-            }
-            h2 {
-                font-size: 1.05rem !important;
+                padding: 0.45rem 0.6rem;
+                font-size: 0.84rem;
             }
         }
 
-        /* --- Production Print Flow (Preserves 2-Column Side-by-Side Sections) --- */
+        /* --- Production Print Flow (Preserves Clean 2-Column A4 Layout) --- */
         @media print {
             body {
                 background: #ffffff !important;
                 padding: 0 !important;
                 max-width: 100% !important;
-                font-size: 9.5pt;
-                line-height: 1.45;
+                font-size: 9.2pt;
+                line-height: 1.4;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
             .notes-layout {
                 display: grid !important;
-                grid-template-columns: repeat(2, 1fr) !important;
-                gap: 1rem !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                gap: 0.8rem !important;
                 width: 100% !important;
             }
             .full-width {
                 grid-column: span 2 !important;
                 width: 100% !important;
             }
-            .section-card {
+            .section-card,
+            .chart-card,
+            .panel {
                 break-inside: auto !important;
                 page-break-inside: auto !important;
-                margin-bottom: 0.5rem !important;
-                width: 100% !important;
+                padding: 0.75rem 0.85rem !important;
             }
-            .section-card:not(.full-width) {
+            .section-card:not(.full-width),
+            .chart-card:not(.full-width),
+            .panel:not(.full-width) {
                 grid-column: span 1 !important;
                 width: 100% !important;
                 margin: 0 !important;
             }
-            /* Fallback for unrolled sheets */
-            body > .section-card:not(.full-width),
-            .a4-sheet > .section-card:not(.full-width) {
-                display: inline-block !important;
-                width: calc(50% - 0.5rem) !important;
-                vertical-align: top !important;
-                margin-right: 0.5rem !important;
-                box-sizing: border-box !important;
-            }
-            body > .section-card:not(.full-width):nth-of-type(even),
-            .a4-sheet > .section-card:not(.full-width):nth-of-type(even) {
-                margin-right: 0 !important;
-            }
             .table-wrapper {
                 overflow: visible !important;
-                margin: 0.35rem 0 !important;
             }
             table.classified-table {
                 min-width: 100% !important;
@@ -1506,17 +1635,13 @@ export const createNewNoteTemplate = (title: string) => {
             thead {
                 display: table-header-group !important;
             }
-            tr {
+            tr, li, pre, .kpi-card, .formula-pill, .keep-together {
                 break-inside: avoid !important;
                 page-break-inside: avoid !important;
             }
-            h1, h2, .module-header {
+            h1, h2, .module-header, .hero-header {
                 break-after: avoid !important;
                 page-break-after: avoid !important;
-            }
-            li {
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
             }
         }
     </style>
@@ -1525,36 +1650,54 @@ export const createNewNoteTemplate = (title: string) => {
 
     <div class="notes-layout">
 
-        <!-- HEADER -->
-        <div class="header-plain full-width">
-            <div class="module-header" style="border-bottom: 0.1875rem solid var(--primary-color);">
-                <h1 data-note-id="head_title">${title}</h1>
+        <!-- HERO HEADER -->
+        <div class="hero-header full-width">
+            <span class="hero-eyebrow">Study Sheet • Clean Minimal UI</span>
+            <h1 data-note-id="head_title">${title}</h1>
+            <p class="hero-subtitle">Responsive study notes structured for Mobile, Tablet, Desktop, and crisp A4 printouts.</p>
+        </div>
+
+        <!-- KPI STRIP -->
+        <div class="kpi-strip full-width">
+            <div class="kpi-card">
+                <span class="kpi-label">Key Focus</span>
+                <span class="kpi-value">Core Ideas</span>
+                <span class="kpi-meta">Definitions &amp; rules</span>
             </div>
-            <p style="color: #64748b; font-size: 0.88rem; margin: 0;">Comprehensive Academic Notes & Reference Matrix</p>
+            <div class="kpi-card">
+                <span class="kpi-label">Formula Check</span>
+                <span class="kpi-value">KaTeX Ready</span>
+                <span class="kpi-meta">Inline &amp; block math</span>
+            </div>
+            <div class="kpi-card">
+                <span class="kpi-label">Print Target</span>
+                <span class="kpi-value">A4 2-Col</span>
+                <span class="kpi-meta">Repeatable headers</span>
+            </div>
         </div>
 
         <!-- SECTION 1 -->
         <div class="section-card full-width">
             <div class="module-header">
-                <h2 data-note-id="head_sec1">1. Fundamental Mathematical Concepts & Definitions</h2>
+                <h2 data-note-id="head_sec1">1. Fundamental Concepts &amp; Definitions</h2>
             </div>
             <div class="table-wrapper">
                 <table data-note-id="block_sec1_table" class="classified-table">
                     <thead>
                         <tr>
-                            <th style="width: 25%;">Term / Principle</th>
-                            <th style="width: 45%;">Formal Definition & Conditions</th>
-                            <th style="width: 30%;">Mathematical Notation & Examples</th>
+                            <th style="width: 24%;">Term / Principle</th>
+                            <th style="width: 46%;">Formal Definition &amp; Conditions</th>
+                            <th style="width: 30%;">Notation &amp; Example</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
                             <td><strong>Linear Transformation</strong></td>
-                            <td>A mapping $T: V \\to W$ satisfying $T(u + v) = T(u) + T(v)$ and $T(cu) = cT(u)$ for all vectors $u,v \\in V$ and scalar $c$.</td>
+                            <td>A mapping $T: V \\to W$ satisfying $T(u + v) = T(u) + T(v)$ and $T(cu) = cT(u)$ for all $u,v \\in V$ and scalar $c$.</td>
                             <td>$T(c_1 v_1 + c_2 v_2) = c_1 T(v_1) + c_2 T(v_2)$</td>
                         </tr>
                         <tr>
-                            <td><strong>Eigenvalues & Eigenvectors</strong></td>
+                            <td><strong>Eigenvalues &amp; Eigenvectors</strong></td>
                             <td>Scalar $\\lambda$ and non-zero vector $v$ such that multiplying $A$ by $v$ only scales $v$.</td>
                             <td>$A v = \\lambda v \\iff \\det(A - \\lambda I) = 0$</td>
                         </tr>
@@ -1571,10 +1714,13 @@ export const createNewNoteTemplate = (title: string) => {
         <!-- SECTION 2 -->
         <div class="section-card">
             <div class="module-header">
-                <h2 data-note-id="head_sec2">2. Key Properties & Theorems</h2>
+                <h2 data-note-id="head_sec2">2. Key Properties &amp; Theorems</h2>
+            </div>
+            <div class="formula-pill">
+                $$\\dim(\\operatorname{range}(T)) + \\dim(\\ker(T)) = \\dim(V)$$
             </div>
             <ul>
-                <li><span class="definition-term">Rank-Nullity Theorem:</span> For any linear transformation $T: V \\to W$, $\\dim(\\operatorname{range}(T)) + \\dim(\\ker(T)) = \\dim(V)$.</li>
+                <li><span class="definition-term">Rank-Nullity Theorem:</span> Relates image dimension and nullspace dimension to domain dimension.</li>
                 <li><span class="definition-term">Determinant Product:</span> $\\det(AB) = \\det(A)\\det(B)$ and $\\det(A^{-1}) = \\frac{1}{\\det(A)}$.</li>
             </ul>
         </div>
@@ -1582,11 +1728,14 @@ export const createNewNoteTemplate = (title: string) => {
         <!-- SECTION 3 -->
         <div class="section-card">
             <div class="module-header">
-                <h2 data-note-id="head_sec3">3. Exam Recognition & Shortcut Takeaways</h2>
+                <h2 data-note-id="head_sec3">3. Exam Recognition &amp; Takeaways</h2>
+            </div>
+            <div class="formula-pill">
+                $$A^{-1} = \\frac{1}{ad - bc} \\begin{bmatrix} d &amp; -b \\\\ -c &amp; a \\end{bmatrix}$$
             </div>
             <ul>
-                <li><span class="definition-term">Fast $2 \\times 2$ Inverse:</span> $A^{-1} = \\frac{1}{ad - bc} \\begin{bmatrix} d & -b \\\\ -c & a \\end{bmatrix}$. Swap diagonal entries, negate off-diagonal entries.</li>
-                <li><span class="definition-term">Trace & Determinant:</span> $\\operatorname{tr}(A) = \\sum \\lambda_i$ and $\\det(A) = \\prod \\lambda_i$.</li>
+                <li><span class="definition-term">Fast $2 \\times 2$ Inverse:</span> Swap diagonal entries, negate off-diagonal entries, divide by $ad - bc$.</li>
+                <li><span class="definition-term">Trace &amp; Determinant:</span> $\\operatorname{tr}(A) = \\sum \\lambda_i$ and $\\det(A) = \\prod \\lambda_i$.</li>
             </ul>
         </div>
 

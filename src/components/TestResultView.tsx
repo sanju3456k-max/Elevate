@@ -1330,7 +1330,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
         </header>
 
         {/* Main Question Display Area */}
-        <main className={`${isSplitView ? 'max-w-7xl' : 'max-w-3xl'} w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-6 flex-1 overflow-y-auto min-h-0 flex flex-col justify-start`}>
+        <main className={`${isSplitView ? 'max-w-7xl' : 'web-exam-reading-container max-w-3xl'} w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-6 flex-1 overflow-y-auto min-h-0 flex flex-col justify-start`}>
           {isLoadingPaper ? (
             <div className="flex-1 flex flex-col items-center justify-center p-12 text-center space-y-3">
               <Loader2 className="w-8 h-8 animate-spin text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1368,12 +1368,12 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="text-[#1f1f1f] dark:text-[#e3e3e3] text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full">
+                  <div className="web-exam-question-text text-[#1f1f1f] dark:text-[#e3e3e3] text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full">
                     <div className="flex items-start gap-1 sm:gap-1.5 max-w-full">
-                      <span className="font-bold shrink-0 text-[18px] sm:text-[19px] pt-0.5 select-none text-[#0b57d0] dark:text-[#a8c7fa]">
+                      <span className="web-exam-question-text font-bold shrink-0 text-[18px] sm:text-[19px] pt-0.5 select-none text-[#0b57d0] dark:text-[#a8c7fa]">
                         {reviewIndex + 1}.
                       </span>
-                      <div className="flex-1 min-w-0 max-w-full text-[18px] sm:text-[19px] font-medium leading-relaxed overflow-x-auto overflow-y-hidden">
+                      <div className="web-exam-question-text flex-1 min-w-0 max-w-full text-[18px] sm:text-[19px] font-medium leading-relaxed overflow-x-auto overflow-y-hidden">
                         <MathRenderer content={currentQ.text} />
                       </div>
                     </div>
@@ -1418,7 +1418,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                             <div className={`w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 font-extrabold text-xs sm:text-xs mt-0.5 transition-none ${badgeStyle}`}>
                               {letter}
                             </div>
-                            <div className="text-[17px] sm:text-[18px] font-medium leading-snug flex-1 min-w-0 max-w-full text-[#1f1f1f] dark:text-[#e3e3e3] py-0.5">
+                            <div className="web-exam-option-text text-[17px] sm:text-[18px] font-medium leading-snug flex-1 min-w-0 max-w-full text-[#1f1f1f] dark:text-[#e3e3e3] py-0.5">
                               <MathRenderer content={opt} />
                             </div>
                           </div>
@@ -1472,7 +1472,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                   </div>
 
                   {(currentQ.explanation || currentQ.solution) ? (
-                    <div className="py-1 text-[18px] sm:text-[19px] font-medium leading-relaxed text-slate-800 dark:text-zinc-200">
+                    <div className="web-exam-solution-text py-1 text-[18px] sm:text-[19px] font-medium leading-relaxed text-slate-800 dark:text-zinc-200">
                       <MathRenderer content={currentQ.explanation || currentQ.solution || ''} />
                     </div>
                   ) : (
@@ -1540,12 +1540,12 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 </div>
 
                 {/* Question Statement with Full Width */}
-                <div className="text-[#1f1f1f] dark:text-[#e3e3e3] text-[18px] sm:text-[19px] font-medium leading-relaxed pt-1 max-w-full">
+                <div className="web-exam-question-text text-[#1f1f1f] dark:text-[#e3e3e3] text-[18px] sm:text-[19px] font-medium leading-relaxed pt-1 max-w-full">
                   <div className="flex items-start gap-1 sm:gap-1.5 max-w-full">
-                    <span className="font-bold shrink-0 text-[18px] sm:text-[19px] pt-0.5 select-none text-[#0b57d0] dark:text-[#a8c7fa]">
+                    <span className="web-exam-question-text font-bold shrink-0 text-[18px] sm:text-[19px] pt-0.5 select-none text-[#0b57d0] dark:text-[#a8c7fa]">
                       {reviewIndex + 1}.
                     </span>
-                    <div className="flex-1 min-w-0 max-w-full text-[18px] sm:text-[19px] font-medium leading-relaxed overflow-x-auto overflow-y-hidden">
+                    <div className="web-exam-question-text flex-1 min-w-0 max-w-full text-[18px] sm:text-[19px] font-medium leading-relaxed overflow-x-auto overflow-y-hidden">
                       <MathRenderer content={currentQ.text} />
                     </div>
                   </div>
@@ -1590,7 +1590,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                           <div className={`w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 font-extrabold text-xs sm:text-xs mt-0.5 transition-none ${badgeStyle}`}>
                             {letter}
                           </div>
-                          <div className="text-[17px] sm:text-[18px] font-medium leading-snug flex-1 min-w-0 max-w-full text-[#1f1f1f] dark:text-[#e3e3e3] py-0.5">
+                          <div className="web-exam-option-text text-[17px] sm:text-[18px] font-medium leading-snug flex-1 min-w-0 max-w-full text-[#1f1f1f] dark:text-[#e3e3e3] py-0.5">
                             <MathRenderer content={opt} />
                           </div>
                         </div>
@@ -1649,7 +1649,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                       </div>
                     </div>
                     {(currentQ.explanation || currentQ.solution) && (
-                      <div className="pt-0.5 text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full overflow-x-auto overflow-y-hidden text-[#1f1f1f] dark:text-[#e3e3e3]">
+                      <div className="web-exam-solution-text pt-0.5 text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full overflow-x-auto overflow-y-hidden text-[#1f1f1f] dark:text-[#e3e3e3]">
                         <MathRenderer content={currentQ.explanation || currentQ.solution || ''} />
                       </div>
                     )}
@@ -1688,7 +1688,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
               id="review-prev-btn"
               onClick={() => setReviewIndex((prev) => Math.max(0, prev - 1))}
               disabled={reviewIndex === 0}
-              className="w-[110px] sm:w-[130px] h-10 px-3 sm:px-4 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:scale-[0.985] active:bg-[#f0f4f9] dark:active:bg-[#282a30] disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-bold text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)]"
+              className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-3 sm:px-4 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:scale-[0.985] active:bg-[#f0f4f9] dark:active:bg-[#282a30] disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-bold text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)]"
             >
               <ChevronLeft className="w-4 h-4 shrink-0" />
               <span>Previous</span>
@@ -1727,7 +1727,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 type="button"
                 id="review-next-btn"
                 onClick={() => setReviewIndex((prev) => prev + 1)}
-                className="w-[110px] sm:w-[130px] h-10 px-3 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-bold text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+                className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-3 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-bold text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
               >
                 <span>Next</span>
                 <ChevronRight className="w-4 h-4 shrink-0" />
@@ -1737,7 +1737,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 type="button"
                 id="review-finish-btn"
                 onClick={() => setViewMode('notes')}
-                className="w-[110px] sm:w-[130px] h-10 px-3 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-semibold text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+                className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-3 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-semibold text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
               >
                 <FileText className="w-4 h-4 shrink-0" />
                 <span>Notes</span>

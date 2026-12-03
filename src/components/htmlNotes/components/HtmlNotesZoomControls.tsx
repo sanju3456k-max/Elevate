@@ -15,7 +15,7 @@ export const HtmlNotesZoomControls: React.FC<HtmlNotesZoomControlsProps> = ({
   onZoomReset
 }) => {
   return (
-    <div className="hidden sm:flex absolute bottom-4 right-4 z-30 items-center gap-1 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md px-2 py-1 rounded-full shadow-lg border border-slate-200 dark:border-zinc-700 text-xs text-slate-700 dark:text-zinc-200 select-none m3-popover-in">
+    <div className="hidden sm:flex absolute bottom-4 right-4 z-30 items-center gap-1 bg-white/55 dark:bg-zinc-900/55 hover:bg-white/90 dark:hover:bg-zinc-900/90 backdrop-blur-sm px-2 py-1 rounded-full shadow-md border border-slate-200/60 dark:border-zinc-700/60 text-xs text-slate-700 dark:text-zinc-200 select-none transition-colors duration-150 m3-popover-in">
       <button
         type="button"
         onClick={onZoomOut}

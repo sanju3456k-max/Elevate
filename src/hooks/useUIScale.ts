@@ -1,7 +1,9 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect } from 'react';
 import { secureStorage } from '../lib/secureStorage';
+import { isNativeAndroid } from '../lib/nativeHardwareBridge';
 
 export type UiScale = 'compact' | 'standard' | 'comfortable' | '85%' | '100%' | '115%' | '130%' | '145%';
+export type UiDensity = 'compact' | 'standard' | 'comfortable';
 
 export interface UIScaleConfig {
   appZoom: number;
@@ -14,7 +16,25 @@ export const DEFAULT_UI_SCALE_CONFIG: UIScaleConfig = {
   appZoom: 100,
 };
 
-function normalizeDensity(val: string | null | undefined): 'compact' | 'standard' | 'comfortable' {
+const ANDROID_APK_SCALE_FACTORS: Record<UiDensity, number> = {
+  compact: 0.92,
+  standard: 1.0,
+  comfortable: 1.08,
+};
+
+/**
+ * On Web App, the previous comfortable view (1.08) becomes the compact baseline,
+ * while standard (1.16) and comfortable (1.24) scale cleanly for desktop/web readability.
+ */
+const WEB_SCALE_FACTORS: Record<UiDensity, number> = {
+  compact: 1.08,
+  standard: 1.16,
+  comfortable: 1.24,
+};
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+function normalizeDensity(val: string | null | undefined): UiDensity {
   if (!val) return 'standard';
   const lower = String(val).toLowerCase().trim();
   if (lower === 'compact' || lower === '85%') return 'compact';
@@ -22,20 +42,16 @@ function normalizeDensity(val: string | null | undefined): 'compact' | 'standard
   return 'standard';
 }
 
-function getScaleFactor(density: 'compact' | 'standard' | 'comfortable'): number {
-  switch (density) {
-    case 'compact':
-      return 0.92;
-    case 'comfortable':
-      return 1.08;
-    case 'standard':
-    default:
-      return 1.0;
-  }
+export function getDensityScaleFactor(
+  density: UiDensity,
+  isNative: boolean = isNativeAndroid()
+): number {
+  const table = isNative ? ANDROID_APK_SCALE_FACTORS : WEB_SCALE_FACTORS;
+  return table[density] ?? table.standard;
 }
 
 export function useUIScale() {
-  const [scale, setScaleState] = useState<'compact' | 'standard' | 'comfortable'>(() => {
+  const [scale, setScaleState] = useState<UiDensity>(() => {
     try {
       if (typeof window === 'undefined') return 'standard';
       const saved = secureStorage.getItem(LOCAL_STORAGE_UI_DENSITY_KEY) || secureStorage.getItem(LOCAL_STORAGE_UI_SCALE_KEY);
@@ -46,20 +62,22 @@ export function useUIScale() {
   });
 
   const [scaleConfig, setScaleConfig] = useState<UIScaleConfig>(() => ({
-    appZoom: Math.round(getScaleFactor(scale) * 100),
+    appZoom: Math.round(getDensityScaleFactor(scale) * 100),
   }));
 
-  // Apply density & font scaling to root document
-  useEffect(() => {
+  // Apply density & font scaling to root document before paint
+  useIsomorphicLayoutEffect(() => {
     try {
       if (typeof document === 'undefined') return;
-      const factor = getScaleFactor(scale);
+      const isNative = isNativeAndroid();
+      const factor = getDensityScaleFactor(scale, isNative);
       const root = document.documentElement;
-      
-      // Update HTML root attributes and styles
+
+      // Update HTML root attributes and styles (platform-scoped so Android APK remains untouched)
       root.setAttribute('data-ui-density', scale);
+      root.setAttribute('data-ui-platform', isNative ? 'android-apk' : 'web');
       root.style.setProperty('--app-density-scale', String(factor));
-      
+
       // Tailwind rem units dynamically scale with root font-size:
       // 16px default * factor
       if (factor === 1.0) {
@@ -68,12 +86,17 @@ export function useUIScale() {
         root.style.fontSize = `${(factor * 100).toFixed(1)}%`;
       }
 
+      setScaleConfig((prev) => {
+        const nextZoom = Math.round(factor * 100);
+        return prev.appZoom === nextZoom ? prev : { ...prev, appZoom: nextZoom };
+      });
+
       // Persist in Encrypted Vault
       secureStorage.setItem(LOCAL_STORAGE_UI_DENSITY_KEY, scale);
       secureStorage.setItem(LOCAL_STORAGE_UI_SCALE_KEY, scale);
 
       // Dispatch custom event for any listening subcomponents
-      window.dispatchEvent(new CustomEvent('ui-scale-changed', { detail: { scale, factor } }));
+      window.dispatchEvent(new CustomEvent('ui-scale-changed', { detail: { scale, factor, isNative } }));
     } catch (e) {
       console.warn('Could not apply UI scale:', e);
     }
@@ -82,7 +105,7 @@ export function useUIScale() {
   const setScale = useCallback((newScale: UiScale | string) => {
     const normalized = normalizeDensity(newScale);
     setScaleState(normalized);
-    const factor = getScaleFactor(normalized);
+    const factor = getDensityScaleFactor(normalized);
     setScaleConfig({ appZoom: Math.round(factor * 100) });
   }, []);
 

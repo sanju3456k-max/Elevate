@@ -1123,17 +1123,17 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
       </AnimatePresence>
 
       {/* Main Question Display Area */}
-      <main className={`max-w-3xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-6 flex-1 overflow-y-auto min-h-0 flex flex-col justify-start overflow-x-hidden ${isPaused ? 'invisible pointer-events-none' : ''}`}>
+      <main className={`web-exam-reading-container max-w-3xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-6 flex-1 overflow-y-auto min-h-0 flex flex-col justify-start overflow-x-hidden ${isPaused ? 'invisible pointer-events-none' : ''}`}>
         <div 
           id={`active-question-card-${currentIndex}`}
           className="bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-4 sm:p-6 relative space-y-4 max-w-full"
         >
-          <div className="text-[#1f1f1f] dark:text-[#e3e3e3] text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full">
+          <div className="web-exam-question-text text-[#1f1f1f] dark:text-[#e3e3e3] text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full">
             <div className="flex items-start gap-1 sm:gap-1.5 max-w-full">
-              <span className="font-bold shrink-0 text-[18px] sm:text-[19px] pt-0.5 select-none text-[#0b57d0] dark:text-[#a8c7fa]">
+              <span className="web-exam-question-text font-bold shrink-0 text-[18px] sm:text-[19px] pt-0.5 select-none text-[#0b57d0] dark:text-[#a8c7fa]">
                 {currentIndex + 1}.
               </span>
-              <div className="flex-1 min-w-0 max-w-full text-[18px] sm:text-[19px] font-medium leading-relaxed overflow-x-auto overflow-y-hidden">
+              <div className="web-exam-question-text flex-1 min-w-0 max-w-full text-[18px] sm:text-[19px] font-medium leading-relaxed overflow-x-auto overflow-y-hidden">
                 <MathRenderer content={currentQuestion.text} />
               </div>
             </div>
@@ -1201,7 +1201,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                         {letter}
                       </div>
 
-                      <div className="flex-1 min-w-0 max-w-full text-[17px] sm:text-[18px] font-medium leading-snug py-0.5">
+                      <div className="web-exam-option-text flex-1 min-w-0 max-w-full text-[17px] sm:text-[18px] font-medium leading-snug py-0.5">
                         <MathRenderer content={opt} />
                       </div>
 
@@ -1230,7 +1230,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
             {mode === 'practice' && currentQuestion.hint && (
               <div className="mt-4 pt-4">
                 {showHint ? (
-                  <div className="p-5 bg-[#ffe088]/20 dark:bg-[#5b4300]/30 rounded-[20px] text-[19px] sm:text-[20px] font-medium text-[#241a00] dark:text-[#ffe088] leading-relaxed border border-amber-300/60 dark:border-amber-700/40">
+                  <div className="web-exam-solution-text p-5 bg-[#ffe088]/20 dark:bg-[#5b4300]/30 rounded-[20px] text-[19px] sm:text-[20px] font-medium text-[#241a00] dark:text-[#ffe088] leading-relaxed border border-amber-300/60 dark:border-amber-700/40">
                     <span className="font-bold block mb-1">💡 Solution Hint:</span>
                     <MathRenderer content={currentQuestion.hint} />
                   </div>
@@ -1257,7 +1257,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
             id="test-prev-btn"
             onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
             disabled={currentIndex === 0}
-            className="w-[125px] sm:w-[140px] h-10 px-4 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:scale-[0.985] active:bg-[#f0f4f9] dark:active:bg-[#282a30] disabled:opacity-38 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
+            className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:scale-[0.985] active:bg-[#f0f4f9] dark:active:bg-[#282a30] disabled:opacity-38 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
           >
             <ChevronLeft className="w-4 h-4 shrink-0" />
             <span>Previous</span>
@@ -1292,7 +1292,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               type="button"
               id="test-next-btn"
               onClick={() => setCurrentIndex((prev) => prev + 1)}
-              className="w-[125px] sm:w-[140px] h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+              className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
             >
               <span>Next</span>
               <ChevronRight className="w-4 h-4 shrink-0" />
@@ -1302,7 +1302,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               type="button"
               id="test-submit-btn"
               onClick={() => setIsSubmitModalOpen(true)}
-              className="w-[125px] sm:w-[140px] h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+              className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
             >
               <Check className="w-4 h-4 shrink-0" />
               <span>Submit</span>

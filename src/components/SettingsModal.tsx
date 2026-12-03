@@ -43,6 +43,8 @@ import { Sun, Moon, Monitor, Sliders, Info, Smartphone, ArrowDownCircle } from '
 import type { User } from 'firebase/auth';
 import { probeFirestoreConnectivity, isGlobalQuotaExceeded } from '../lib/firebase';
 import { APP_BRAND } from '../config/appBrand';
+import { getDensityScaleFactor, type UiDensity } from '../hooks/useUIScale';
+import { isNativeAndroid } from '../lib/nativeHardwareBridge';
 import {
   getInstalledAppInfo,
   checkForAppUpdate,
@@ -597,7 +599,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* UI Scale Presets */}
-                {onScaleChange && (
+                {onScaleChange && (() => {
+                  const isNativeApp = isNativeAndroid();
+                  const currentDensity: UiDensity =
+                    uiScale === 'compact' || uiScale === 'comfortable' ? uiScale : 'standard';
+                  const activeZoomPct = Math.round(getDensityScaleFactor(currentDensity, isNativeApp) * 100);
+                  return (
                   <div className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl flex-wrap sm:flex-nowrap gap-3 hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-zinc-800 text-[#1a1b1f] dark:text-[#e3e2e6] flex items-center justify-center shrink-0">
@@ -606,20 +613,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-semibold text-[#1a1b1f] dark:text-[#e3e2e6]">Interface Density</div>
                         <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          Select zoom scale for readability
+                          {isNativeApp
+                            ? 'Select zoom scale for readability'
+                            : `Web display scale: ${activeZoomPct}% • Readability & layout spacing`}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-800 p-1 rounded-full shrink-0">
+                    <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-800 p-1 rounded-full shrink-0 max-w-full flex-wrap sm:flex-nowrap">
                       {(['compact', 'standard', 'comfortable'] as const).map((scaleOption) => {
-                        const isSelected = (uiScale || 'standard') === scaleOption;
+                        const isSelected = currentDensity === scaleOption;
+                        const optionPct = Math.round(getDensityScaleFactor(scaleOption, isNativeApp) * 100);
                         return (
                           <button
                             key={scaleOption}
                             type="button"
                             onClick={() => onScaleChange(scaleOption)}
                             aria-pressed={isSelected}
+                            title={isNativeApp ? undefined : `${scaleOption.charAt(0).toUpperCase() + scaleOption.slice(1)} (${optionPct}%)`}
                             className={`px-3 py-1 rounded-full text-xs font-semibold capitalize transition-all cursor-pointer border-0 outline-none select-none ${
                               isSelected
                                 ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#062e6f] shadow-xs'
@@ -632,7 +643,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       })}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
 

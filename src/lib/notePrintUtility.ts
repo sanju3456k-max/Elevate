@@ -46,8 +46,16 @@ export function printNoteDocument(options: PrintNoteDocumentOptions): Promise<vo
         return;
       }
 
-      // Collect all active stylesheets and font declarations from the host document
+      // Collect ONLY note-essential KaTeX/font stylesheets from the host document
       const stylesheetsHtml = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+        .filter((el) => {
+          if (el.tagName.toUpperCase() === 'LINK') {
+            const href = (el.getAttribute('href') || '').toLowerCase();
+            return href.includes('katex') || href.includes('fonts.googleapis.com') || href.includes('vendor-katex');
+          }
+          const txt = el.textContent || '';
+          return el.id !== 'notes-studio-singleton-styles' && (txt.includes('.katex') || (el.id || '').includes('katex'));
+        })
         .map((el) => el.outerHTML)
         .join('\n');
 
@@ -172,21 +180,34 @@ export function printNoteDocument(options: PrintNoteDocumentOptions): Promise<vo
       page-break-inside: avoid !important;
       break-inside: avoid !important;
     }
-    /* Code Blocks */
+    /* Code Blocks: allow multi-page clean wrap without right-edge clipping */
     pre, code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+      font-family: 'Fira Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     }
     pre {
       background-color: #f8fafc !important;
-      border: 1px solid #e2e8f0 !important;
+      border: 1px solid #cbd5e1 !important;
       border-radius: 6px !important;
       padding: 10px 14px !important;
-      page-break-inside: avoid !important;
-      break-inside: avoid !important;
+      page-break-inside: auto !important;
+      break-inside: auto !important;
       white-space: pre-wrap !important;
       word-break: break-word !important;
-      font-size: 9pt !important;
+      overflow-wrap: anywhere !important;
+      font-size: 8.5pt !important;
+      line-height: 1.45 !important;
       color: #0f172a !important;
+    }
+    .page-break, hr.page-break, [data-page-break="true"] {
+      display: block !important;
+      height: 0 !important;
+      border: none !important;
+      page-break-before: always !important;
+      break-before: page !important;
+    }
+    .keep-together, [data-keep-together="true"] {
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
     }
     /* Quotes */
     blockquote {
@@ -239,17 +260,23 @@ export function printNoteDocument(options: PrintNoteDocumentOptions): Promise<vo
       fDoc.write(fullHtml);
       fDoc.close();
 
+      let isCleanedUp = false;
       const cleanup = () => {
+        if (isCleanedUp) return;
+        isCleanedUp = true;
+        window.removeEventListener('afterprint', cleanup);
+        try { printFrame?.contentWindow?.removeEventListener('afterprint', cleanup); } catch {}
         setTimeout(() => {
           if (printFrame && printFrame.parentNode) {
             printFrame.parentNode.removeChild(printFrame);
           }
           resolve();
-        }, 1500);
+        }, 1000);
       };
 
-      printFrame.contentWindow.addEventListener('afterprint', cleanup);
-      window.addEventListener('afterprint', cleanup);
+      printFrame.contentWindow.addEventListener('afterprint', cleanup, { once: true });
+      window.addEventListener('afterprint', cleanup, { once: true });
+      setTimeout(cleanup, 20000);
 
       // Wait for fonts & images to settle before triggering the print dialog
       const awaitImages = () => new Promise<void>((imgResolve) => {

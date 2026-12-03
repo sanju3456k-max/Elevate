@@ -524,9 +524,9 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
                 </div>
 
                 {/* Total Attempts */}
-                <div className="p-3 sm:p-4 rounded-[20px] sm:rounded-[22px] bg-transparent flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50/50 dark:hover:bg-white/[0.02]">
-                  <div className="text-[9.5px] sm:text-xs font-bold tracking-widest text-slate-500 dark:text-zinc-400 uppercase mb-0.5 flex items-center justify-center gap-1">
-                    <Award className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
+                <div className="p-3 sm:p-4 rounded-[20px] sm:rounded-[22px] bg-transparent flex flex-col items-center justify-center text-center min-w-0 transition-all hover:bg-slate-50/50 dark:hover:bg-white/[0.02]">
+                  <div className="text-[9.5px] sm:text-xs font-bold tracking-wider sm:tracking-widest text-slate-500 dark:text-zinc-400 uppercase mb-0.5 flex items-center justify-center gap-1 max-w-full">
+                    <Award className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                     <span className="truncate">Total Attempts</span>
                   </div>
                   <div className="text-lg sm:text-2xl font-black text-[#1f1f1f] dark:text-[#e3e3e3] font-mono mt-0.5">

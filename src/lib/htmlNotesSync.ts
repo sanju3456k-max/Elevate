@@ -249,6 +249,75 @@ export function addDeletedFileTombstone(id: string): void {
   } catch {}
 }
 
+const LEGACY_SEED_PROJECT_NAME = 'Class 12 Mathematics Revision';
+const LEGACY_SEED_FILE_TITLE = 'Module 1: Set Cardinality & Countability';
+const SEED_PROJECT_NAME = 'Vedic Maths & Speed Tricks';
+const SEED_PROJECT_DESCRIPTION = 'Clean minimal revision guide with visual charts & sutras';
+const SEED_FILE_TITLE = 'Vedic Maths: Speed Calculation & Mental Tricks';
+const SEED_FILE_TAGS = ['Vedic Maths', 'Shortcuts', 'Visual Charts', 'Sample'];
+
+/**
+ * Normalizes stored projects against tombstones and safely upgrades untouched legacy
+ * Set Cardinality seed files to the current Vedic Maths sample when a template is supplied.
+ */
+function sanitizeLoadedProjects(
+  projects: HtmlProject[],
+  deletedProjects: Set<string>,
+  deletedFiles: Set<string>,
+  defaultMatricesTemplate?: string
+): { sanitized: HtmlProject[]; upgraded: boolean } {
+  let upgraded = false;
+  const sanitized = projects
+    .filter(p => p && p.id && !deletedProjects.has(p.id))
+    .map(p => {
+      let projectSeedUpgraded = false;
+      const files = (p.files || [])
+        .filter(f => f && f.id && !deletedFiles.has(f.id) && f.title !== 'A4 Landscape Slide Reference' && !f.id.startsWith('note_slides_ref_'))
+        .map(f => {
+          const isUntouchedLegacySeed =
+            Boolean(defaultMatricesTemplate) &&
+            p.id.startsWith('proj_seed_') &&
+            f.id.startsWith('note_mod1_sample_') &&
+            f.title === LEGACY_SEED_FILE_TITLE &&
+            (!f.updatedAt || f.updatedAt === f.createdAt);
+
+          if (isUntouchedLegacySeed && defaultMatricesTemplate) {
+            upgraded = true;
+            projectSeedUpgraded = true;
+            return {
+              ...f,
+              title: SEED_FILE_TITLE,
+              code: sanitizeAndRepairCode(defaultMatricesTemplate),
+              tags: [...SEED_FILE_TAGS],
+            };
+          }
+
+          return {
+            ...f,
+            code: sanitizeAndRepairCode(f.code),
+          };
+        });
+
+      const shouldUpgradeProjectMeta =
+        projectSeedUpgraded &&
+        p.name === LEGACY_SEED_PROJECT_NAME &&
+        (!p.updatedAt || p.updatedAt === p.createdAt);
+
+      return {
+        ...p,
+        ...(shouldUpgradeProjectMeta
+          ? {
+              name: SEED_PROJECT_NAME,
+              description: SEED_PROJECT_DESCRIPTION,
+            }
+          : {}),
+        files,
+      };
+    });
+
+  return { sanitized, upgraded };
+}
+
 export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: string | null): HtmlProject[] {
   if (typeof window === 'undefined') return [];
   const key = getHtmlNotesStorageKey(userId);
@@ -264,18 +333,17 @@ export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: str
           cachedProjects = [];
           return [];
         }
-        const sanitized = parsed
-          .filter(p => p && p.id && !deletedProjects.has(p.id))
-          .map(p => ({
-            ...p,
-            files: (p.files || [])
-              .filter(f => f && f.id && !deletedFiles.has(f.id) && f.title !== 'A4 Landscape Slide Reference' && !f.id.startsWith('note_slides_ref_'))
-              .map(f => ({
-                ...f,
-                code: sanitizeAndRepairCode(f.code)
-              }))
-          }));
-        cachedProjects = sanitized;
+        const { sanitized, upgraded } = sanitizeLoadedProjects(
+          parsed,
+          deletedProjects,
+          deletedFiles,
+          defaultMatricesTemplate
+        );
+        if (upgraded) {
+          saveLocalProjects(sanitized, userId, true);
+        } else {
+          cachedProjects = sanitized;
+        }
         return sanitized;
       }
     }
@@ -289,17 +357,12 @@ export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: str
     if (legacyRaw && key !== LOCAL_STORAGE_PROJECTS_KEY) {
       const parsed: HtmlProject[] = JSON.parse(legacyRaw);
       if (Array.isArray(parsed) && userId) {
-        const sanitized = parsed
-          .filter(p => p && p.id && !deletedProjects.has(p.id))
-          .map(p => ({
-            ...p,
-            files: (p.files || [])
-              .filter(f => f && f.id && !deletedFiles.has(f.id) && f.title !== 'A4 Landscape Slide Reference' && !f.id.startsWith('note_slides_ref_'))
-              .map(f => ({
-                ...f,
-                code: sanitizeAndRepairCode(f.code)
-              }))
-          }));
+        const { sanitized } = sanitizeLoadedProjects(
+          parsed,
+          deletedProjects,
+          deletedFiles,
+          defaultMatricesTemplate
+        );
         saveLocalProjects(sanitized, userId, true);
         return sanitized;
       }
@@ -308,12 +371,14 @@ export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: str
 
   // If in-memory cache already has populated projects
   if (cachedProjects !== null && Array.isArray(cachedProjects)) {
-    return cachedProjects
-      .filter(p => p && p.id && !deletedProjects.has(p.id))
-      .map(p => ({
-        ...p,
-        files: (p.files || []).filter(f => f && f.id && !deletedFiles.has(f.id) && f.title !== 'A4 Landscape Slide Reference' && !f.id.startsWith('note_slides_ref_'))
-      }));
+    const { sanitized } = sanitizeLoadedProjects(
+      cachedProjects,
+      deletedProjects,
+      deletedFiles,
+      defaultMatricesTemplate
+    );
+    cachedProjects = sanitized;
+    return sanitized;
   }
 
   const isKeyPresent = secureStorage.getItem(key) !== null;
@@ -321,18 +386,18 @@ export function loadLocalProjects(defaultMatricesTemplate?: string, userId?: str
     const now = Date.now();
     const seedProject: HtmlProject = {
       id: 'proj_seed_' + now,
-      name: 'Class 12 Mathematics Revision',
-      description: 'Chapter revision notes & formulas',
+      name: SEED_PROJECT_NAME,
+      description: SEED_PROJECT_DESCRIPTION,
       createdAt: now,
       updatedAt: now,
       files: [
         {
           id: 'note_mod1_sample_' + now,
-          title: 'Module 1: Set Cardinality & Countability',
+          title: SEED_FILE_TITLE,
           code: defaultMatricesTemplate,
           createdAt: now,
           updatedAt: now,
-          tags: ['Calculus', 'Module 1', 'Sample Template']
+          tags: [...SEED_FILE_TAGS]
         }
       ]
     };

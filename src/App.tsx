@@ -1346,7 +1346,9 @@ export default function App() {
     if (splashEl && splashEl.parentNode) {
       splashEl.parentNode.removeChild(splashEl);
     }
-    document.body.classList.toggle('is-native-android', isNativeAndroid());
+    const isNativeApp = isNativeAndroid();
+    document.body.classList.toggle('is-native-android', isNativeApp);
+    document.documentElement.classList.toggle('is-native-android', isNativeApp);
   }, []);
 
   // Sync Master Workspaces & Team Admin permissions in real time (properly cleaned up on user change/unmount)

@@ -335,7 +335,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="max-w-[1750px] w-full mx-auto px-3 sm:px-6 lg:px-8 landscape:pl-[calc(max(0.75rem,var(--android-cutout-left,env(safe-area-inset-left,0px))))] landscape:pr-[calc(max(0.75rem,var(--android-cutout-right,env(safe-area-inset-right,0px))))]">
           <div className="flex items-center justify-between h-10 sm:h-11">
             {/* Left: Drawer Hamburger Button & Brand Logo */}
-            <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
               {/* Drawer Open Button */}
               <button
                 id="open-nav-drawer-btn"
@@ -351,7 +351,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* Brand Logo with Authentic Elevate Aperture Emblem */}
               <div 
                 id="brand-logo"
-                className="flex items-center gap-2 sm:gap-2.5 cursor-pointer select-none group"
+                className="flex items-center gap-2 sm:gap-2.5 cursor-pointer select-none group min-w-0"
                 onClick={() => handleNavClick('home')}
               >
                 <div className="w-9.5 h-9.5 sm:w-10 sm:h-10 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
@@ -361,8 +361,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     className="w-full h-full object-contain dark:brightness-125 rounded-lg"
                   />
                 </div>
-                <div className="flex flex-col justify-center">
-                  <span className="font-black text-base sm:text-lg text-[#0b57d0] dark:text-[#a8c7fa] tracking-tight leading-tight">
+                <div className="flex flex-col justify-center min-w-0">
+                  <span className="font-black text-base sm:text-lg text-[#0b57d0] dark:text-[#a8c7fa] tracking-tight leading-tight truncate">
                     {APP_BRAND.name}
                   </span>
                   {activeInstituteName && !APP_BRAND.isWhiteLabel && activeInstituteName !== 'Elevate Primary Institute (Sanju)' && activeInstituteName !== 'Elevate' && (
@@ -434,7 +434,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             {/* Right Controls: Master Console, Chatbot & Google Login/Profile */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               {/* Live Class Indicator Pill (hidden on Home since Home already shows the Live Class banner) */}
               {liveClasses.length > 0 && activeTab !== 'home' && (
                 <button

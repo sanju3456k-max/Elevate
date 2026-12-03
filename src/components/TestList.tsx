@@ -653,9 +653,9 @@ export const TestList: React.FC<TestListProps> = ({
       {/* Google Material 3 Search & Filter Controls Header */}
       <div className="space-y-2 sm:space-y-2.5">
         {/* ROW 1: All Topics Button (left) + Tests Available Count immediately to its right & Search on far right */}
-        <div className="flex items-center justify-between gap-2.5">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
           {/* Left Container: All Topics Button + Tests Available Count immediately to its right */}
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-wrap sm:flex-nowrap">
             {/* Simple Topic Dropdown Button (Without Grid Icon) */}
             <div className="relative shrink-0" ref={dropdownRef}>
               <button
