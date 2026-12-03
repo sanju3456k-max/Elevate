@@ -125,7 +125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // About & Android App Update State
   const [installedAppInfo, setInstalledAppInfo] = useState<InstalledAppInfo | null>(null);
   const [updateCheckState, setUpdateCheckState] = useState<{
-    phase: 'idle' | 'checking' | 'checked' | 'downloading' | 'permission_required' | 'installing' | 'error';
+    phase: 'idle' | 'checking' | 'checked' | 'downloading' | 'permission_required' | 'installing' | 'browser_fallback' | 'error';
     result?: AppUpdateCheckResult;
     progress: number;
     downloadedBytes: number;
@@ -210,6 +210,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setUpdateCheckState((prev) => ({
         ...prev,
         phase: 'permission_required',
+        progress: 100,
+      }));
+    } else if (installRes.status === 'browser_fallback') {
+      setUpdateCheckState((prev) => ({
+        ...prev,
+        phase: 'browser_fallback',
         progress: 100,
       }));
     } else if (installRes.success) {
@@ -1165,8 +1171,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               }`
                             : updateCheckState.phase === 'permission_required'
                               ? 'Allow "Install Unknown Apps" to Finish'
-                              : updateCheckState.phase === 'installing'
-                                ? 'Installer Opened'
+                              : updateCheckState.phase === 'browser_fallback'
+                                ? 'APK Download Opened in Browser'
+                                : updateCheckState.phase === 'installing'
+                                  ? 'Installer Opened'
                                 : updateCheckState.result?.status === 'update_available'
                                   ? `Update Available: v${updateCheckState.result.latest?.versionName}`
                                   : updateCheckState.result?.status === 'up_to_date' && updateCheckState.phase === 'checked'
@@ -1208,7 +1216,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="h-9 px-4 text-xs shrink-0 rounded-full"
                         icon={<Download className="w-3.5 h-3.5" />}
                       >
-                        {installedAppInfo?.isNativeAndroid ? 'Download & Install' : 'Download APK'}
+                        Download APK
                       </M3Button>
                     ) : null}
 

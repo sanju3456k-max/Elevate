@@ -78,7 +78,7 @@ public class MainActivity extends BridgeActivity {
 
         try {
             if (this.bridge != null && this.bridge.getWebView() != null) {
-                this.bridge.getWebView().getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                this.bridge.getWebView().getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
             }
         } catch (Exception ignored) {}
 
@@ -394,34 +394,11 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void checkAndRequestAppPermissions() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
-        List<String> needed = new ArrayList<>();
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            needed.add(android.Manifest.permission.RECORD_AUDIO);
-        }
-        if (checkSelfPermission(android.Manifest.permission.MODIFY_AUDIO_SETTINGS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            needed.add(android.Manifest.permission.MODIFY_AUDIO_SETTINGS);
-        }
-        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            needed.add(android.Manifest.permission.CAMERA);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                needed.add(android.Manifest.permission.POST_NOTIFICATIONS);
-            }
-            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                needed.add(android.Manifest.permission.READ_MEDIA_IMAGES);
-            }
-            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                needed.add(android.Manifest.permission.READ_MEDIA_VIDEO);
-            }
-        } else {
-            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                needed.add(android.Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-        }
-        if (!needed.isEmpty()) {
-            requestPermissions(needed.toArray(new String[0]), 1002);
+        // Only request notification permission at launch on Android 13+;
+        // microphone, camera, and media permissions are requested on demand when used.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1002);
         }
     }
 
