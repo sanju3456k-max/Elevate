@@ -2078,7 +2078,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
   const availableSpeeds = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
-  // Mobile App / Mobile Viewport uses YouTube-style mobile controls & bottom-edge seekbar; Desktop keeps previous desktop controls
+  // Mobile App / Mobile Viewport uses YouTube-style mobile controls in portrait; Landscape & Fullscreen use Desktop Fullscreen controls
   const [isMobilePlayerUi, setIsMobilePlayerUi] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     if (isNativeAndroid()) return true;
@@ -2090,9 +2090,15 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     return isNarrow || isCoarseTabletOrPhone;
   });
 
+  const [isLandscapeViewport, setIsLandscapeViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth > window.innerHeight;
+  });
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const computeIsMobile = () => {
+    const computeLayoutMode = () => {
+      setIsLandscapeViewport(window.innerWidth > window.innerHeight);
       if (isNativeAndroid()) {
         setIsMobilePlayerUi(true);
         return;
@@ -2104,14 +2110,31 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         window.innerWidth < 1024;
       setIsMobilePlayerUi(isNarrow || isCoarseTabletOrPhone);
     };
-    computeIsMobile();
-    window.addEventListener('resize', computeIsMobile);
-    return () => window.removeEventListener('resize', computeIsMobile);
+    computeLayoutMode();
+    window.addEventListener('resize', computeLayoutMode);
+    window.addEventListener('orientationchange', computeLayoutMode);
+    return () => {
+      window.removeEventListener('resize', computeLayoutMode);
+      window.removeEventListener('orientationchange', computeLayoutMode);
+    };
   }, []);
 
-  /** Renders the shared YouTube-style frosted Quality & Playback Speed popup card anchored downward (mobile) or upward (desktop). */
+  const useMobilePortraitUi = isMobilePlayerUi && !isFullscreen && !isLandscapeViewport;
+
+  /** Renders the shared YouTube-style frosted Quality & Playback Speed popup card, bounded to never clip under the status bar. */
   const renderOptionsMenuPopup = (positionClass: string) => {
     if (!optionsMenuOpen) return null;
+    const isLandscapeOrFullscreenMobile = isMobilePlayerUi && (isFullscreen || isLandscapeViewport);
+    const popupSizeClass = useMobilePortraitUi
+      ? 'w-[288px] max-w-[calc(100vw-24px)] max-h-[148px]'
+      : isLandscapeOrFullscreenMobile
+        ? 'w-[288px] sm:w-[310px] max-w-[calc(100vw-28px)] max-h-[min(210px,calc(100dvh-7.5rem))]'
+        : 'w-64 sm:w-72 max-h-[min(320px,calc(100dvh-7rem))]';
+    const scrollAreaMaxHeightClass = useMobilePortraitUi
+      ? 'max-h-[92px]'
+      : isLandscapeOrFullscreenMobile
+        ? 'max-h-[min(144px,calc(100dvh-10.5rem))]'
+        : 'max-h-60';
     return (
       <div
         onClick={(e) => e.stopPropagation()}
@@ -2119,11 +2142,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         onTouchStart={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
         onTouchEnd={(e) => e.stopPropagation()}
-        className={`absolute ${positionClass} bg-zinc-900/90 backdrop-blur-2xl rounded-2xl border border-white/15 p-2 sm:p-2.5 ${
-          isMobilePlayerUi
-            ? 'w-[304px] sm:w-[330px] max-w-[calc(100vw-24px)] max-h-[200px]'
-            : 'w-64 sm:w-72 max-h-80'
-        } flex flex-col z-50 animate-in fade-in zoom-in-95 text-white select-none shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden`}
+        className={`absolute ${positionClass} bg-zinc-900/90 backdrop-blur-2xl rounded-2xl border border-white/15 p-2 sm:p-2.5 ${popupSizeClass} flex flex-col z-50 animate-in fade-in zoom-in-95 text-white select-none shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden`}
       >
         {/* MAIN VIEW (YouTube Frosted Card: Playback speed & Quality) */}
         {optionsView === 'main' && (
@@ -2194,9 +2213,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               onTouchMove={(e) => e.stopPropagation()}
               onTouchEnd={(e) => e.stopPropagation()}
               style={{ touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}
-              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${
-                isMobilePlayerUi ? 'max-h-[145px]' : 'max-h-60'
-              }`}
+              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${scrollAreaMaxHeightClass}`}
             >
               {availableSpeeds.map((spd) => (
                 <button
@@ -2243,9 +2260,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               onTouchMove={(e) => e.stopPropagation()}
               onTouchEnd={(e) => e.stopPropagation()}
               style={{ touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}
-              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${
-                isMobilePlayerUi ? 'max-h-[145px]' : 'max-h-64'
-              }`}
+              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${scrollAreaMaxHeightClass}`}
             >
               {visibleQualityOptions.map((q) => {
                 const isSelected =
@@ -2294,7 +2309,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         touchAction: 'manipulation',
       }}
       className={`relative w-full bg-black ${
-        isMobilePlayerUi && !isMini && !isFullscreen ? 'overflow-x-clip overflow-y-visible' : 'overflow-hidden'
+        useMobilePortraitUi && !isMini && !isFullscreen ? 'overflow-x-clip overflow-y-visible' : 'overflow-hidden'
       } border-none select-none transition-all duration-200 ${
         isInNativePip
           ? '!fixed !inset-0 !z-[9999999] !w-screen !h-screen !rounded-none flex items-center justify-center'
@@ -2560,7 +2575,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         <div
           className={`absolute top-0 inset-x-0 z-30 ${
             isMobilePlayerUi
-              ? 'px-3 pt-2.5 pb-7 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center justify-between gap-3 transition-opacity duration-300 pointer-events-none'
+              ? `${isFullscreen || isLandscapeViewport ? 'pt-[max(0.75rem,env(safe-area-inset-top,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))]' : 'px-3 pt-2.5'} pb-7 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center justify-between gap-3 transition-opacity duration-300 pointer-events-none`
               : 'px-3 pt-3 pb-8 sm:px-5 sm:pt-4 sm:pb-10 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center justify-between gap-3 transition-opacity duration-300'
           } ${
             !is2xSpeedActive && !seekFeedback && (isControlsVisible || (isMobilePlayerUi && optionsMenuOpen))
@@ -2621,8 +2636,8 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             )}
           </div>
 
-          {/* Mobile App Only Top-Right Live Utilities (CC & Settings sit at bottom-left of Fullscreen) */}
-          {isMobilePlayerUi && isLive && (
+          {/* Mobile Portrait Only Top-Right Live Utilities */}
+          {useMobilePortraitUi && isLive && (
             <div
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
@@ -2785,8 +2800,8 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* 6. CUSTOM BOTTOM CONTROL BAR: Mobile YouTube edge-flush UI vs Desktop previous Elevate UI */}
-      {isMobilePlayerUi ? (
+      {/* 6. CUSTOM BOTTOM CONTROL BAR: Mobile Portrait YouTube edge-flush UI vs Desktop / Landscape Fullscreen Frosted Style */}
+      {useMobilePortraitUi ? (
         <div
           className={`absolute bottom-0 inset-x-0 z-30 pt-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent transition-opacity duration-300 flex flex-col justify-end pointer-events-none ${
             !isInNativePip && !is2xSpeedActive && !seekFeedback && (isControlsVisible || optionsMenuOpen) ? 'opacity-100' : 'opacity-0'
@@ -2935,7 +2950,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     <Settings className="w-4 h-4" aria-hidden="true" />
                   </button>
 
-                  {renderOptionsMenuPopup('bottom-12 -right-10')}
+                  {renderOptionsMenuPopup('bottom-10 -right-10')}
                 </div>
               )}
 
@@ -3127,7 +3142,11 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               showControlsForDuration(5000);
             }
           }}
-          className={`absolute bottom-0 inset-x-0 z-30 px-4 sm:px-6 pt-8 sm:pt-10 pb-3 sm:pb-3.5 bg-gradient-to-t from-black/85 via-black/40 to-transparent transition-opacity duration-300 flex flex-col space-y-1 ${
+          className={`absolute bottom-0 inset-x-0 z-30 pt-8 sm:pt-10 ${
+            isMobilePlayerUi && (isFullscreen || isLandscapeViewport)
+              ? 'pb-[max(0.85rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))]'
+              : 'px-4 sm:px-6 pb-3 sm:pb-3.5'
+          } bg-gradient-to-t from-black/85 via-black/40 to-transparent transition-opacity duration-300 flex flex-col space-y-1 ${
             !isInNativePip && !is2xSpeedActive && !seekFeedback && (isControlsVisible || optionsMenuOpen) ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
@@ -3320,6 +3339,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 >
                   <button
                     type="button"
+                    style={{ touchAction: 'manipulation' }}
                     onClick={(e) => {
                       e.stopPropagation();
                       setIsVolumeSliderOpen((prev) => !prev);
@@ -3386,6 +3406,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               {!isLive && (
                 <button
                   type="button"
+                  style={{ touchAction: 'manipulation' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     toggleCaptions();
@@ -3399,7 +3420,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   aria-label={captionsEnabled ? 'Turn off captions' : 'Turn on captions'}
                   aria-pressed={captionsEnabled}
                 >
-                  <span className="tracking-tighter font-mono text-[11px] px-0.5 py-0.5 border border-current rounded-[4px] leading-none">CC</span>
+                  <span className="tracking-tighter font-mono text-[11px] leading-none">CC</span>
                 </button>
               )}
 
@@ -3407,6 +3428,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 <div className="relative" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
+                    style={{ touchAction: 'manipulation' }}
                     onClick={(e) => {
                       e.stopPropagation();
                       setOptionsMenuOpen((prev) => !prev);
@@ -3429,13 +3451,16 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     )}
                   </button>
 
-                  {renderOptionsMenuPopup('bottom-[4.5rem] -right-6 sm:-right-8')}
+                  {renderOptionsMenuPopup(
+                    isMobilePlayerUi ? 'bottom-12 right-0' : 'bottom-[4.5rem] -right-6 sm:-right-8'
+                  )}
                 </div>
               )}
 
               {!isNativeAndroid() && isLive && !isMini && !isFullscreen && (
                 <button
                   type="button"
+                  style={{ touchAction: 'manipulation' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleToggleWebPip();
@@ -3451,6 +3476,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               {isFullscreen && onToggleChat && (
                 <button
                   type="button"
+                  style={{ touchAction: 'manipulation' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onToggleChat();
@@ -3469,6 +3495,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
               <button
                 type="button"
+                style={{ touchAction: 'manipulation' }}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleFullscreen();
