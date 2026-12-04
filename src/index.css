@@ -1501,7 +1501,7 @@ body.in-native-pip footer {
 }
 @media (min-width: 1536px) {
   .responsive-tablet-tests-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   }
 }
 
@@ -1605,6 +1605,16 @@ body.in-native-pip footer {
 }
 @media (min-width: 1680px) {
   :root[data-ui-platform="web"][data-ui-density="comfortable"] .responsive-tablet-tests-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+/* Desktop Test Library consistently uses 4 columns across all densities and wide viewports */
+@media (min-width: 1024px) {
+  .test-library-grid,
+  :root[data-ui-platform="web"][data-ui-density="compact"] .test-library-grid,
+  :root[data-ui-platform="web"][data-ui-density="standard"] .test-library-grid,
+  :root[data-ui-platform="web"][data-ui-density="comfortable"] .test-library-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   }
 }

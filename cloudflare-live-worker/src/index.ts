@@ -12,6 +12,8 @@ import { isAuthorizedWorkspaceAdmin } from "./workspaceAuth";
 import {
   listMasterDirectives,
   listStudentDirectives,
+  loadRemedialPoolSnapshotFromD1,
+  filterRemedialPoolForStudent,
   upsertDirective,
   patchDirective,
   deleteDirective,
@@ -21,6 +23,7 @@ import {
   revokeEnrollment,
   getEnrollmentsForUser,
   listEnrollmentsForAdmin,
+  type RemedialPoolSnapshot,
   type StoredDirectivePayload,
   type StoredEnrollmentRecord,
 } from "./d1Service";
@@ -43,6 +46,7 @@ import {
 import {
   CATALOG_KV_KEYS,
   serveKvBackedJson,
+  kvGetJson,
   kvPutJson,
   kvDeleteKey,
   getPublishedCatalogFromKv,
@@ -409,8 +413,12 @@ export class LiveDirectoryDO extends DurableObject<Env> {
       const role = url.searchParams.get("role") || "student";
       const batchIdsParam = url.searchParams.get("batchIds") || "";
       const enrolledBatchIds = batchIdsParam ? batchIdsParam.split(",").filter(Boolean) : [];
-      const liveClasses = (await this.listActive(role, enrolledBatchIds)).map(sanitizeSession);
-      return jsonResponse({ liveClasses });
+      const allSessions = await this.readSessions();
+      const hasAnyActive = allSessions.some((s) => s.isLive);
+      const filtered = allSessions.filter(
+        (s) => s.isLive && (role === "admin" || s.batchIds.some((bid) => enrolledBatchIds.includes(bid)))
+      );
+      return jsonResponse({ liveClasses: filtered.map(sanitizeSession), hasAnyActive });
     }
     if (url.pathname === "/raw-video" && request.method === "GET") {
       const liveClassId = url.searchParams.get("liveClassId") || "";
@@ -1087,18 +1095,34 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const sortedBatches = Array.from(
         new Set(batchIdsParam.split(",").map((s) => s.trim()).filter(Boolean))
       ).sort().join(",");
+      const liveFlagKey = CATALOG_KV_KEYS.liveHasActive(instituteId);
 
       const loadActive = async () => {
+        // Zero-DO fast-path for students when KV confirms no live classes are running
+        if (effectiveRole === "student" && env.ELEVATE_CATALOG_KV) {
+          const activeFlag = await kvGetJson<string>(env.ELEVATE_CATALOG_KV, liveFlagKey, 60);
+          if (activeFlag === "0") {
+            return { liveClasses: [] };
+          }
+        }
         const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
         const doRes = await dirStub.fetch(
           `https://do/list?role=${encodeURIComponent(effectiveRole)}&batchIds=${encodeURIComponent(sortedBatches)}`
         );
-        return doRes.ok ? ((await doRes.json()) as Record<string, unknown>) : { liveClasses: [] };
+        const payload = doRes.ok
+          ? ((await doRes.json()) as { liveClasses?: unknown[]; hasAnyActive?: boolean })
+          : { liveClasses: [] };
+        if (effectiveRole === "student" && env.ELEVATE_CATALOG_KV && typeof payload.hasAnyActive === "boolean") {
+          ctx.waitUntil(
+            kvPutJson(env.ELEVATE_CATALOG_KV, liveFlagKey, payload.hasAnyActive ? "1" : "0").catch(() => false)
+          );
+        }
+        return { liveClasses: Array.isArray(payload.liveClasses) ? payload.liveClasses : [] };
       };
 
       if (effectiveRole === "student") {
         const cacheUrl = `${url.origin}/api/live/active?instituteId=${encodeURIComponent(instituteId)}&batchIds=${encodeURIComponent(sortedBatches)}`;
-        return serveEdgeCachedJson(cacheUrl, 15, corsHeaders, loadActive);
+        return serveEdgeCachedJson(cacheUrl, 120, corsHeaders, loadActive);
       }
 
       const data = await loadActive();
@@ -1192,7 +1216,10 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
           )
         )
       );
-      await Promise.all(cacheDeletes).catch(() => {});
+      await Promise.all([
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.liveHasActive(targetInstituteId), "1"),
+        ...cacheDeletes,
+      ]).catch(() => {});
 
       return jsonResponse({ liveClass: sanitizeSession(session) }, 201);
     }
@@ -1261,15 +1288,21 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         method: "POST",
         body: JSON.stringify({ liveClassId }),
       });
+      const remainingRes = await dirStub.fetch("https://do/list?role=admin");
+      const remainingData = remainingRes.ok
+        ? ((await remainingRes.json().catch(() => ({}))) as { liveClasses?: unknown[] })
+        : {};
+      const nextLiveFlag = Array.isArray(remainingData.liveClasses) && remainingData.liveClasses.length > 0 ? "1" : "0";
       const edgeCache = (caches as unknown as { default: Cache }).default;
-      await edgeCache
-        .delete(
+      await Promise.all([
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.liveHasActive(targetInstituteId), nextLiveFlag),
+        edgeCache.delete(
           new Request(
             `${url.origin}/api/live/active?instituteId=${encodeURIComponent(targetInstituteId)}&batchIds=`,
             { method: "GET" }
           )
-        )
-        .catch(() => {});
+        ),
+      ]).catch(() => {});
       return jsonResponse({ ok: true, liveClassId }, 200, corsHeaders);
     }
 
@@ -1374,7 +1407,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         status: 200,
         headers: {
           "Content-Type": "application/json",
-          "Cache-Control": "public, max-age=5",
+          "Cache-Control": "public, max-age=20",
           ...corsHeaders,
         },
       });
@@ -1550,12 +1583,36 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const auth = await authenticateRequest();
       const batchIdsRaw = url.searchParams.get("batchIds") || "";
       const batchIds = batchIdsRaw ? batchIdsRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
-      const data = await listStudentDirectives(env.ELEVATE_DB, {
+      const studentId = auth?.user.uid || (url.searchParams.get("guestId") || "").trim();
+      const studentEmail = auth?.user.email || "";
+
+      let poolSnapshot = await kvGetJson<RemedialPoolSnapshot>(
+        env.ELEVATE_CATALOG_KV,
+        CATALOG_KV_KEYS.remedialPool,
+        300
+      );
+      let cacheSource = "KV";
+      if (!poolSnapshot) {
+        cacheSource = "ORIGIN";
+        poolSnapshot = await loadRemedialPoolSnapshotFromD1(env.ELEVATE_DB);
+        ctx.waitUntil(
+          kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.remedialPool, poolSnapshot).catch(() => false)
+        );
+      }
+      const data = filterRemedialPoolForStudent(poolSnapshot, {
         batchIds,
-        studentId: auth?.user.uid || (url.searchParams.get("guestId") || "").trim(),
-        studentEmail: auth?.user.email || "",
+        studentId,
+        studentEmail,
       });
-      return jsonResponse(data, 200, corsHeaders);
+      return new Response(JSON.stringify(data), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, max-age=180",
+          "X-Elevate-Cache": cacheSource,
+          ...corsHeaders,
+        },
+      });
     }
 
     if (pathname === "/api/remedial" && request.method === "POST") {
@@ -1579,6 +1636,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
       }
       const saved = await upsertDirective(env.ELEVATE_DB, body);
+      ctx.waitUntil(kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.remedialPool).catch(() => {}));
       return jsonResponse({ ok: true, directive: saved }, 200, corsHeaders);
     }
 
@@ -1609,6 +1667,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         workspaceId: body.workspaceId,
         scope,
       });
+      ctx.waitUntil(kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.remedialPool).catch(() => {}));
       return jsonResponse({ ok: true, ...res }, 200, corsHeaders);
     }
 
@@ -1646,6 +1705,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         });
         patched = { found: true, directive: upserted };
       }
+      ctx.waitUntil(kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.remedialPool).catch(() => {}));
       return jsonResponse({ ok: true, found: patched.found, directive: patched.directive }, 200, corsHeaders);
     }
 
@@ -1668,6 +1728,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       }
       const scope = url.searchParams.get("scope") === "master_only" ? "master_only" : "both";
       const res = await deleteDirective(env.ELEVATE_DB, directiveId, scope);
+      ctx.waitUntil(kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.remedialPool).catch(() => {}));
       return jsonResponse(res, 200, corsHeaders);
     }
 
@@ -1684,7 +1745,14 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         email: auth.user.email || "",
         phone,
       });
-      return jsonResponse(result, 200, corsHeaders);
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "private, max-age=300",
+          ...corsHeaders,
+        },
+      });
     }
 
     if (pathname === "/api/admin/enrollments" && request.method === "GET") {
@@ -1798,8 +1866,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         cacheKeyUrl: `${url.origin}/api/catalog/published`,
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.publishedGlobal,
-        edgeMaxAgeSeconds: 20,
-        kvCacheTtlSeconds: 60,
+        edgeMaxAgeSeconds: 300,
+        kvCacheTtlSeconds: 300,
         corsHeaders,
         ctx,
         kvReader: () => getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV),
@@ -1891,8 +1959,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         cacheKeyUrl: `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`,
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.manifest(batchId),
-        edgeMaxAgeSeconds: 15,
-        kvCacheTtlSeconds: 60,
+        edgeMaxAgeSeconds: 180,
+        kvCacheTtlSeconds: 300,
         corsHeaders,
         ctx,
         kvReader: () => getBatchManifestFromKv(env.ELEVATE_CATALOG_KV, batchId),
@@ -1940,8 +2008,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         cacheKeyUrl: `${url.origin}/api/catalog/tests/${encodeURIComponent(testId)}`,
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.test(testId),
-        edgeMaxAgeSeconds: 60,
-        kvCacheTtlSeconds: 180,
+        edgeMaxAgeSeconds: 300,
+        kvCacheTtlSeconds: 600,
         corsHeaders,
         ctx,
         originLoader: () => getCatalogTestFromD1(env.ELEVATE_DB, testId),
@@ -2029,8 +2097,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         cacheKeyUrl: `${url.origin}/api/storefront/${encodeURIComponent(instituteId)}`,
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.storefront(instituteId),
-        edgeMaxAgeSeconds: 60,
-        kvCacheTtlSeconds: 180,
+        edgeMaxAgeSeconds: 300,
+        kvCacheTtlSeconds: 600,
         corsHeaders,
         ctx,
         originLoader: () => getStorefrontOverrideFromD1(env.ELEVATE_DB, instituteId),
@@ -2076,8 +2144,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         cacheKeyUrl: `${url.origin}/api/announcements`,
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.announcements,
-        edgeMaxAgeSeconds: 60,
-        kvCacheTtlSeconds: 120,
+        edgeMaxAgeSeconds: 300,
+        kvCacheTtlSeconds: 300,
         corsHeaders,
         ctx,
         originLoader: async () =>
@@ -2094,8 +2162,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         cacheKeyUrl: `${url.origin}/api/bootstrap/public`,
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.bootstrapPublic,
-        edgeMaxAgeSeconds: 60,
-        kvCacheTtlSeconds: 120,
+        edgeMaxAgeSeconds: 300,
+        kvCacheTtlSeconds: 300,
         corsHeaders,
         ctx,
         originLoader: async () => {
@@ -2154,8 +2222,8 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         cacheKeyUrl: `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? "1" : "0"}`,
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.curriculum(batchId, guestOnly),
-        edgeMaxAgeSeconds: 60,
-        kvCacheTtlSeconds: 120,
+        edgeMaxAgeSeconds: 300,
+        kvCacheTtlSeconds: 600,
         corsHeaders,
         ctx,
         originLoader: () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, guestOnly),

@@ -112,42 +112,56 @@ export async function listMasterDirectives(
   return { directives, deletedIds, purgedBeforeByScope };
 }
 
-export async function listStudentDirectives(
-  db: D1Database,
-  options: { batchIds: string[]; studentId?: string; studentEmail?: string }
-): Promise<{
-  directives: StoredDirectivePayload[];
-  deletedIds: string[];
+export interface RemedialPoolSnapshot {
+  rows: Array<{
+    id: string;
+    batch_id: string;
+    student_id: string;
+    student_email: string;
+    is_shared: number;
+    is_unassigned: number;
+    is_deleted: number;
+    updated_at: string;
+    payload_json: string;
+  }>;
   purgedBeforeByScope: Record<string, string>;
-}> {
-  const rowsRes = await db
-    .prepare(
-      `SELECT id, batch_id, student_id, student_email, is_shared, is_unassigned, is_deleted, updated_at, payload_json
-       FROM remedial_directives
-       ORDER BY updated_at DESC
-       LIMIT 1000`
-    )
-    .all<{
-      id: string;
-      batch_id: string;
-      student_id: string;
-      student_email: string;
-      is_shared: number;
-      is_unassigned: number;
-      is_deleted: number;
-      updated_at: string;
-      payload_json: string;
-    }>();
+}
 
-  const purgeRes = await db
-    .prepare("SELECT scope_key, purged_before_at FROM remedial_purges")
-    .all<{ scope_key: string; purged_before_at: string }>();
+export async function loadRemedialPoolSnapshotFromD1(db: D1Database): Promise<RemedialPoolSnapshot> {
+  const [rowsRes, purgeRes] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, batch_id, student_id, student_email, is_shared, is_unassigned, is_deleted, updated_at, payload_json
+         FROM remedial_directives
+         ORDER BY updated_at DESC
+         LIMIT 1000`
+      )
+      .all<RemedialPoolSnapshot["rows"][number]>(),
+    db.prepare("SELECT scope_key, purged_before_at FROM remedial_purges").all<{
+      scope_key: string;
+      purged_before_at: string;
+    }>(),
+  ]);
 
   const purgedBeforeByScope: Record<string, string> = {};
   for (const p of purgeRes.results || []) {
     purgedBeforeByScope[p.scope_key] = p.purged_before_at;
   }
 
+  return {
+    rows: rowsRes.results || [],
+    purgedBeforeByScope,
+  };
+}
+
+export function filterRemedialPoolForStudent(
+  snapshot: RemedialPoolSnapshot,
+  options: { batchIds: string[]; studentId?: string; studentEmail?: string }
+): {
+  directives: StoredDirectivePayload[];
+  deletedIds: string[];
+  purgedBeforeByScope: Record<string, string>;
+} {
   const cleanBatchSet = new Set(options.batchIds.map((b) => b.trim()).filter(Boolean));
   const normUid = (options.studentId || "").trim();
   const normEmail = (options.studentEmail || "").trim().toLowerCase();
@@ -156,7 +170,7 @@ export async function listStudentDirectives(
   const directives: StoredDirectivePayload[] = [];
   const deletedIds: string[] = [];
 
-  for (const row of rowsRes.results || []) {
+  for (const row of snapshot.rows || []) {
     if (row.is_deleted === 1) {
       deletedIds.push(row.id);
       continue;
@@ -180,7 +194,19 @@ export async function listStudentDirectives(
     }
   }
 
-  return { directives, deletedIds, purgedBeforeByScope };
+  return { directives, deletedIds, purgedBeforeByScope: snapshot.purgedBeforeByScope || {} };
+}
+
+export async function listStudentDirectives(
+  db: D1Database,
+  options: { batchIds: string[]; studentId?: string; studentEmail?: string }
+): Promise<{
+  directives: StoredDirectivePayload[];
+  deletedIds: string[];
+  purgedBeforeByScope: Record<string, string>;
+}> {
+  const snapshot = await loadRemedialPoolSnapshotFromD1(db);
+  return filterRemedialPoolForStudent(snapshot, options);
 }
 
 export async function upsertDirective(
@@ -496,25 +522,34 @@ export async function getEnrollmentsForUser(
   const cleanPhone = (options.phone || "").trim().toLowerCase();
   if (!cleanEmail && !cleanPhone) return { batchIds: [], enrollments: [] };
 
-  const clauses: string[] = [];
+  // Use exact indexed columns (idx_enrollments_email / idx_enrollments_phone) instead of
+  // LOWER(...) OR (...) which forces a full table scan on SQLite/D1 as rosters grow.
+  const subQueries: string[] = [];
   const params: unknown[] = [];
   if (cleanEmail) {
-    clauses.push("LOWER(student_email) = ?");
-    params.push(cleanEmail);
-  }
-  if (cleanPhone) {
-    clauses.push("LOWER(student_phone) = ?");
-    params.push(cleanPhone);
-  }
-
-  const rowsRes = await db
-    .prepare(
+    subQueries.push(
       `SELECT id, batch_id, batch_title, workspace_id, user_id, student_name,
               student_email, student_phone, enrolled_at, expires_at, status, updated_at
        FROM batch_enrollments
-       WHERE status = 'active' AND (${clauses.join(" OR ")})
+       WHERE student_email = ? AND status = 'active'
        LIMIT 100`
-    )
+    );
+    params.push(cleanEmail);
+  }
+  if (cleanPhone) {
+    subQueries.push(
+      `SELECT id, batch_id, batch_title, workspace_id, user_id, student_name,
+              student_email, student_phone, enrolled_at, expires_at, status, updated_at
+       FROM batch_enrollments
+       WHERE student_phone = ? AND status = 'active'
+       LIMIT 100`
+    );
+    params.push(cleanPhone);
+  }
+
+  const sql = subQueries.length > 1 ? subQueries.join(" UNION ") : subQueries[0];
+  const rowsRes = await db
+    .prepare(sql)
     .bind(...params)
     .all<{
       id: string;

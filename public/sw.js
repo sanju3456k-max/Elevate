@@ -1,5 +1,6 @@
 // Service Worker for Elevate Math Practice PWA (WebAPK Compliant)
-const CACHE_NAME = 'elevate-pwa-v20';
+const CACHE_NAME = 'elevate-pwa-v21';
+const THUMB_CACHE_NAME = 'elevate-thumb-cache-v1';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -38,13 +39,13 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate: Clean up previous cache versions & claim all clients
+// Activate: Clean up previous cache versions (preserve immutable thumbnail store) & claim all clients
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (key !== CACHE_NAME && key !== THUMB_CACHE_NAME) {
             return caches.delete(key);
           }
         })
@@ -59,6 +60,22 @@ self.addEventListener('fetch', (event) => {
 
   // Skip non-GET and cross-origin extension requests
   if (request.method !== 'GET' || !request.url.startsWith('http')) {
+    return;
+  }
+
+  // Persistent Cache-First for immutable lecture thumbnails (/api/live/thumb?t=...)
+  if (request.url.includes('/api/live/thumb')) {
+    event.respondWith(
+      caches.open(THUMB_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const networkResponse = await fetch(request);
+        if (networkResponse && networkResponse.ok) {
+          cache.put(request, networkResponse.clone()).catch(() => {});
+        }
+        return networkResponse;
+      })
+    );
     return;
   }
 

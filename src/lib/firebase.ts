@@ -3112,16 +3112,19 @@ export function subscribeToTestLeaderboard(
     };
 
     const pullCf = async (): Promise<boolean> => {
-      const [canonRes, rawRes] = await Promise.all([
-        cfFetchLeaderboardSummary(canonicalId, 100),
-        rawSafeId && rawSafeId !== canonicalId ? cfFetchLeaderboardSummary(rawSafeId, 100) : Promise.resolve(null),
-      ]);
+      const canonRes = await cfFetchLeaderboardSummary(canonicalId, 100);
       if (cancelled) return true;
-      const combined = [...(canonRes?.entries || []), ...(rawRes?.entries || [])];
-      if (combined.length > 0) {
-        const totalCount = Math.max(canonRes?.totalParticipants || 0, rawRes?.totalParticipants || 0, combined.length);
-        emitSummaryFromCf(combined, totalCount);
+      if (canonRes?.entries?.length) {
+        emitSummaryFromCf(canonRes.entries, Math.max(canonRes.totalParticipants || 0, canonRes.entries.length));
         return true;
+      }
+      if (rawSafeId && rawSafeId !== canonicalId) {
+        const rawRes = await cfFetchLeaderboardSummary(rawSafeId, 100);
+        if (cancelled) return true;
+        if (rawRes?.entries?.length) {
+          emitSummaryFromCf(rawRes.entries, Math.max(rawRes.totalParticipants || 0, rawRes.entries.length));
+          return true;
+        }
       }
       return false;
     };
@@ -3559,19 +3562,18 @@ export async function fetchTestLeaderboard(
 
   if (isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
     try {
-      const [cfCanon, cfRaw] = await Promise.all([
-        cfFetchLeaderboardSummary(canonicalId, 100),
-        rawSafeId && rawSafeId !== canonicalId ? cfFetchLeaderboardSummary(rawSafeId, 100) : Promise.resolve(null),
-      ]);
-      const cfList = [...(cfCanon?.entries || []), ...(cfRaw?.entries || [])];
-      if (cfList.length > 0) {
-        cloudEntries.push(...cfList);
-        totalParticipantsFromBucket = Math.max(
-          cfCanon?.totalParticipants || 0,
-          cfRaw?.totalParticipants || 0,
-          cfList.length
-        );
+      const cfCanon = await cfFetchLeaderboardSummary(canonicalId, 100);
+      if (cfCanon?.entries?.length) {
+        cloudEntries.push(...cfCanon.entries);
+        totalParticipantsFromBucket = Math.max(cfCanon.totalParticipants || 0, cfCanon.entries.length);
         loadedFromBucket = true;
+      } else if (rawSafeId && rawSafeId !== canonicalId) {
+        const cfRaw = await cfFetchLeaderboardSummary(rawSafeId, 100);
+        if (cfRaw?.entries?.length) {
+          cloudEntries.push(...cfRaw.entries);
+          totalParticipantsFromBucket = Math.max(cfRaw.totalParticipants || 0, cfRaw.entries.length);
+          loadedFromBucket = true;
+        }
       }
     } catch {}
   }

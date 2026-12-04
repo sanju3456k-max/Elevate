@@ -828,7 +828,7 @@ export const TestList: React.FC<TestListProps> = ({
           variants={studioStaggerContainer}
           initial="initial"
           animate="animate"
-          className="grid grid-cols-1 responsive-tablet-tests-grid gap-2.5 sm:gap-3"
+          className="grid grid-cols-1 responsive-tablet-tests-grid test-library-grid gap-2.5 sm:gap-3"
         >
           {filteredTests.map((test, index) => (
             <M3TestCard

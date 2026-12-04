@@ -26,6 +26,7 @@ android/keystore.properties
 dist-tenants/
 android/app/src/*/assets/public/
 .wrangler/
+.sim-cache/
 
 # Single-file white-label client specs (contain API keys/signing/secrets)
 white-label-specs/*.institute.json

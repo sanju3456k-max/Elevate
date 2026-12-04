@@ -224,8 +224,16 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
   });
   const hasBatchLectureAccess = selectedBatchId ? (isEnrolled(selectedBatchId) || isGuestAllowedForBatch(selectedBatchId)) : false;
 
+  // Progressive lecture list pagination for large 300+ video batches
+  const BATCH_LECTURE_PAGE_SIZE = 12;
+  const [visibleLectureCount, setVisibleLectureCount] = useState(BATCH_LECTURE_PAGE_SIZE);
+
   // Selected Folder (null = Root level of the batch)
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(initialChapterId || null);
+
+  useEffect(() => {
+    setVisibleLectureCount(BATCH_LECTURE_PAGE_SIZE);
+  }, [selectedBatchId, selectedChapterId]);
 
   // Selected Lecture (for video player)
   const [selectedLectureId, setSelectedLectureId] = useState<string | null>(initialLectureId || null);
@@ -1920,7 +1928,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                 )
               ) : (
                 <div className={`${isNativeAndroidApp ? '' : 'md:divide-y'} divide-slate-100 dark:divide-zinc-800/80 bg-transparent rounded-2xl`}>
-                  {folderLectures.map((lec, lecIdx) => (
+                  {folderLectures.slice(0, visibleLectureCount).map((lec, lecIdx) => (
                     <div
                       key={lec.id}
                       onClick={() => goToLectureView(lec.id)}
@@ -1932,7 +1940,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                           <img
                             src={getLectureThumbnailUrl(lec)}
                             alt={lec.title}
-                            loading={lecIdx >= 8 ? 'lazy' : 'eager'}
+                            loading={lecIdx >= 4 ? 'lazy' : 'eager'}
                             decoding="async"
                             className="w-full h-full object-cover"
                             onError={(e) => {
@@ -2068,6 +2076,17 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                     )}
                     </div>
                   ))}
+                  {folderLectures.length > visibleLectureCount && (
+                    <div className="pt-3 pb-1 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLectureCount((prev) => prev + BATCH_LECTURE_PAGE_SIZE)}
+                        className="px-4 py-2 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 border-0 cursor-pointer transition-colors"
+                      >
+                        Show more lectures ({folderLectures.length - visibleLectureCount} remaining)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

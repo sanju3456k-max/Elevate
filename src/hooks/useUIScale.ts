@@ -23,16 +23,27 @@ const ANDROID_APK_SCALE_FACTORS: Record<UiDensity, number> = {
 };
 
 /**
- * On Web App, the previous comfortable view (1.08) becomes the compact baseline,
- * while standard (1.16) and comfortable (1.24) scale cleanly for desktop/web readability.
+ * On Mobile Web (<768px), preserve the touch-friendly 1.08 / 1.16 / 1.24 scale factors.
+ * On Desktop Web (>=768px), keep native 100% desktop proportions (0.92 / 1.0 / 1.08) so layouts don't look zoomed in.
  */
-const WEB_SCALE_FACTORS: Record<UiDensity, number> = {
+const WEB_MOBILE_SCALE_FACTORS: Record<UiDensity, number> = {
   compact: 1.08,
   standard: 1.16,
   comfortable: 1.24,
 };
 
+const WEB_DESKTOP_SCALE_FACTORS: Record<UiDensity, number> = {
+  compact: 0.92,
+  standard: 1.0,
+  comfortable: 1.08,
+};
+
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+export function isDesktopWebViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth >= 768;
+}
 
 function normalizeDensity(val: string | null | undefined): UiDensity {
   if (!val) return 'standard';
@@ -44,9 +55,14 @@ function normalizeDensity(val: string | null | undefined): UiDensity {
 
 export function getDensityScaleFactor(
   density: UiDensity,
-  isNative: boolean = isNativeAndroid()
+  isNative: boolean = isNativeAndroid(),
+  isDesktopWeb: boolean = isDesktopWebViewport()
 ): number {
-  const table = isNative ? ANDROID_APK_SCALE_FACTORS : WEB_SCALE_FACTORS;
+  const table = isNative
+    ? ANDROID_APK_SCALE_FACTORS
+    : isDesktopWeb
+      ? WEB_DESKTOP_SCALE_FACTORS
+      : WEB_MOBILE_SCALE_FACTORS;
   return table[density] ?? table.standard;
 }
 
@@ -61,16 +77,31 @@ export function useUIScale() {
     }
   });
 
+  const [isDesktopWeb, setIsDesktopWeb] = useState<boolean>(() => isDesktopWebViewport());
+
   const [scaleConfig, setScaleConfig] = useState<UIScaleConfig>(() => ({
-    appZoom: Math.round(getDensityScaleFactor(scale) * 100),
+    appZoom: Math.round(getDensityScaleFactor(scale, isNativeAndroid(), isDesktopWeb) * 100),
   }));
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const syncViewport = () => setIsDesktopWeb(mq.matches);
+    syncViewport();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', syncViewport);
+      return () => mq.removeEventListener('change', syncViewport);
+    }
+    mq.addListener(syncViewport);
+    return () => mq.removeListener(syncViewport);
+  }, []);
 
   // Apply density & font scaling to root document before paint
   useIsomorphicLayoutEffect(() => {
     try {
       if (typeof document === 'undefined') return;
       const isNative = isNativeAndroid();
-      const factor = getDensityScaleFactor(scale, isNative);
+      const factor = getDensityScaleFactor(scale, isNative, isDesktopWeb);
       const root = document.documentElement;
 
       // Update HTML root attributes and styles (platform-scoped so Android APK remains untouched)
@@ -96,18 +127,18 @@ export function useUIScale() {
       secureStorage.setItem(LOCAL_STORAGE_UI_SCALE_KEY, scale);
 
       // Dispatch custom event for any listening subcomponents
-      window.dispatchEvent(new CustomEvent('ui-scale-changed', { detail: { scale, factor, isNative } }));
+      window.dispatchEvent(new CustomEvent('ui-scale-changed', { detail: { scale, factor, isNative, isDesktopWeb } }));
     } catch (e) {
       console.warn('Could not apply UI scale:', e);
     }
-  }, [scale]);
+  }, [scale, isDesktopWeb]);
 
   const setScale = useCallback((newScale: UiScale | string) => {
     const normalized = normalizeDensity(newScale);
     setScaleState(normalized);
-    const factor = getDensityScaleFactor(normalized);
+    const factor = getDensityScaleFactor(normalized, isNativeAndroid(), isDesktopWeb);
     setScaleConfig({ appZoom: Math.round(factor * 100) });
-  }, []);
+  }, [isDesktopWeb]);
 
   const updateScaleConfig = useCallback((updates: Partial<UIScaleConfig>) => {
     setScaleConfig((prev) => ({ ...prev, ...updates }));

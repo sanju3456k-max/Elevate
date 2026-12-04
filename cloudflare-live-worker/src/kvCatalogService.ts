@@ -7,6 +7,8 @@ export const CATALOG_KV_KEYS = {
   storefront: (instituteId: string) => `storefront:${instituteId}`,
   announcements: "catalog:announcements:global",
   bootstrapPublic: "bootstrap:public",
+  remedialPool: "remedial:student_pool:v1",
+  liveHasActive: (instituteId: string) => `live:has_active:${instituteId || "elevate"}`,
 } as const;
 
 // 18 MiB default safe ceiling per KV key (~7 MiB headroom under Cloudflare KV's 25 MiB hard cap)
@@ -315,7 +317,7 @@ export async function serveKvBackedJson(options: {
     status: 200,
     headers: {
       "Content-Type": "application/json",
-      "Cache-Control": `public, max-age=${edgeMaxAgeSeconds}`,
+      "Cache-Control": `public, max-age=${edgeMaxAgeSeconds}, stale-while-revalidate=600`,
       "X-Elevate-Cache": cacheSource,
       ...corsHeaders,
     },

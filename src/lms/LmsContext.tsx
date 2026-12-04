@@ -2849,19 +2849,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return run;
   }, []);
 
+  const hasActiveLiveClass = liveClasses.length > 0;
+
   useEffect(() => {
-    let ws: WebSocket | null = null;
     let isMounted = true;
+    const LIVE_POLL_INTERVAL_MS = 600_000;
+    const POLL_COORD_KEY = 'elevate_live_poll_last_ts';
 
     const initialFetchTimer = setTimeout(() => {
-      if (isMounted) void refreshLiveClasses(false);
+      if (!isMounted) return;
+      try {
+        const lastRaw = localStorage.getItem(POLL_COORD_KEY);
+        if (lastRaw && Date.now() - Number(lastRaw) < 120_000) {
+          return;
+        }
+        localStorage.setItem(POLL_COORD_KEY, String(Date.now()));
+      } catch {}
+      void refreshLiveClasses(false);
     }, 350);
 
     const timer = setInterval(() => {
-      if (ws && ws.readyState === WebSocket.OPEN) return;
+      if (hasActiveLiveClass) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const lastRaw = localStorage.getItem(POLL_COORD_KEY);
+        if (lastRaw && Date.now() - Number(lastRaw) < LIVE_POLL_INTERVAL_MS - 15_000) {
+          return;
+        }
+        localStorage.setItem(POLL_COORD_KEY, String(Date.now()));
+      } catch {}
       void refreshLiveClasses(true);
-    }, 120_000);
+    }, LIVE_POLL_INTERVAL_MS);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(initialFetchTimer);
+      clearInterval(timer);
+    };
+  }, [refreshLiveClasses, hasActiveLiveClass, user.id, user.role]);
+
+  // Connect persistent LIVE_DIRECTORY Durable Object WebSocket only when a live class is
+  // actively running (or user is admin) to eliminate thousands of idle DO connections/day.
+  useEffect(() => {
+    const connectWsIfLiveActive = user.role === 'admin' || liveClasses.length > 0;
+    if (!connectWsIfLiveActive) return;
+
+    let ws: WebSocket | null = null;
+    let isMounted = true;
 
     const connectWs = async () => {
       try {
@@ -2903,12 +2937,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       isMounted = false;
-      clearTimeout(initialFetchTimer);
       clearTimeout(wsSettleTimer);
-      clearInterval(timer);
       if (ws && ws.readyState <= 1) ws.close();
     };
-  }, [refreshLiveClasses, user.id, user.role]);
+  }, [refreshLiveClasses, liveClasses.length, user.id, user.role]);
 
   const startLiveClass = async (params: {
     title: string;
