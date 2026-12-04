@@ -41,6 +41,7 @@ import {
   upsertPublicConfigToD1,
   getBatchCurriculumFromD1,
   upsertBatchCurriculumToD1,
+  upsertBatchDirectoryToD1,
   listBatchManifestSummariesFromD1,
 } from "./catalogD1Service";
 import {
@@ -64,6 +65,11 @@ import {
   recordAppsScriptAudit,
   verifyAndDecryptBridgeEnvelope,
 } from "./appsScriptBridge";
+import {
+  getOrBuildWorkspaceDigest,
+  invalidateElevateAiDigest,
+  runElevateAiQuery,
+} from "./elevateAiService";
 
 export { TestLeaderboardDO };
 
@@ -80,6 +86,7 @@ export interface Env {
   APPS_SCRIPT_HMAC_SECRET?: string;
   APPS_SCRIPT_ENC_KEY?: string;
   APPS_SCRIPT_WEBHOOK_URL?: string;
+  GEMINI_API_KEY?: string;
 }
 
 export interface LiveSessionRecord {
@@ -1045,15 +1052,15 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     // Stateless Google Drive PDF/document proxy (zero Durable Object usage)
     if (pathname === "/api/live/doc" && request.method === "GET") {
       const token = (url.searchParams.get("t") || "").trim();
-      if (!token) return jsonResponse({ error: "Missing token." }, 400);
+      if (!token) return jsonResponse({ error: "Missing token." }, 400, corsHeaders);
       const fileId = (token.startsWith("enc_v2:") ? await decryptLiveVideoPayload(token) : token).trim();
       if (!/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
-        return jsonResponse({ error: "Invalid document token." }, 404);
+        return jsonResponse({ error: "Invalid document token." }, 404, corsHeaders);
       }
       const ucUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
       let docRes = await fetch(ucUrl, { redirect: "follow" });
       if (!docRes.ok) {
-        return jsonResponse({ error: "Upstream document unavailable." }, 502);
+        return jsonResponse({ error: "Upstream document unavailable." }, 502, corsHeaders);
       }
       const ct = (docRes.headers.get("Content-Type") || "").toLowerCase();
       if (ct.includes("text/html")) {
@@ -1075,7 +1082,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
           const confirmUrl = `${baseAction}${baseAction.includes("?") ? "&" : "?"}${params.toString()}`;
           docRes = await fetch(confirmUrl, { redirect: "follow" });
         } else {
-          return jsonResponse({ error: "Document requires authentication or is not public." }, 403);
+          return jsonResponse({ error: "Document requires authentication or is not public." }, 403, corsHeaders);
         }
       }
       return new Response(docRes.body, {
@@ -1083,7 +1090,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         headers: {
           "Content-Type": docRes.headers.get("Content-Type") || "application/pdf",
           "Cache-Control": "public, max-age=86400",
-          ...CORS_HEADERS,
+          ...corsHeaders,
         },
       });
     }
@@ -1147,15 +1154,15 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         : String(body.youtubeUrl || "");
       const videoId = extractYouTubeId(rawInput);
       if (!videoId) {
-        return jsonResponse({ error: "Invalid YouTube stream URL or Video ID." }, 400);
+        return jsonResponse({ error: "Invalid YouTube stream URL or Video ID." }, 400, corsHeaders);
       }
       const title = String(body.title || "").trim();
       if (!title) {
-        return jsonResponse({ error: "Live class title is required." }, 400);
+        return jsonResponse({ error: "Live class title is required." }, 400, corsHeaders);
       }
       const batchIds = Array.isArray(body.batchIds) ? body.batchIds.map(String) : [];
       if (batchIds.length === 0) {
-        return jsonResponse({ error: "Select at least one target batch." }, 400);
+        return jsonResponse({ error: "Select at least one target batch." }, 400, corsHeaders);
       }
 
       const rawTargets = body.targetChapterIds;
@@ -1221,7 +1228,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         ...cacheDeletes,
       ]).catch(() => {});
 
-      return jsonResponse({ liveClass: sanitizeSession(session) }, 201);
+      return jsonResponse({ liveClass: sanitizeSession(session) }, 201, corsHeaders);
     }
 
     const thumbMatch = pathname.match(/^\/api\/live\/([^/]+)\/thumbnail$/);
@@ -2260,10 +2267,39 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       await Promise.all([
         kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.curriculum(batchId, false), saved),
         kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.curriculum(batchId, true)),
+        invalidateElevateAiDigest(env.ELEVATE_CATALOG_KV, body?.workspaceId || undefined),
         edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=0`, { method: "GET" })),
         edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=1`, { method: "GET" })),
       ]).catch(() => {});
       return jsonResponse({ ok: true, curriculum: saved }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/catalog/batches/directory" && request.method === "PUT") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        batches?: Array<{ id?: string; title?: string; workspaceId?: string }>;
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      const entries = Array.isArray(body?.batches)
+        ? body!.batches.map((b) => ({
+            id: String(b?.id || "").trim(),
+            title: String(b?.title || "").trim(),
+            workspaceId: String(b?.workspaceId || body?.workspaceId || "primary").trim(),
+          }))
+        : [];
+      const saved = await upsertBatchDirectoryToD1(env.ELEVATE_DB, entries);
+      await invalidateElevateAiDigest(env.ELEVATE_CATALOG_KV, body?.workspaceId || undefined);
+      return jsonResponse({ ok: true, ...saved }, 200, corsHeaders);
     }
 
     if (pathname === "/api/admin/announcements" && request.method === "PUT") {
@@ -2356,7 +2392,12 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         result = catalog || { tests: [], updatedAt: "" };
       } else if (action === "pull_batch_catalogs") {
         const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : undefined;
-        const batches = await listBatchManifestSummariesFromD1(env.ELEVATE_DB, workspaceId);
+        const catalog = await getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV).catch(() => null);
+        const batches = await listBatchManifestSummariesFromD1(
+          env.ELEVATE_DB,
+          workspaceId,
+          (catalog?.tests as Record<string, Record<string, unknown>> | undefined) || null
+        );
         result = { count: batches.length, batches };
       } else if (action === "pull_leaderboard") {
         const canonicalId = String(params.canonicalId || "").trim().slice(0, 180);
@@ -2562,6 +2603,96 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       });
 
       return jsonResponse({ ok: true, receipt: decryptedReceipt }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/elevate-ai/digest" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const workspaceId = url.searchParams.get("workspaceId") || "primary";
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      const fresh = url.searchParams.get("fresh") === "1" || url.searchParams.get("fresh") === "true";
+      const res = await getOrBuildWorkspaceDigest(env, workspaceId, { fresh });
+      return jsonResponse(
+        {
+          ok: true,
+          digest: res.digest,
+          hasWorkerGeminiKey: Boolean(env.GEMINI_API_KEY),
+          telemetry: {
+            d1Reads: res.d1Reads,
+            kvReads: res.kvReads,
+            doCalls: res.doCalls,
+            digestCacheHit: res.cacheHit,
+          },
+        },
+        200,
+        corsHeaders
+      );
+    }
+
+    if (pathname === "/api/admin/elevate-ai/query" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        prompt?: string;
+        history?: Array<{ role: "user" | "assistant"; text: string }>;
+        clientContext?: Record<string, unknown>;
+        preloadedCohorts?: Record<string, LeaderboardEntryRecord[]>;
+        modelTier?: "lite" | "deep";
+        clientGeminiKey?: string;
+        freshDigest?: boolean;
+      } | null;
+
+      const workspaceId = String(body?.workspaceId || url.searchParams.get("workspaceId") || "primary").trim();
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      const prompt = String(body?.prompt || "").trim();
+      if (!prompt) {
+        return jsonResponse({ error: "Prompt is required." }, 400, corsHeaders);
+      }
+
+      const aiRes = await runElevateAiQuery(env, {
+        workspaceId,
+        prompt,
+        history: Array.isArray(body?.history) ? body!.history : undefined,
+        clientContext: body?.clientContext,
+        preloadedCohorts: body?.preloadedCohorts,
+        modelTier: body?.modelTier === "deep" ? "deep" : "lite",
+        clientGeminiKey: body?.clientGeminiKey,
+        freshDigest: Boolean(body?.freshDigest),
+      });
+
+      if (!aiRes.ok) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: aiRes.error || "Elevate AI query failed.",
+            digest: aiRes.digest,
+            telemetry: aiRes.telemetry,
+          },
+          aiRes.status || 500,
+          corsHeaders
+        );
+      }
+
+      return jsonResponse(aiRes, 200, corsHeaders);
     }
 
     return jsonResponse({ error: "Not found" }, 404, corsHeaders);

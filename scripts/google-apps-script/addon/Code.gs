@@ -333,19 +333,45 @@ function addonLoadBatchCatalogs() {
   var batches = Array.isArray(batchData.batches) ? batchData.batches : [];
   var pubTests = addonNormalizeTestsList_(publishedData.tests);
 
+  var batchById = {};
+  for (var b = 0; b < batches.length; b++) {
+    batches[b].tests = Array.isArray(batches[b].tests) ? batches[b].tests : [];
+    batchById[batches[b].batchId] = batches[b];
+  }
+
+  var projectedPubTests = pubTests.map(function (t) {
+    var rev = Math.max(1, Number(t.paperRevision || 1) || 1);
+    var tid = String(t.id || '');
+    var canonicalId = rev > 1 ? tid + '__r' + rev : tid;
+    var item = {
+      id: tid,
+      canonicalId: canonicalId,
+      batchId: String(t.batchId || '').trim(),
+      title: String(t.title || 'Untitled Test'),
+      topic: String(t.topic || t.category || ''),
+      questionsCount: Array.isArray(t.questions) ? t.questions.length : Number(t.questionCount || 0) || 0,
+    };
+    if (item.batchId && batchById[item.batchId]) {
+      var targetList = batchById[item.batchId].tests;
+      var exists = false;
+      for (var k = 0; k < targetList.length; k++) {
+        if (targetList[k].canonicalId === item.canonicalId) {
+          exists = true;
+          break;
+        }
+      }
+      if (!exists) targetList.push(item);
+    }
+    return item;
+  });
+
+  batches.sort(function (a, c) {
+    return (c.tests ? c.tests.length : 0) - (a.tests ? a.tests.length : 0);
+  });
+
   return {
     batches: batches,
-    publishedTests: pubTests.map(function (t) {
-      var rev = Math.max(1, Number(t.paperRevision || 1) || 1);
-      var tid = String(t.id || '');
-      return {
-        id: tid,
-        canonicalId: rev > 1 ? tid + '__r' + rev : tid,
-        title: String(t.title || 'Untitled Test'),
-        topic: String(t.topic || t.category || ''),
-        questionsCount: Array.isArray(t.questions) ? t.questions.length : Number(t.questionCount || 0) || 0,
-      };
-    }),
+    publishedTests: projectedPubTests,
   };
 }
 

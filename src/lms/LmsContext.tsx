@@ -3017,6 +3017,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }).catch(() => {});
       return { success: true, liveClass: data.liveClass as LiveClassSession };
     } catch (err: any) {
+      // Recover gracefully if server started the stream (e.g. mobile network switch or response header error)
+      try {
+        const baseUrl = getLiveApiBaseUrl();
+        const idToken =
+          auth.currentUser && !auth.currentUser.isAnonymous
+            ? await auth.currentUser.getIdToken().catch(() => null)
+            : null;
+        const verifyRes = await fetch(
+          `${baseUrl}/api/live/active?instituteId=${encodeURIComponent(getActiveAppInstituteIdOrPrimary())}&role=admin&batchIds=`,
+          { headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined }
+        ).catch(() => null);
+        if (verifyRes && verifyRes.ok) {
+          const verifyJson = await verifyRes.json().catch(() => ({}));
+          const activeList: LiveClassSession[] = Array.isArray(verifyJson?.liveClasses) ? verifyJson.liveClasses : [];
+          const startedMatch = activeList.find(
+            (lc) => lc.isLive && lc.title.trim() === params.title.trim()
+          );
+          if (startedMatch) {
+            await refreshLiveClasses(true);
+            const targetBatches = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds : undefined;
+            triggerAdminPushBroadcast({
+              title: `🔴 LIVE NOW: ${params.title}`,
+              body: params.description || `${params.instructorName || 'Faculty'} started a live class.`,
+              batchId: targetBatches?.[0],
+              batchIds: targetBatches,
+              data: {
+                actionTab: 'live-classes',
+                ...(targetBatches?.[0] ? { batchId: targetBatches[0] } : {}),
+                tagId: `notif-ann-live_ann_${startedMatch.id}`,
+              },
+            }).catch(() => {});
+            return { success: true, liveClass: startedMatch };
+          }
+        }
+      } catch {}
       const base = getLiveApiBaseUrl() || 'localhost:3000';
       return {
         success: false,

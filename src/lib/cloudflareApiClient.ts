@@ -977,6 +977,50 @@ export async function cfGetAppsScriptBridgeStatus(workspaceId?: string): Promise
   };
 }
 
+let lastBatchDirectorySignature = '';
+
+export async function cfSaveBatchDirectory(
+  batches: Array<{ id: string; title: string; workspaceId?: string }>,
+  workspaceId = 'primary',
+  force = false
+): Promise<boolean> {
+  const normalized = batches
+    .filter((b) => b?.id && b?.title && b.title.trim() !== 'Batch')
+    .map((b) => ({
+      id: String(b.id).trim(),
+      title: String(b.title).trim(),
+      workspaceId: String(b.workspaceId || workspaceId || 'primary').trim() || 'primary',
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  if (normalized.length === 0) return false;
+
+  const sig = normalized.map((b) => `${b.workspaceId}:${b.id}=${b.title}`).join('|');
+  const storageKey = `elevate_cf_batch_dir_sig_v1_${workspaceId}`;
+  if (!force) {
+    if (lastBatchDirectorySignature === sig) return true;
+    try {
+      if (secureStorage.getItem(storageKey) === sig) {
+        lastBatchDirectorySignature = sig;
+        return true;
+      }
+    } catch {}
+  }
+
+  const res = await cfRequest(
+    '/api/admin/catalog/batches/directory',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ workspaceId, batches: normalized }),
+    },
+    { requireAuth: true }
+  );
+  if (res.ok) {
+    lastBatchDirectorySignature = sig;
+    try { secureStorage.setItem(storageKey, sig); } catch {}
+  }
+  return res.ok;
+}
+
 export async function cfPushToAppsScriptBridge(payload: {
   action: string;
   workspaceId?: string;
@@ -1008,6 +1052,151 @@ export async function cfPushToAppsScriptBridge(payload: {
     receipt: res.data?.receipt || null,
     error: res.data?.error || (!res.ok ? `Worker request failed (HTTP ${res.status || 'network'})` : undefined),
   };
+}
+
+export interface ElevateAiBatchDigestClient {
+  batchId: string;
+  title: string;
+  enrolledTotal: number;
+  enrolledActive: number;
+  testsCount: number;
+  chaptersCount?: number;
+  videosCount?: number;
+  totalDurationMinutes?: number;
+  pdfNotesCount?: number;
+  tests: Array<{ id: string; canonicalId: string; title: string; questionsCount: number }>;
+}
+
+export interface ElevateAiDigestResponse {
+  ok: boolean;
+  hasWorkerGeminiKey?: boolean;
+  digest?: {
+    workspaceId: string;
+    generatedAt: string;
+    batches: ElevateAiBatchDigestClient[];
+    totalEnrolledStudents: number;
+    totalPublishedCatalogTests: number;
+    remedialSummary: {
+      activeDirectives: number;
+      unassignedDirectives: number;
+    };
+    liveSessionsActive: number;
+    liveSessions: Array<{ id: string; title: string; batchIds: string[]; startedAt: string }>;
+    appsScriptConfigured: boolean;
+    recentBridgeAudits: Array<{ action: string; status: string; createdAt: string }>;
+  };
+  telemetry?: {
+    d1Reads: number;
+    kvReads: number;
+    doCalls: number;
+    digestCacheHit: boolean;
+  };
+  error?: string;
+}
+
+export interface ElevateAiQueryResponse {
+  ok: boolean;
+  error?: string;
+  answer?: {
+    reply: string;
+    tables: Array<{ title: string; columns: string[]; rows: Array<Array<string | number>> }>;
+    charts: Array<{
+      title: string;
+      type: 'bar' | 'line';
+      xKey: string;
+      seriesKeys: string[];
+      data: Array<Record<string, string | number>>;
+    }>;
+    proposedActions: Array<{
+      type:
+        | 'enroll_student'
+        | 'revoke_enrollment'
+        | 'dispatch_remedial'
+        | 'toggle_test_publish'
+        | 'reset_device_lock'
+        | 'push_to_sheets';
+      title: string;
+      description: string;
+      params: Record<string, unknown>;
+    }>;
+  };
+  digest?: ElevateAiDigestResponse['digest'];
+  fetchedCohorts?: Record<string, { testTitle: string; entries: Array<Record<string, unknown>> }>;
+  telemetry?: {
+    d1Reads: number;
+    kvReads: number;
+    doCalls: number;
+    llmCalls: number;
+    promptTokens: number;
+    outputTokens: number;
+    digestCacheHit: boolean;
+    toolsExecuted: string[];
+    modelUsed: string;
+    latencyMs: number;
+  };
+}
+
+export async function cfFetchElevateAiDigest(
+  workspaceId = 'primary',
+  fresh = false
+): Promise<ElevateAiDigestResponse> {
+  const cacheKey = `elevate_ai_digest_cache_v1_${workspaceId}`;
+  if (!fresh) {
+    const cached = readLocalTtlCache<ElevateAiDigestResponse>(cacheKey, 120_000);
+    if (cached?.ok && cached.digest) {
+      return {
+        ...cached,
+        telemetry: { d1Reads: 0, kvReads: 0, doCalls: 0, digestCacheHit: true },
+      };
+    }
+  }
+
+  const res = await cfRequest<ElevateAiDigestResponse>(
+    `/api/admin/elevate-ai/digest?workspaceId=${encodeURIComponent(workspaceId)}&fresh=${fresh ? '1' : '0'}`,
+    { method: 'GET' },
+    { requireAuth: true, timeoutMs: 15000 }
+  );
+  if (res.ok && res.data?.ok && res.data.digest) {
+    writeLocalTtlCache(cacheKey, res.data);
+  }
+  return (
+    res.data || {
+      ok: false,
+      error: `Failed to fetch Elevate AI digest (HTTP ${res.status || 'network'})`,
+    }
+  );
+}
+
+export async function cfRunElevateAiQuery(payload: {
+  workspaceId: string;
+  prompt: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  clientContext?: Record<string, unknown>;
+  preloadedCohorts?: Record<string, unknown>;
+  modelTier?: 'lite' | 'deep';
+  clientGeminiKey?: string;
+  freshDigest?: boolean;
+}): Promise<ElevateAiQueryResponse> {
+  const res = await cfRequest<ElevateAiQueryResponse>(
+    '/api/admin/elevate-ai/query',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    { requireAuth: true, timeoutMs: 35000 }
+  );
+  if (res.ok && res.data?.ok && res.data.digest) {
+    writeLocalTtlCache(`elevate_ai_digest_cache_v1_${payload.workspaceId || 'primary'}`, {
+      ok: true,
+      digest: res.data.digest,
+    });
+  }
+  return (
+    res.data || {
+      ok: false,
+      error: `Elevate AI request failed (HTTP ${res.status || 'network'})`,
+    }
+  );
 }
 
 

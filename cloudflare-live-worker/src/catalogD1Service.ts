@@ -544,6 +544,64 @@ export async function upsertBatchCurriculumToD1(
   };
 }
 
+export interface BatchDirectoryEntry {
+  id: string;
+  title: string;
+  workspaceId?: string;
+}
+
+const BATCH_DIRECTORY_SCOPE = "batch_directory";
+
+export async function getBatchDirectoryFromD1(
+  db: BridgeD1Database
+): Promise<Record<string, BatchDirectoryEntry>> {
+  try {
+    const res = await db
+      .prepare("SELECT payload_json FROM public_config WHERE scope_key = ? LIMIT 1")
+      .bind(BATCH_DIRECTORY_SCOPE)
+      .all<{ payload_json?: string }>();
+    const raw = res?.results?.[0]?.payload_json;
+    if (!raw) return {};
+    const parsed = safeJsonParse<Record<string, BatchDirectoryEntry>>(raw, {});
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function upsertBatchDirectoryToD1(
+  db: D1Database,
+  entries: BatchDirectoryEntry[]
+): Promise<{ count: number; directory: Record<string, BatchDirectoryEntry> }> {
+  const existing = await getBatchDirectoryFromD1(db as unknown as BridgeD1Database);
+  const next: Record<string, BatchDirectoryEntry> = { ...existing };
+
+  for (const item of entries.slice(0, 500)) {
+    const id = String(item?.id || "").trim().slice(0, 128);
+    const title = String(item?.title || "").trim().slice(0, 200);
+    if (!id || !title || title === "Batch") continue;
+    next[id] = {
+      id,
+      title,
+      workspaceId: String(item?.workspaceId || "primary").trim().slice(0, 128) || "primary",
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO public_config (scope_key, payload_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(scope_key) DO UPDATE SET
+         payload_json = excluded.payload_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(BATCH_DIRECTORY_SCOPE, JSON.stringify(next), nowIso)
+    .run();
+
+  return { count: Object.keys(next).length, directory: next };
+}
+
 export interface BridgeBatchCatalogSummary {
   batchId: string;
   batchTitle?: string;
@@ -574,11 +632,12 @@ function matchesBridgeWorkspace(rowWorkspaceId: string, requestedWorkspaceId?: s
 
 /**
  * Lists lightweight batch + test metadata for the Google Sheets Editor Add-on sidebar,
- * stripping heavy question payloads while scoping cleanly by workspaceId.
+ * stripping heavy question payloads while merging titles and tests across all D1/KV sources.
  */
 export async function listBatchManifestSummariesFromD1(
   db: BridgeD1Database,
-  workspaceId?: string
+  workspaceId?: string,
+  extraPublishedTests?: Record<string, Record<string, unknown>> | Array<Record<string, unknown>> | null
 ): Promise<BridgeBatchCatalogSummary[]> {
   const manifestRes = await db
     .prepare(
@@ -594,54 +653,162 @@ export async function listBatchManifestSummariesFromD1(
       updated_at: string;
     }>();
 
+  const directoryMap = await getBatchDirectoryFromD1(db);
   const titleByBatchId = new Map<string, string>();
+  const discoveredBatches = new Map<string, { workspaceId: string; updatedAt: string }>();
+
+  Object.values(directoryMap).forEach((entry) => {
+    if (entry?.id && entry.title) {
+      titleByBatchId.set(entry.id, entry.title);
+      discoveredBatches.set(entry.id, {
+        workspaceId: entry.workspaceId || "primary",
+        updatedAt: "",
+      });
+    }
+  });
+
   try {
     const enrRes = await db
       .prepare(
-        `SELECT DISTINCT batch_id, batch_title
+        `SELECT DISTINCT batch_id, batch_title, workspace_id
          FROM batch_enrollments
          WHERE batch_title IS NOT NULL AND batch_title != ''
          LIMIT 200`
       )
-      .all<{ batch_id: string; batch_title: string }>();
+      .all<{ batch_id: string; batch_title: string; workspace_id?: string }>();
     for (const r of enrRes.results || []) {
-      if (r.batch_id && r.batch_title && !titleByBatchId.has(r.batch_id)) {
-        titleByBatchId.set(r.batch_id, r.batch_title);
+      if (!r.batch_id) continue;
+      const incomingTitle = String(r.batch_title || "").trim();
+      const existingTitle = titleByBatchId.get(r.batch_id);
+      if (incomingTitle && incomingTitle !== "Batch") {
+        if (!existingTitle || existingTitle === "Batch") {
+          titleByBatchId.set(r.batch_id, incomingTitle);
+        }
+      } else if (incomingTitle && !existingTitle) {
+        titleByBatchId.set(r.batch_id, incomingTitle);
+      }
+      if (!discoveredBatches.has(r.batch_id)) {
+        discoveredBatches.set(r.batch_id, { workspaceId: r.workspace_id || "primary", updatedAt: "" });
       }
     }
   } catch {
     // Non-fatal if batch_enrollments table has no title rows
   }
 
-  const summaries: BridgeBatchCatalogSummary[] = [];
+  try {
+    const currRes = await db
+      .prepare("SELECT batch_id, workspace_id, updated_at FROM batch_curriculum LIMIT 200")
+      .all<{ batch_id: string; workspace_id?: string; updated_at?: string }>();
+    for (const c of currRes.results || []) {
+      if (c.batch_id && !discoveredBatches.has(c.batch_id)) {
+        discoveredBatches.set(c.batch_id, {
+          workspaceId: c.workspace_id || "primary",
+          updatedAt: c.updated_at || "",
+        });
+      }
+    }
+  } catch {}
+
+  const batchTestsByBatchId = new Map<string, Record<string, unknown>[]>();
+  try {
+    const btRes = await db
+      .prepare("SELECT test_id, batch_id, workspace_id, payload_json, updated_at FROM batch_tests LIMIT 300")
+      .all<{ test_id: string; batch_id: string; workspace_id?: string; payload_json?: string; updated_at?: string }>();
+    for (const row of btRes.results || []) {
+      const bId = String(row.batch_id || "").trim();
+      if (!bId) continue;
+      if (!discoveredBatches.has(bId)) {
+        discoveredBatches.set(bId, { workspaceId: row.workspace_id || "primary", updatedAt: row.updated_at || "" });
+      }
+      const parsed = row.payload_json ? safeJsonParse<Record<string, unknown> | null>(row.payload_json, null) : null;
+      if (parsed && (parsed.id || row.test_id)) {
+        const list = batchTestsByBatchId.get(bId) || [];
+        list.push({ ...parsed, id: parsed.id || row.test_id });
+        batchTestsByBatchId.set(bId, list);
+      }
+    }
+  } catch {}
+
+  if (extraPublishedTests) {
+    const pubArray = Array.isArray(extraPublishedTests)
+      ? extraPublishedTests
+      : Object.values(extraPublishedTests || {});
+    for (const pt of pubArray) {
+      const bId = String(pt?.batchId || "").trim();
+      if (!bId || !pt?.id) continue;
+      const list = batchTestsByBatchId.get(bId) || [];
+      list.push(pt);
+      batchTestsByBatchId.set(bId, list);
+      const existingTitle = titleByBatchId.get(bId);
+      const ptBatchTitle = typeof pt?.batchTitle === "string" ? pt.batchTitle.trim() : "";
+      if (ptBatchTitle && ptBatchTitle !== "Batch" && (!existingTitle || existingTitle === "Batch")) {
+        titleByBatchId.set(bId, ptBatchTitle);
+      }
+      if (!discoveredBatches.has(bId)) {
+        discoveredBatches.set(bId, { workspaceId: String(pt?.workspaceId || "primary"), updatedAt: "" });
+      }
+    }
+  }
+
+  const projectTestSummary = (t: Record<string, unknown>) => {
+    const id = String(t?.id || t?.testId || "").trim();
+    if (!id) return null;
+    const paperRevision = Math.max(1, Number(t?.paperRevision || 1) || 1);
+    const canonicalId = paperRevision > 1 ? `${id}__r${paperRevision}` : id;
+    const questions = Array.isArray(t?.questions) ? t.questions : [];
+    return {
+      id,
+      canonicalId,
+      title: String(t?.title || "Untitled Test").trim(),
+      topic: String(t?.topic || t?.category || "").trim(),
+      questionsCount:
+        questions.length > 0
+          ? questions.length
+          : Number(t?.questionsCount || t?.questionCount || t?.totalQuestions || 0) || 0,
+      paperRevision,
+      timeLimitMinutes: Number(t?.timeLimitMinutes || t?.durationMinutes || t?.time || 0) || 0,
+    };
+  };
+
+  const manifestByBatch = new Map<string, { workspaceId: string; rawTests: Record<string, unknown>[]; updatedAt: string }>();
   for (const row of manifestRes.results || []) {
-    if (!matchesBridgeWorkspace(row.workspace_id, workspaceId)) continue;
     const rawTests = safeJsonParse<Record<string, unknown>[]>(row.tests_json, []);
-    const tests = (Array.isArray(rawTests) ? rawTests : [])
-      .map((t) => {
-        const id = String(t?.id || "").trim();
-        if (!id) return null;
-        const paperRevision = Math.max(1, Number(t?.paperRevision || 1) || 1);
-        const canonicalId = paperRevision > 1 ? `${id}__r${paperRevision}` : id;
-        const questions = Array.isArray(t?.questions) ? t.questions : [];
-        return {
-          id,
-          canonicalId,
-          title: String(t?.title || "Untitled Test").trim(),
-          topic: String(t?.topic || t?.category || "").trim(),
-          questionsCount: questions.length > 0 ? questions.length : Number(t?.questionCount || 0) || 0,
-          paperRevision,
-          timeLimitMinutes: Number(t?.timeLimitMinutes || 0) || 0,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+    manifestByBatch.set(row.batch_id, {
+      workspaceId: row.workspace_id || "primary",
+      rawTests: Array.isArray(rawTests) ? rawTests : [],
+      updatedAt: row.updated_at || "",
+    });
+    if (!discoveredBatches.has(row.batch_id)) {
+      discoveredBatches.set(row.batch_id, {
+        workspaceId: row.workspace_id || "primary",
+        updatedAt: row.updated_at || "",
+      });
+    }
+  }
+
+  const summaries: BridgeBatchCatalogSummary[] = [];
+  for (const [bId, meta] of discoveredBatches.entries()) {
+    const m = manifestByBatch.get(bId);
+    const effectiveWorkspace = m?.workspaceId || meta.workspaceId || "primary";
+    if (!matchesBridgeWorkspace(effectiveWorkspace, workspaceId)) continue;
+
+    const mergedRaw = [...(m?.rawTests || []), ...(batchTestsByBatchId.get(bId) || [])];
+    const seenCanon = new Set<string>();
+    const tests: BridgeBatchCatalogSummary["tests"] = [];
+    for (const raw of mergedRaw) {
+      const projected = projectTestSummary(raw);
+      if (projected && !seenCanon.has(projected.canonicalId)) {
+        seenCanon.add(projected.canonicalId);
+        tests.push(projected);
+      }
+    }
 
     summaries.push({
-      batchId: row.batch_id,
-      batchTitle: titleByBatchId.get(row.batch_id) || undefined,
-      workspaceId: row.workspace_id || "primary",
+      batchId: bId,
+      batchTitle: titleByBatchId.get(bId) || undefined,
+      workspaceId: effectiveWorkspace,
       tests,
-      updatedAt: row.updated_at,
+      updatedAt: m?.updatedAt || meta.updatedAt || "",
     });
   }
 

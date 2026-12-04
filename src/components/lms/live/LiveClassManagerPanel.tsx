@@ -114,6 +114,12 @@ export const LiveClassManagerPanel: React.FC<{
     }
   }, [batches, liveTargetBatchIds.length]);
 
+  useEffect(() => {
+    if (statusBanner?.type === 'error' && statusBanner.text.includes('Live server unreachable') && liveClasses.length > 0) {
+      setStatusBanner(null);
+    }
+  }, [liveClasses.length, statusBanner]);
+
   const applyDetectedLiveVideo = async (
     rawUrl: string,
     ytIdInput?: string | null,

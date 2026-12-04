@@ -5,6 +5,7 @@ import { setAppThemeColor } from '../lib/appThemeColor';
 import { secureStorage } from '../lib/secureStorage';
 import { McbUxAuditPanel } from './McbUxAuditPanel';
 import { MasterTeamAccessPanel } from './admin/MasterTeamAccessPanel';
+import { ElevateAiPage } from './admin/ElevateAiPage';
 import { InstituteAppStorePage } from './storefront/InstituteAppStorePage';
 import {
   STATIC_INSTITUTES_REGISTRY,
@@ -88,7 +89,11 @@ import {
   GoogleSheetsReportExportResult,
   LinkedTestSheetRecord,
 } from '../lib/googleSheetsReportService';
-import { cfPushToAppsScriptBridge } from '../lib/cloudflareApiClient';
+import {
+  isCloudflareApiConfigured,
+  cfPushToAppsScriptBridge,
+  cfSaveBatchDirectory,
+} from '../lib/cloudflareApiClient';
 import type { MathTest, TestAttempt, RemedialFilterType, AssignedRemedialTest } from '../types';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
 import { 
@@ -148,6 +153,7 @@ interface MasterConsoleViewProps {
 }
 
 export type MasterConsoleNavTab =
+  | 'elevate_ai'
   | 'roster'
   | 'remedial'
   | 'analytics'
@@ -198,6 +204,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   const {
     batches: allBatches,
     chapters,
+    lectures,
     batchTests,
     students,
     enrollments,
@@ -284,6 +291,18 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   }, [allBatches, activeWorkspace.id]);
 
   const workspaceBatchIdsKey = useMemo(() => batches.map((b) => b.id).join(','), [batches]);
+  const workspaceBatchDirKey = useMemo(
+    () => batches.map((b) => `${b.id}=${b.title || ''}`).sort().join('|'),
+    [batches]
+  );
+
+  useEffect(() => {
+    if (!workspaceBatchDirKey || !isCloudflareApiConfigured()) return;
+    void cfSaveBatchDirectory(
+      batches.map((b) => ({ id: b.id, title: b.title, workspaceId: (b as any).workspaceId || activeWorkspaceId })),
+      activeWorkspaceId
+    ).catch(() => {});
+  }, [workspaceBatchDirKey, activeWorkspaceId]);
 
   const workspaceTests = useMemo(() => {
     return tests.filter(
@@ -1614,6 +1633,16 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
     {
       groupLabel: 'Tests & Insights',
       items: [
+        {
+          id: 'elevate_ai',
+          label: 'Elevate AI',
+          mobileLabel: 'Elevate AI',
+          title: 'Elevate AI Command & Intelligence',
+          subtitle: 'Zero-Waste Cross-Database Command & Analytics',
+          icon: Sparkles,
+          iconColor: 'text-indigo-500',
+          badge: 'AI',
+        },
         {
           id: 'remedial',
           label: 'Adaptive Remedial',
@@ -4273,6 +4302,128 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                 })}
             </div>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'elevate_ai' && (
+        <div className="w-full h-full overflow-hidden px-0 sm:px-3 md:px-5 py-0 sm:py-3">
+          <ElevateAiPage
+            workspaceId={activeWorkspace.id}
+            workspaceName={activeWorkspace.name}
+            batches={batches}
+            batchTests={batchTests || []}
+            tests={workspaceTests}
+            chapters={chapters || []}
+            lectures={lectures || []}
+            loadCurriculumForBatch={loadCurriculumForBatch}
+            getEnrollmentsForBatch={getEnrollmentsForBatch}
+            cloudCohortAttemptsMap={cloudCohortAttemptsMap}
+            onMergeFetchedCohorts={(cohorts) => {
+              setCloudCohortAttemptsMap((prev) => {
+                const next = { ...prev };
+                for (const [cId, bundle] of Object.entries(cohorts || {})) {
+                  if (Array.isArray(bundle?.entries)) {
+                    next[cId] = bundle.entries as unknown as TestAttempt[];
+                  }
+                }
+                return next;
+              });
+            }}
+            pendingResetRequests={pendingResetRequests}
+            dispatchLedgerCount={dispatchLedger.length}
+            onPushTableToSheets={async (table) => {
+              const res = await cfPushToAppsScriptBridge({
+                action: 'sync_test_report',
+                workspaceId: activeWorkspace.id,
+                testId: `elevate_ai_${Date.now()}`,
+                data: {
+                  testTitle: table.title || 'Elevate AI Custom Report',
+                  batchTitle: activeWorkspace.name,
+                  headers: table.columns,
+                  rows: table.rows,
+                  generatedBy: currentUserEmail || MASTER_ADMIN_EMAIL,
+                },
+              });
+              return {
+                ok: res.ok,
+                message: res.ok
+                  ? `Sent "${table.title}" (${table.rows.length} rows) to Google Sheets.`
+                  : res.error || 'Failed to push report to Google Sheets.',
+              };
+            }}
+            onExecuteProposedAction={async (act) => {
+              const p = act.params || {};
+              if (act.type === 'enroll_student') {
+                const contact = String(p.contact || p.email || p.phone || '').trim();
+                const batchId = String(p.batchId || concreteBatchId).trim();
+                if (!contact || !batchId) {
+                  return { ok: false, message: 'Missing student contact or batchId.' };
+                }
+                const r = enrollStudentByContact({
+                  contact,
+                  batchId,
+                  name: typeof p.name === 'string' ? p.name : undefined,
+                  validityDays: typeof p.validityDays === 'number' ? p.validityDays : 365,
+                });
+                if (r.success) showNotification(r.message || 'Student enrolled via Elevate AI.', 'success');
+                return { ok: r.success, message: r.message || (r.success ? 'Enrolled.' : 'Failed.') };
+              }
+              if (act.type === 'revoke_enrollment') {
+                const target = String(p.userId || p.contact || p.email || '').trim();
+                const batchId = String(p.batchId || concreteBatchId).trim();
+                if (!target || !batchId) {
+                  return { ok: false, message: 'Missing student ID/email or batchId.' };
+                }
+                await revokeStudentEnrollment(target, batchId);
+                showNotification(`Revoked ${target} from ${batchId}.`, 'info');
+                return { ok: true, message: `Revoked ${target} from batch ${batchId}.` };
+              }
+              if (act.type === 'reset_device_lock') {
+                const uid = String(p.uid || p.userId || '').trim();
+                const reqId = typeof p.requestId === 'string' ? p.requestId : undefined;
+                if (!uid) return { ok: false, message: 'Missing student uid for device reset.' };
+                const ok = await adminResetDeviceLock(uid, reqId);
+                if (ok) {
+                  setPendingResetRequests((prev) => prev.filter((r) => r.uid !== uid && r.id !== reqId));
+                  showSecurityToast(`Device lock reset for ${uid}.`);
+                }
+                return { ok, message: ok ? `Device lock cleared for ${uid}.` : 'Device reset failed.' };
+              }
+              if (act.type === 'toggle_test_publish') {
+                const testId = String(p.testId || '').trim();
+                const targetTest = tests.find((t) => t.id === testId);
+                if (!targetTest) {
+                  return { ok: false, message: `Test "${testId || 'unknown'}" not found in catalog.` };
+                }
+                const toggled = await toggleTestPublishStatus(targetTest);
+                onRefreshTests?.();
+                return {
+                  ok: true,
+                  message: `${targetTest.title} is now ${toggled.isPublished ? 'Published' : 'Unpublished'}.`,
+                };
+              }
+              if (act.type === 'dispatch_remedial') {
+                setActiveTab('remedial');
+                return {
+                  ok: true,
+                  message: 'Opened Adaptive Remedial Engine tab so you can finalize questions & dispatch.',
+                };
+              }
+              if (act.type === 'push_to_sheets') {
+                const res = await cfPushToAppsScriptBridge({
+                  action: 'sync_test_report',
+                  workspaceId: activeWorkspace.id,
+                  testId: String(p.testId || `elevate_ai_${Date.now()}`),
+                  data: p,
+                });
+                return {
+                  ok: res.ok,
+                  message: res.ok ? 'Synced report to Google Sheets.' : res.error || 'Sync failed.',
+                };
+              }
+              return { ok: false, message: `Unsupported action type: ${act.type}` };
+            }}
+          />
         </div>
       )}
 

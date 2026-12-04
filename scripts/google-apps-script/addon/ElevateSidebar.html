@@ -168,10 +168,33 @@
       for (var i = 0; i < batches.length; i++) {
         var opt = document.createElement('option');
         opt.value = batches[i].batchId;
-        opt.textContent = (batches[i].batchTitle || batches[i].batchId) + ' (' + ((batches[i].tests || []).length) + ')';
+        var labelTitle = (batches[i].batchTitle && batches[i].batchTitle !== 'Batch')
+          ? batches[i].batchTitle
+          : batches[i].batchId;
+        var count = (batches[i].tests || []).length;
+        opt.textContent = labelTitle + ' (' + count + (count === 1 ? ' test' : ' tests') + ')';
         sel.appendChild(opt);
       }
       populateTestsDropdown();
+    }
+
+    function loadCatalogDropdowns_(silent) {
+      if (!silent) setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          catalogState.batches = res.batches || [];
+          catalogState.publishedTests = res.publishedTests || [];
+          populateBatchesDropdown(catalogState.batches);
+          if (!silent) {
+            setStatus('ok', 'Loaded ' + catalogState.batches.length + ' batch(es) and ' + catalogState.publishedTests.length + ' published tests.');
+          }
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false);
+          if (!silent) onFailure(err);
+        })
+        .addonLoadBatchCatalogs();
     }
 
     function applySettingsToUi(s) {
@@ -182,6 +205,7 @@
       if (s.hasSecret) {
         badge.className = 'badge badge-ok';
         badge.textContent = 'Key Saved';
+        loadCatalogDropdowns_(true);
       } else {
         badge.className = 'badge badge-warn';
         badge.textContent = 'Setup Needed';
@@ -226,17 +250,7 @@
     });
 
     document.getElementById('loadCatalogBtn').addEventListener('click', function () {
-      setBusy(true);
-      google.script.run
-        .withSuccessHandler(function (res) {
-          setBusy(false);
-          catalogState.batches = res.batches || [];
-          catalogState.publishedTests = res.publishedTests || [];
-          populateBatchesDropdown(catalogState.batches);
-          setStatus('ok', 'Loaded ' + catalogState.batches.length + ' batch(es) and ' + catalogState.publishedTests.length + ' published tests.');
-        })
-        .withFailureHandler(onFailure)
-        .addonLoadBatchCatalogs();
+      loadCatalogDropdowns_(false);
     });
 
     document.getElementById('pullReportBtn').addEventListener('click', function () {

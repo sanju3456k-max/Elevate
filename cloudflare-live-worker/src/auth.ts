@@ -164,6 +164,9 @@ export function resolveUserRole(
 export function isOriginAllowed(origin: string | null, extraAllowedOrigins?: string): boolean {
   if (!origin) return true; // Non-browser or same-origin requests without Origin header
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (/^https?:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$/i.test(origin)) {
+    return true;
+  }
   if (origin === "https://localhost" || origin === "capacitor://localhost") return true;
 
   const defaultAllowed = new Set([
@@ -187,7 +190,7 @@ export function buildCorsHeaders(
   const origin = request.headers.get("Origin");
   const base: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type,Authorization",
+    "Access-Control-Allow-Headers": "Content-Type,Authorization,X-YouTube-Api-Key",
     Vary: "Origin",
   };
   if (origin && isOriginAllowed(origin, extraAllowedOrigins)) {

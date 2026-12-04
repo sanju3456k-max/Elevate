@@ -34,6 +34,7 @@ import {
   cfDeleteCatalogTest,
   cfFetchBatchCurriculum,
   cfSaveBatchCurriculum,
+  cfSaveBatchDirectory,
   cfSavePublicBootstrap,
 } from './cloudflareApiClient';
 
@@ -224,12 +225,16 @@ export async function syncBatchToFirestore(batch: Batch): Promise<{ success: boo
       console.warn('Starter curriculum initialization notice:', curricErr);
     }
 
-    // Seed an empty D1 manifest for newly created batches so students never fall back to Firestore 404 scans
+    // Seed an empty D1 manifest & batch title for newly created batches
     if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
       void (async () => {
+        const wsId = (batch as any).workspaceId || 'primary';
+        if (batch.title) {
+          await cfSaveBatchDirectory([{ id: batch.id, title: batch.title, workspaceId: wsId }], wsId, true).catch(() => {});
+        }
         const existing = await cfFetchBatchManifest(batch.id, true).catch(() => null);
         if (!existing) {
-          await cfPutBatchManifest(batch.id, [], (batch as any).workspaceId || 'primary').catch(() => {});
+          await cfPutBatchManifest(batch.id, [], wsId).catch(() => {});
         }
       })();
     }
