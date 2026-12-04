@@ -6,7 +6,7 @@
     "versionCode": 14,
     "apkUrl": "https://github.com/sanju3456k-max/Elevate/releases/latest/download/elevate.apk",
     "sizeLabel": "13.2 MB",
-    "updatedAt": "2026-12-04T17:49:17.290Z"
+    "updatedAt": "2026-12-04T18:04:03.459Z"
   },
   "tenants": {
     "com.elevate.apexacademy": {
@@ -16,7 +16,7 @@
       "versionCode": 14,
       "apkUrl": "https://github.com/sanju3456k-max/Elevate/releases/latest/download/apex-academy.apk",
       "sizeLabel": "14.1 MB",
-      "updatedAt": "2026-12-04T17:49:17.288Z"
+      "updatedAt": "2026-12-04T18:04:03.457Z"
     },
     "com.elevate.radix": {
       "packageName": "com.elevate.radix",
@@ -25,7 +25,7 @@
       "versionCode": 14,
       "apkUrl": "https://github.com/sanju3456k-max/Elevate/releases/latest/download/radix.apk",
       "sizeLabel": "14.6 MB",
-      "updatedAt": "2026-12-04T17:49:17.290Z"
+      "updatedAt": "2026-12-04T18:04:03.459Z"
     }
   }
 }

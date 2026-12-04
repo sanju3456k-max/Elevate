@@ -2126,14 +2126,14 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
     if (!optionsMenuOpen) return null;
     const isLandscapeOrFullscreenMobile = isMobilePlayerUi && (isFullscreen || isLandscapeViewport);
     const popupSizeClass = useMobilePortraitUi
-      ? 'w-[288px] max-w-[calc(100vw-24px)] max-h-[148px]'
+      ? 'w-[288px] max-w-[calc(100vw-24px)] max-h-[min(240px,calc(100vw*9/16-3.5rem))]'
       : isLandscapeOrFullscreenMobile
-        ? 'w-[288px] sm:w-[310px] max-w-[calc(100vw-28px)] max-h-[min(210px,calc(100dvh-7.5rem))]'
+        ? 'w-[288px] sm:w-[310px] max-w-[calc(100vw-28px)] max-h-[min(260px,calc(100dvh-7.25rem))]'
         : 'w-64 sm:w-72 max-h-[min(320px,calc(100dvh-7rem))]';
     const scrollAreaMaxHeightClass = useMobilePortraitUi
-      ? 'max-h-[92px]'
+      ? 'max-h-[min(196px,calc(100vw*9/16-6.25rem))]'
       : isLandscapeOrFullscreenMobile
-        ? 'max-h-[min(144px,calc(100dvh-10.5rem))]'
+        ? 'max-h-[min(205px,calc(100dvh-10.25rem))]'
         : 'max-h-60';
     return (
       <div
@@ -2195,13 +2195,13 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
         {/* SPEED SUB-MENU */}
         {optionsView === 'speed' && (
-          <div className="flex flex-col min-h-0 flex-1 space-y-1">
-            <div className="px-1 pb-1.5 text-xs sm:text-[13px] font-semibold text-white border-b border-white/10 flex items-center space-x-1.5 shrink-0">
+          <div className="flex flex-col min-h-0 flex-1 space-y-0.5">
+            <div className="px-1 pb-1 text-xs sm:text-[13px] font-semibold text-white border-b border-white/10 flex items-center space-x-1.5 shrink-0">
               <button
                 type="button"
                 style={{ touchAction: 'manipulation' }}
                 onClick={() => setOptionsView('main')}
-                className="p-1 rounded-full hover:bg-white/15 text-white/80 hover:text-white bg-transparent border-none cursor-pointer"
+                className="p-0.5 rounded-full hover:bg-white/15 text-white/80 hover:text-white bg-transparent border-none cursor-pointer"
                 aria-label="Back to settings"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -2213,7 +2213,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               onTouchMove={(e) => e.stopPropagation()}
               onTouchEnd={(e) => e.stopPropagation()}
               style={{ touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}
-              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${scrollAreaMaxHeightClass}`}
+              className={`overflow-y-auto space-y-0.5 pt-0.5 pr-0.5 scrollbar-thin ${scrollAreaMaxHeightClass}`}
             >
               {availableSpeeds.map((spd) => (
                 <button
@@ -2224,7 +2224,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     handleSpeedChange(spd);
                     setOptionsMenuOpen(false);
                   }}
-                  className={`w-full text-left px-2.5 py-2 text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
+                  className={`w-full text-left px-2.5 ${useMobilePortraitUi ? 'py-1.5' : 'py-2'} text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
                     playbackSpeed === spd
                       ? 'bg-white/15 text-white font-semibold'
                       : 'text-white/85 hover:bg-white/10'
@@ -2240,14 +2240,14 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
         {/* QUALITY SUB-MENU */}
         {optionsView === 'quality' && (
-          <div className="flex flex-col min-h-0 flex-1 space-y-1">
-            <div className="px-1 pb-1.5 text-xs sm:text-[13px] font-semibold text-white border-b border-white/10 flex items-center justify-between shrink-0">
+          <div className="flex flex-col min-h-0 flex-1 space-y-0.5">
+            <div className="px-1 pb-1 text-xs sm:text-[13px] font-semibold text-white border-b border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-1.5">
                 <button
                   type="button"
                   style={{ touchAction: 'manipulation' }}
                   onClick={() => setOptionsView('main')}
-                  className="p-1 rounded-full hover:bg-white/15 text-white/80 hover:text-white bg-transparent border-none cursor-pointer"
+                  className="p-0.5 rounded-full hover:bg-white/15 text-white/80 hover:text-white bg-transparent border-none cursor-pointer"
                   aria-label="Back to settings"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -2260,7 +2260,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               onTouchMove={(e) => e.stopPropagation()}
               onTouchEnd={(e) => e.stopPropagation()}
               style={{ touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}
-              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${scrollAreaMaxHeightClass}`}
+              className={`overflow-y-auto space-y-0.5 pt-0.5 pr-0.5 scrollbar-thin ${scrollAreaMaxHeightClass}`}
             >
               {visibleQualityOptions.map((q) => {
                 const isSelected =
@@ -2274,7 +2274,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     onClick={() => {
                       handleQualityChange(q);
                     }}
-                    className={`w-full text-left px-2.5 py-2 text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
+                    className={`w-full text-left px-2.5 ${useMobilePortraitUi ? 'py-1.5' : 'py-2'} text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
                       isSelected
                         ? 'bg-white/15 text-white font-semibold'
                         : 'text-white/85 hover:bg-white/10'
@@ -3452,7 +3452,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   </button>
 
                   {renderOptionsMenuPopup(
-                    isMobilePlayerUi ? 'bottom-12 right-0' : 'bottom-[4.5rem] -right-6 sm:-right-8'
+                    isMobilePlayerUi ? 'bottom-[4.5rem] right-0' : 'bottom-[4.5rem] -right-6 sm:-right-8'
                   )}
                 </div>
               )}
