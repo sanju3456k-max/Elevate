@@ -1,18 +1,18 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  const geminiKey = env.VITE_GEMINI_API_KEY || env.GEMINI_API_KEY || '';
-
+export default defineConfig(() => {
   return {
     base: '/',
     plugins: [react(), tailwindcss()],
     define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(geminiKey),
-      'process.env.VITE_GEMINI_API_KEY': JSON.stringify(geminiKey),
-      'import.meta.env.VITE_GEMINI_API_KEY': JSON.stringify(geminiKey),
+      // Security: never inline .env Gemini API keys into public client bundles or APKs.
+      // Production AI calls route through /api/gemini/* on the backend or use a user-supplied key in Settings.
+      'process.env.GEMINI_API_KEY': JSON.stringify(''),
+      'process.env.VITE_GEMINI_API_KEY': JSON.stringify(''),
+      'import.meta.env.VITE_GEMINI_API_KEY': JSON.stringify(''),
+      'import.meta.env.GEMINI_API_KEY': JSON.stringify(''),
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
