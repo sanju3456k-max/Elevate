@@ -924,7 +924,7 @@ export const CustomTestBuilder: React.FC<CustomTestBuilderProps> = ({
                       <span className="font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">{all.length} Total Qs</span>
                       <span>&bull;</span>
                       {attempt ? (
-                        <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#1f1f1f] dark:text-[#e3e3e3]">
+                        <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#1f1f1f] dark:text-[#e3e3e3] web-attempt-meta-row--nested">
                           <span className="text-[#5e5e5e] dark:text-[#9aa0a6] font-normal">Last Attempt:</span>
                           <span className="inline-flex items-center gap-1 font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
                             <Target className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />

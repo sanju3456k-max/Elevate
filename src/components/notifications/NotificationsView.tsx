@@ -372,12 +372,12 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       <header className={`sticky top-0 z-30 bg-white dark:bg-[#121316] ${
         isDrawer 
           ? 'border-0 border-none shadow-none p-3 sm:p-4 pb-2.5 space-y-2.5 shrink-0' 
-          : 'border-0 border-none shadow-none pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)] pb-3 px-2.5 sm:px-6 shrink-0'
+          : 'border-0 border-none shadow-none pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.75rem)] pb-3 px-3 sm:px-6 shrink-0'
       } transition-colors select-none`}>
         <div className={`${isDrawer ? 'w-full space-y-2.5' : 'max-w-4xl mx-auto space-y-3'}`}>
           {/* Top Row: Back Arrow / Bell Icon, Title, Count, Actions */}
-          <div className="flex items-center justify-between gap-2.5 pt-0.5">
-            <div className="flex items-center space-x-2 min-w-0">
+          <div className="flex items-center justify-between gap-2 sm:gap-3 pt-0.5 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               {!isDrawer ? (
                 <button
                   id="notifications-back-btn"
@@ -385,9 +385,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   onClick={onBack}
                   title="Back"
                   aria-label="Back"
-                  className="p-1.5 -ml-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#1f1f1f] dark:text-[#e3e3e3] border-none bg-transparent cursor-pointer flex items-center justify-center transition active:scale-95 shrink-0"
+                  className="w-9 h-9 -ml-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#1f1f1f] dark:text-[#e3e3e3] border-none bg-transparent cursor-pointer flex items-center justify-center transition active:scale-95 shrink-0"
                 >
-                  <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
+                  <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
                 </button>
               ) : (
                 <div className="w-8 h-8 rounded-full bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 flex items-center justify-center text-[#0b57d0] dark:text-[#a8c7fa] shrink-0">
@@ -395,11 +395,11 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 </div>
               )}
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className={`${isDrawer ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'} font-extrabold tracking-tight text-[#1f1f1f] dark:text-white truncate`}>
+                <h1 className={`${isDrawer ? 'text-lg sm:text-xl' : 'text-[1.15rem] sm:text-2xl'} font-extrabold tracking-tight text-[#1f1f1f] dark:text-white whitespace-nowrap`}>
                   Updates
                 </h1>
                 {unreadCount > 0 && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] text-xs font-mono font-bold shadow-xs shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] text-[11px] sm:text-xs font-mono font-bold shadow-xs shrink-0">
                     {unreadCount}
                   </span>
                 )}
@@ -407,7 +407,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             </div>
 
             {/* Action Header: Allow Notifications, Mark All as Read & Drawer Close Button */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {isMaster && onOpenCreatePost && (
                 <button
                   type="button"
@@ -415,10 +415,19 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   onClick={onOpenCreatePost}
                   title="Create Broadcast Post"
                   aria-label="Create Broadcast Post"
-                  className="h-7.5 px-3 rounded-full bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold transition cursor-pointer outline-none border-0 flex items-center gap-1.5 shadow-xs select-none"
+                  className="h-8 px-2.5 sm:px-3.5 rounded-full bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold transition cursor-pointer outline-none border-0 flex items-center gap-1.5 shadow-xs select-none shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5 shrink-0 stroke-[2.8] text-white" />
-                  <span className={isDrawer ? 'hidden sm:inline' : ''}>New Post</span>
+                  {isDrawer ? (
+                    <span className="hidden sm:inline">New Post</span>
+                  ) : unreadCount > 0 ? (
+                    <>
+                      <span className="sm:hidden">Post</span>
+                      <span className="hidden sm:inline">New Post</span>
+                    </>
+                  ) : (
+                    <span>New Post</span>
+                  )}
                 </button>
               )}
 
@@ -429,10 +438,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   onClick={() => markAllNotificationIdsAsRead(notifications.map((n) => n.id))}
                   title="Mark all updates as read"
                   aria-label="Mark all updates as read"
-                  className="h-7.5 px-3 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 text-xs font-bold transition active:scale-95 cursor-pointer outline-none border-0 flex items-center gap-1.5"
+                  className={`h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 text-xs font-bold transition active:scale-95 cursor-pointer outline-none border-0 flex items-center justify-center gap-1.5 shrink-0 ${
+                    isDrawer || (isMaster && onOpenCreatePost)
+                      ? 'w-8 sm:w-auto sm:px-3.5'
+                      : 'px-3 sm:px-3.5'
+                  }`}
                 >
                   <CheckCheck className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
-                  <span className={isDrawer ? 'hidden sm:inline' : ''}>Mark Read</span>
+                  <span className={isDrawer || (isMaster && onOpenCreatePost) ? 'hidden sm:inline' : ''}>Mark Read</span>
                 </button>
               )}
 
@@ -461,7 +474,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setSelectedFilter(tab.id as any)}
-                  className={`h-7.5 sm:h-8 px-3 sm:px-4 rounded-full text-xs transition-all flex items-center space-x-1.5 outline-none cursor-pointer active:scale-95 border-0 shrink-0 ${
+                  className={`h-8 px-3 sm:px-4 rounded-full text-xs transition-all flex items-center space-x-1.5 outline-none cursor-pointer active:scale-95 border-0 shrink-0 ${
                     isSelected
                       ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#062e6f] font-bold shadow-xs'
                       : 'bg-transparent text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100/80 dark:hover:bg-zinc-800/60 font-semibold'

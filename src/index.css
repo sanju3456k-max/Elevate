@@ -1658,3 +1658,59 @@ body.in-native-pip footer {
     padding-inline: 0.625rem;
   }
 }
+
+/* Web App Navigation Drawer & Attempt Card Typography Alignment (matches Android APK proportions) */
+:root[data-ui-platform="web"] .web-nav-drawer-panel {
+  width: min(84vw, 320px);
+  max-width: 320px;
+}
+
+:root[data-ui-platform="web"] .web-drawer-entry-btn {
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+:root[data-ui-platform="web"] .web-drawer-entry-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+:root[data-ui-platform="web"] .web-drawer-section-label {
+  font-size: 0.6875rem;
+}
+
+:root[data-ui-platform="web"] .web-attempt-meta-row {
+  font-size: 0.71875rem;
+  line-height: 1.4;
+}
+
+:root[data-ui-platform="web"] .web-attempt-meta-row--nested {
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+:root[data-ui-platform="web"] .web-attempt-strip {
+  font-size: 0.6875rem;
+}
+
+:root[data-ui-platform="web"] .web-attempt-score-label {
+  font-size: 0.65625rem;
+}
+
+:root[data-ui-platform="web"] .web-attempt-score-value {
+  font-size: 0.8125rem;
+}
+
+:root[data-ui-platform="web"] .web-attempt-card-label {
+  font-size: 0.6875rem;
+}
+
+@media (max-width: 639px) {
+  :root[data-ui-platform="web"] .web-attempt-meta-row--modal {
+    flex-wrap: wrap;
+    white-space: normal;
+    overflow: visible;
+    column-gap: 0.5rem;
+    row-gap: 0.25rem;
+  }
+}

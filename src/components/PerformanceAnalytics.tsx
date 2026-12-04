@@ -1310,7 +1310,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                   </div>
 
                   {/* Row 2: Date, Accuracy, Precision in Colored Text (without strips) */}
-                  <div className="flex items-center gap-2 sm:gap-2.5 text-[#444746] dark:text-[#c4c7c5] text-[11px] font-bold flex-wrap">
+                  <div className="flex items-center gap-2 sm:gap-2.5 text-[#444746] dark:text-[#c4c7c5] text-[11px] font-bold flex-wrap web-attempt-meta-row">
                     <div className="flex items-center gap-1.5" title="Completion Date">
                       <Calendar className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
                       <span className="font-semibold text-[#1f1f1f] dark:text-[#e3e3e3]">{formatSimpleDate(latest.completedAt || latest.createdAt) || 'Recent'}</span>
@@ -1334,7 +1334,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                   </div>
 
                   {/* Row 3: Correct, Wrong, Skipped in Colored Text (without strips) */}
-                  <div className="flex items-center gap-2 sm:gap-2.5 text-[#1f1f1f] dark:text-[#e3e3e3] text-[11px] font-medium pt-0.5 flex-wrap">
+                  <div className="flex items-center gap-2 sm:gap-2.5 text-[#1f1f1f] dark:text-[#e3e3e3] text-[11px] font-medium pt-0.5 flex-wrap web-attempt-meta-row">
                     {/* Correct */}
                     <div className="flex items-center gap-1.5" title="Correct Questions">
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
@@ -1366,7 +1366,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
 
                   {/* Row 4: Single combined strip for Rank, Time, and Score matching App UI */}
                   <div className="flex items-center gap-2 pt-1">
-                    <div className="inline-flex items-center gap-2 sm:gap-2.5 px-3 py-1 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none shrink-0 text-[10.5px] sm:text-xs">
+                    <div className="inline-flex items-center gap-2 sm:gap-2.5 px-3 py-1 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none shrink-0 text-[10.5px] sm:text-xs web-attempt-strip">
                       {/* Rank Section - Strictly rendered only for 1st ever attempt */}
                       {isLatestFirst && firstRank && (
                         <>
@@ -1401,8 +1401,8 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                         title="Score"
                       >
                         <Bookmark className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
-                        <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[10px] sm:text-[10.5px]">Score:</span>
-                        <span className="text-xs sm:text-sm font-black font-mono tracking-tight text-[#0b57d0] dark:text-[#a8c7fa]">{correctCount}/{totalQuestions}</span>
+                        <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[10px] sm:text-[10.5px] web-attempt-score-label">Score:</span>
+                        <span className="text-xs sm:text-sm font-black font-mono tracking-tight text-[#0b57d0] dark:text-[#a8c7fa] web-attempt-score-value">{correctCount}/{totalQuestions}</span>
                       </div>
                     </div>
                   </div>
@@ -1499,7 +1499,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                                 </div>
 
                                 {/* Row 2: Date, Accuracy, Precision in Colored Text (without strips) */}
-                                <div className="flex items-center gap-2 sm:gap-2.5 text-[#444746] dark:text-[#c4c7c5] text-[10.5px] font-semibold flex-wrap">
+                                <div className="flex items-center gap-2 sm:gap-2.5 text-[#444746] dark:text-[#c4c7c5] text-[10.5px] font-semibold flex-wrap web-attempt-meta-row--nested">
                                   <div className="flex items-center gap-1" title="Completion Date">
                                     <Calendar className="w-3 h-3 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2] shrink-0" />
                                     <span>{formatSimpleDate(att.completedAt || att.createdAt) || 'Recent'}</span>
@@ -1523,7 +1523,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                                 </div>
 
                                 {/* Row 3: Correct, Wrong, Skipped in Colored Text (without strips) */}
-                                <div className="flex items-center gap-2 sm:gap-2.5 text-[#1f1f1f] dark:text-[#e3e3e3] text-[10.5px] font-medium flex-wrap">
+                                <div className="flex items-center gap-2 sm:gap-2.5 text-[#1f1f1f] dark:text-[#e3e3e3] text-[10.5px] font-medium flex-wrap web-attempt-meta-row--nested">
                                   <div className="flex items-center gap-1" title="Correct Questions">
                                     <CheckCircle2 className="w-3 h-3 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2] shrink-0" />
                                     <span><strong className="font-extrabold">{attCorrect}</strong> correct</span>
@@ -1546,7 +1546,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
 
                                 {/* Row 4: Single combined strip for Rank, Time, and Score matching App UI + Actions */}
                                 <div className="flex items-center justify-between text-[10.5px] pt-1 flex-wrap gap-2">
-                                  <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none shrink-0 text-[10px] sm:text-[10.5px]">
+                                  <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none shrink-0 text-[10px] sm:text-[10.5px] web-attempt-strip">
                                     {isFirst && firstRank ? (
                                       <>
                                         <div 
@@ -1572,8 +1572,8 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
 
                                     <div className="inline-flex items-center gap-1 font-bold shrink-0">
                                       <Bookmark className="w-3 h-3 text-[#0b57d0] dark:text-[#a8c7fa]" />
-                                      <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[9.5px]">Score:</span>
-                                      <span className="font-extrabold font-mono text-[#0b57d0] dark:text-[#a8c7fa]">{attCorrect}/{attTotalQs}</span>
+                                      <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[9.5px] web-attempt-score-label">Score:</span>
+                                      <span className="font-extrabold font-mono text-[#0b57d0] dark:text-[#a8c7fa] web-attempt-score-value">{attCorrect}/{attTotalQs}</span>
                                     </div>
                                   </div>
 

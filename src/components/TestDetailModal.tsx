@@ -274,7 +274,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
         <div className="space-y-2.5">
           {/* Row 1: Attempt Label & Mode Tag */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold tracking-widest text-[#5e5e5e] dark:text-[#9aa0a6] uppercase truncate flex-1 min-w-0">
+            <span className="text-[11px] font-bold tracking-widest text-[#5e5e5e] dark:text-[#9aa0a6] uppercase truncate flex-1 min-w-0 web-attempt-card-label">
               {label}
             </span>
             <span
@@ -289,7 +289,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
           </div>
 
           {/* Row 2: Date, Accuracy, Precision */}
-          <div className="flex items-center gap-1 sm:gap-2.5 text-[#444746] dark:text-[#c4c7c5] text-[10px] sm:text-[11px] font-bold flex-nowrap whitespace-nowrap overflow-x-auto">
+          <div className="flex items-center gap-1 sm:gap-2.5 text-[#444746] dark:text-[#c4c7c5] text-[10px] sm:text-[11px] font-bold flex-nowrap whitespace-nowrap overflow-x-auto web-attempt-meta-row web-attempt-meta-row--modal">
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0" title="Attempt Date & Time">
               <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
               <span className="font-semibold text-[#1f1f1f] dark:text-[#e3e3e3]">
@@ -314,7 +314,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
           </div>
 
           {/* Row 3: Correct, Wrong, Skipped */}
-          <div className="flex items-center gap-2 sm:gap-2.5 text-[#1f1f1f] dark:text-[#e3e3e3] text-[11px] font-medium pt-0.5 flex-wrap">
+          <div className="flex items-center gap-2 sm:gap-2.5 text-[#1f1f1f] dark:text-[#e3e3e3] text-[11px] font-medium pt-0.5 flex-wrap web-attempt-meta-row">
             <div className="flex items-center gap-1.5" title="Correct Questions">
               <CheckCircle2 className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
               <span>
@@ -342,7 +342,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
 
           {/* Row 4: Score, Time, Rank & Action Buttons */}
           <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-1 flex-nowrap">
-            <div className="inline-flex items-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 min-w-0 shrink text-[10px] sm:text-xs">
+            <div className="inline-flex items-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 min-w-0 shrink text-[10px] sm:text-xs web-attempt-strip">
               {testRank && (
                 <>
                   <div
@@ -371,10 +371,10 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
 
               <div className="inline-flex items-center gap-1 sm:gap-1.5 font-extrabold shrink-0" title="Score">
                 <Bookmark className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
-                <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[9.5px] sm:text-[10.5px]">
+                <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[9.5px] sm:text-[10.5px] web-attempt-score-label">
                   Score:
                 </span>
-                <span className="text-[11px] sm:text-sm font-black font-mono tracking-tight text-[#0b57d0] dark:text-[#a8c7fa]">
+                <span className="text-[11px] sm:text-sm font-black font-mono tracking-tight text-[#0b57d0] dark:text-[#a8c7fa] web-attempt-score-value">
                   {correctCount}/{totalQs}
                 </span>
               </div>

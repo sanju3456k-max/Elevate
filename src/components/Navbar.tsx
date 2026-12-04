@@ -312,7 +312,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   const getDrawerPillClass = (isActive: boolean, accent: 'blue' | 'amber' = 'blue') =>
-    `w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14px] font-semibold transition-all cursor-pointer border-0 relative overflow-hidden ${
+    `w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-[14px] font-semibold transition-all cursor-pointer border-0 relative overflow-hidden web-drawer-entry-btn ${
       isActive
         ? accent === 'amber'
           ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200'
@@ -321,7 +321,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     }`;
 
   const getDrawerIconClass = (isActive: boolean) =>
-    `w-[18px] h-[18px] shrink-0 stroke-[2.2] ${
+    `w-[18px] h-[18px] shrink-0 stroke-[2.2] web-drawer-entry-icon ${
       isActive ? 'text-[#0b57d0] dark:text-[#a8c7fa]' : 'text-[#444746] dark:text-[#c4c7c5]'
     }`;
 
@@ -840,7 +840,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 animate="animate"
                 exit="exit"
                 style={gpuTransformStyle}
-                className="bg-white dark:bg-[#1e2024] w-[80vw] max-w-[290px] sm:max-w-[300px] h-full flex flex-col justify-between shadow-2xl rounded-r-[24px] overflow-hidden touch-pan-y cursor-default drawer-panel relative z-10 text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 landscape:pl-[calc(max(0.5rem,var(--android-cutout-left,env(safe-area-inset-left,0px))))]"
+                className="bg-white dark:bg-[#1e2024] w-[80vw] max-w-[290px] sm:max-w-[300px] h-full flex flex-col justify-between shadow-2xl rounded-r-[24px] overflow-hidden touch-pan-y cursor-default drawer-panel relative z-10 text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 landscape:pl-[calc(max(0.5rem,var(--android-cutout-left,env(safe-area-inset-left,0px))))] web-nav-drawer-panel"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Compact Drawer Header */}
@@ -870,7 +870,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div className="p-3 pb-6 space-y-3 overflow-y-auto flex-1 overscroll-contain bg-white dark:bg-[#1e2024] [scrollbar-width:thin]">
                   {/* Explore Section */}
                   <div className="space-y-0.5">
-                    <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1">
+                    <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1 web-drawer-section-label">
                       Explore
                     </div>
 
@@ -921,7 +921,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {/* Studio Tools Section */}
                   {(isMaster || studentFeatureAccess?.enableTestCreatorStudio || studentFeatureAccess?.enableCustomTestBuilder || studentFeatureAccess?.enableOmrPrintStudio) && (
                     <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-zinc-800/70">
-                      <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1">
+                      <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1 web-drawer-section-label">
                         Studio
                       </div>
 
@@ -978,7 +978,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {/* Admin Controls (Master Only) */}
                   {isMaster && (
                     <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-zinc-800/70">
-                      <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider px-3 py-1 flex items-center gap-1.5">
+                      <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider px-3 py-1 flex items-center gap-1.5 web-drawer-section-label">
                         <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
                         <span>Admin</span>
                       </div>
@@ -990,7 +990,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <md-ripple />
                         <div className="flex items-center gap-3">
-                          <Crown className="w-[18px] h-[18px] shrink-0 text-amber-500 fill-amber-500" />
+                          <Crown className="w-[18px] h-[18px] shrink-0 text-amber-500 fill-amber-500 web-drawer-entry-icon" />
                           <span>Master Console</span>
                         </div>
                         <ChevronRight className="w-4 h-4 opacity-50" />
@@ -1003,7 +1003,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <md-ripple />
                         <div className="flex items-center gap-3">
-                          <Radio className="w-[18px] h-[18px] shrink-0 text-red-500 stroke-[2.2]" />
+                          <Radio className="w-[18px] h-[18px] shrink-0 text-red-500 stroke-[2.2] web-drawer-entry-icon" />
                           <span>Live Classes</span>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1035,7 +1035,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <md-ripple />
                         <div className="flex items-center gap-3">
-                          <Megaphone className="w-[18px] h-[18px] shrink-0 text-amber-600 dark:text-amber-400 stroke-[2.2]" />
+                          <Megaphone className="w-[18px] h-[18px] shrink-0 text-amber-600 dark:text-amber-400 stroke-[2.2] web-drawer-entry-icon" />
                           <span>Broadcast Post</span>
                         </div>
                         <ChevronRight className="w-4 h-4 opacity-50" />
@@ -1046,7 +1046,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {/* System & Settings */}
                   {onOpenSettings && (
                     <div className="space-y-0.5 pt-1 border-t border-slate-100 dark:border-zinc-800/70">
-                      <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1">
+                      <div className="text-[10px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider px-3 py-1 web-drawer-section-label">
                         System
                       </div>
 
@@ -1065,7 +1065,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       >
                         <md-ripple />
                         <div className="flex items-center gap-3">
-                          <Sliders className="w-[18px] h-[18px] shrink-0 text-emerald-600 dark:text-emerald-400 stroke-[2.2]" />
+                          <Sliders className="w-[18px] h-[18px] shrink-0 text-emerald-600 dark:text-emerald-400 stroke-[2.2] web-drawer-entry-icon" />
                           <span>Settings & Storage</span>
                         </div>
                         <div className="flex items-center gap-1.5">
