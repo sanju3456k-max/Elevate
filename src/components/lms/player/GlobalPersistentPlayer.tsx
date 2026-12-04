@@ -546,7 +546,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                     e.stopPropagation();
                     handleExpand();
                   }}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md"
                   title="Expand to Full Video"
                   aria-label="Expand to Full Video"
                 >
@@ -561,7 +561,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                         e.stopPropagation();
                         enterNativePip();
                       }}
-                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md"
                       title="Float on Android Home Screen (OS PiP)"
                       aria-label="Float on Android Home Screen"
                     >
@@ -575,7 +575,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                       e.stopPropagation();
                       handleClose(e);
                     }}
-                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-rose-600 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-rose-600 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md"
                     title="Close Video"
                     aria-label="Close Video"
                   >
@@ -589,7 +589,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 <button
                   type="button"
                   onClick={(e) => handleSkip10(-10, e)}
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md pointer-events-auto"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md pointer-events-auto"
                   title="Rewind 10s"
                   aria-label="Rewind 10s"
                 >
@@ -615,7 +615,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                     lastMiniTouchAtRef.current = Date.now();
                     handleTogglePlay();
                   }}
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-zinc-950/95 hover:bg-zinc-900 active:scale-95 text-white flex items-center justify-center transition border border-white/20 cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.85)] pointer-events-auto select-none"
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-zinc-950/95 hover:bg-zinc-900 active:scale-95 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.85)] pointer-events-auto select-none"
                   title={playback.isPlaying ? 'Pause' : 'Play'}
                   aria-label={playback.isPlaying ? 'Pause' : 'Play'}
                 >
@@ -629,7 +629,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 <button
                   type="button"
                   onClick={(e) => handleSkip10(10, e)}
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md pointer-events-auto"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md pointer-events-auto"
                   title="Skip 10s"
                   aria-label="Skip 10s"
                 >

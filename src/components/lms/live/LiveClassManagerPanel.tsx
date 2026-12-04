@@ -61,9 +61,14 @@ export const LiveClassManagerPanel: React.FC<{
     liveClasses,
     startLiveClass,
     stopLiveClass,
+    refreshLiveClasses,
     setActiveLiveClassId,
     showSecurityToast,
   } = useApp();
+
+  useEffect(() => {
+    void refreshLiveClasses(true);
+  }, [refreshLiveClasses]);
 
   const [isComposerExpanded, setIsComposerExpanded] = useState(false);
   const [liveUrlInput, setLiveUrlInput] = useState('');
@@ -580,6 +585,7 @@ export const LiveClassManagerPanel: React.FC<{
                 user={{ ...user, role: 'admin' }}
                 isGuestAllowed={true}
                 isLive={true}
+                autoPlay={true}
               />
             </div>
           </section>

@@ -675,6 +675,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
     const initPlayer = () => {
       if (!window.YT || !window.YT.Player) return false;
+      if (!document.getElementById(playerContainerId.current)) return false;
 
       // Extract and sanitize valid 11-char ID
       const safeVideoId =
@@ -722,28 +723,30 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               // iOS Safari/PWA blocks unmuted loadVideoById autoplay without a direct tap inside the iframe
               const shouldPlay = !IS_IOS_DEVICE && (autoPlay || isMini) && isPlayingProp !== false;
               const startSec = (seekToSeconds !== undefined && seekToSeconds !== null && seekToSeconds > 0) ? seekToSeconds : 0;
+              const loadOpts = {
+                videoId: safeVideoId,
+                ...(startSec > 0 ? { startSeconds: startSec } : {}),
+                suggestedQuality: 'hd1080',
+              };
 
               // Phase 2: Send the videoId strictly through encrypted postMessage command
               if (shouldPlay) {
                 try {
                   claimGlobalActivePlayer(playerContainerId.current);
-                  event.target.loadVideoById({
-                    videoId: safeVideoId,
-                    startSeconds: startSec,
-                    suggestedQuality: 'hd1080',
-                  });
+                  event.target.loadVideoById(loadOpts);
                   isPlayingRef.current = true;
                   setIsPlaying(true);
                   setIsBufferingOrStarting(true);
+                  setIsLiveStopped(false);
                   onPlayStateChangeRef.current?.(true);
                 } catch {}
               } else {
                 try {
-                  event.target.cueVideoById({
-                    videoId: safeVideoId,
-                    startSeconds: startSec,
-                    suggestedQuality: 'hd1080',
-                  });
+                  event.target.cueVideoById(loadOpts);
+                  setIsBufferingOrStarting(false);
+                  if (isLive) {
+                    setIsLiveStopped(true);
+                  }
                 } catch {}
               }
 
@@ -942,11 +945,24 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 onPlayStateChangeRef.current?.(false);
                 setIsControlsVisible(true);
                 isControlsVisibleRef.current = true;
+                if (isLive) {
+                  setIsLiveStopped(true);
+                }
                 if (onComplete) onComplete();
+              } else if (event.data === 5) {
+                // Video cued (for non-autoplay previews or browser autoplay blocks)
+                setIsBufferingOrStarting(false);
+                if (isLive) {
+                  setIsLiveStopped(true);
+                }
               }
             },
             onError: (errEvent: any) => {
               console.warn('YouTube Player runtime event code:', errEvent?.data);
+              setIsBufferingOrStarting(false);
+              if (isLive) {
+                setIsLiveStopped(true);
+              }
               showNoticeWithDecay('Connecting to alternative high-speed stream...', 4000);
             },
           },
@@ -1537,12 +1553,15 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
               // If paused (2), unstarted (-1), cued (5), or ended (0) while visible, show recovery Play & auto-resume
               if (state !== 3) {
+                setIsBufferingOrStarting(false);
                 setIsLiveStopped(true);
                 stalledTicks += 1;
-                resumeLivePlayback(true);
-                if (stalledTicks >= 2) {
-                  stalledTicks = 0;
-                  forceLiveEdgeReload();
+                if (autoPlay || isPlayingRef.current) {
+                  resumeLivePlayback(true);
+                  if (stalledTicks >= 2) {
+                    stalledTicks = 0;
+                    forceLiveEdgeReload();
+                  }
                 }
               }
             } catch {}
@@ -1563,7 +1582,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         } catch {}
       });
     };
-  }, [isLive, safeVideoId]);
+  }, [isLive, safeVideoId, autoPlay]);
 
   // Control Handlers
   const handleStartPlayback = () => {
@@ -2098,10 +2117,11 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
         onTouchEnd={(e) => e.stopPropagation()}
-        className={`absolute ${positionClass} bg-zinc-900/90 backdrop-blur-2xl rounded-2xl border border-white/15 p-2 ${
+        className={`absolute ${positionClass} bg-zinc-900/90 backdrop-blur-2xl rounded-2xl border border-white/15 p-2 sm:p-2.5 ${
           isMobilePlayerUi
-            ? 'w-[248px] max-w-[calc(100vw-24px)] max-h-[185px]'
+            ? 'w-[304px] sm:w-[330px] max-w-[calc(100vw-24px)] max-h-[200px]'
             : 'w-64 sm:w-72 max-h-80'
         } flex flex-col z-50 animate-in fade-in zoom-in-95 text-white select-none shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden`}
       >
@@ -2117,7 +2137,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Gauge className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-white/90 shrink-0" aria-hidden="true" />
-                <span className="truncate">Playback speed</span>
+                <span className="whitespace-nowrap">Playback speed</span>
               </div>
               <div className="flex items-center gap-1 text-white/80 text-xs shrink-0">
                 <span>{playbackSpeed === 1 ? 'Normal' : `${playbackSpeed}x`}</span>
@@ -2142,10 +2162,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <SlidersHorizontal className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-white/90 shrink-0" aria-hidden="true" />
-                <span className="truncate">Quality</span>
+                <span className="whitespace-nowrap">Quality</span>
               </div>
               <div className="flex items-center gap-1 text-white/80 text-xs shrink-0">
-                <span className="truncate max-w-[110px] sm:max-w-[140px]">
+                <span className="truncate max-w-[130px] sm:max-w-[150px]">
                   {currentQuality.replace(' (Best Quality)', '')}
                 </span>
                 <ChevronRight className="w-4 h-4 text-white/70 shrink-0" aria-hidden="true" />
@@ -2170,11 +2190,13 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               <span>Playback speed</span>
             </div>
             <div
-              className={
-                isMobilePlayerUi
-                  ? 'grid grid-cols-2 gap-1.5 pt-1'
-                  : 'overflow-y-auto space-y-0.5 pt-1 pr-0.5 max-h-60 scrollbar-thin'
-              }
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              style={{ touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}
+              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${
+                isMobilePlayerUi ? 'max-h-[145px]' : 'max-h-60'
+              }`}
             >
               {availableSpeeds.map((spd) => (
                 <button
@@ -2185,19 +2207,11 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     handleSpeedChange(spd);
                     setOptionsMenuOpen(false);
                   }}
-                  className={
-                    isMobilePlayerUi
-                      ? `min-h-[34px] px-2.5 py-1.5 text-xs rounded-xl transition flex items-center justify-between outline-none cursor-pointer border ${
-                          playbackSpeed === spd
-                            ? 'bg-[#2563eb]/25 border-[#60a5fa]/60 text-white font-semibold'
-                            : 'bg-white/5 hover:bg-white/15 border-white/10 text-white/90'
-                        }`
-                      : `w-full text-left px-2.5 py-2 text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
-                          playbackSpeed === spd
-                            ? 'bg-white/15 text-white font-semibold'
-                            : 'text-white/85 hover:bg-white/10'
-                        }`
-                  }
+                  className={`w-full text-left px-2.5 py-2 text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
+                    playbackSpeed === spd
+                      ? 'bg-white/15 text-white font-semibold'
+                      : 'text-white/85 hover:bg-white/10'
+                  }`}
                 >
                   <span>{spd === 1 ? 'Normal' : `${spd}x`}</span>
                   {playbackSpeed === spd && <Check className="w-3.5 h-3.5 text-[#60a5fa] stroke-[2.5] shrink-0" />}
@@ -2225,18 +2239,18 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               </div>
             </div>
             <div
-              className={
-                isMobilePlayerUi
-                  ? 'grid grid-cols-2 gap-1.5 pt-1 max-h-[132px] overflow-y-auto scrollbar-none'
-                  : 'overflow-y-auto space-y-0.5 pt-1 pr-0.5 max-h-64 scrollbar-thin'
-              }
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              style={{ touchAction: 'pan-y', overscrollBehaviorY: 'contain' }}
+              className={`overflow-y-auto space-y-0.5 pt-1 pr-0.5 scrollbar-thin ${
+                isMobilePlayerUi ? 'max-h-[145px]' : 'max-h-64'
+              }`}
             >
               {visibleQualityOptions.map((q) => {
                 const isSelected =
                   currentQuality === q.label ||
                   (q.value === 'default' && currentQuality.startsWith('Auto'));
-                const isAuto = q.value === 'default';
-                const mobileLabel = isAuto ? 'Auto (Best)' : q.label.replace(' HD', '');
                 return (
                   <button
                     type="button"
@@ -2245,22 +2259,14 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     onClick={() => {
                       handleQualityChange(q);
                     }}
-                    className={
-                      isMobilePlayerUi
-                        ? `${isAuto ? 'col-span-2' : ''} min-h-[32px] px-2.5 py-1.5 text-[11.5px] rounded-xl transition flex items-center justify-between gap-1 outline-none cursor-pointer border ${
-                            isSelected
-                              ? 'bg-[#2563eb]/25 border-[#60a5fa]/60 text-white font-semibold'
-                              : 'bg-white/5 hover:bg-white/15 border-white/10 text-white/90'
-                          }`
-                        : `w-full text-left px-2.5 py-2 text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
-                            isSelected
-                              ? 'bg-white/15 text-white font-semibold'
-                              : 'text-white/85 hover:bg-white/10'
-                          }`
-                    }
+                    className={`w-full text-left px-2.5 py-2 text-xs rounded-xl transition flex items-center justify-between border-none outline-none cursor-pointer ${
+                      isSelected
+                        ? 'bg-white/15 text-white font-semibold'
+                        : 'text-white/85 hover:bg-white/10'
+                    }`}
                   >
-                    <div className="flex items-center space-x-1.5 min-w-0">
-                      <span className="truncate">{isMobilePlayerUi ? mobileLabel : q.label}</span>
+                    <div className="flex items-center space-x-1.5">
+                      <span>{q.label}</span>
                       {q.label.includes('HD') && (
                         <span className="text-[8px] font-extrabold px-1 py-[1px] rounded bg-[#2563eb]/40 text-[#93c5fd] uppercase tracking-wider shrink-0">
                           HD
@@ -2600,7 +2606,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   isMobilePlayerUi
                     ? 'w-9 h-9 bg-black/45 hover:bg-black/70 backdrop-blur-sm'
                     : 'w-9 h-9 bg-black/60 hover:bg-black/80 backdrop-blur-md'
-                } rounded-full active:scale-95 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-none select-none shrink-0`}
+                } rounded-full active:scale-95 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-none select-none shrink-0`}
                 title="Minimize to MiniPlayer"
                 aria-label="Minimize to MiniPlayer"
               >
@@ -2631,7 +2637,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     e.stopPropagation();
                     handleToggleWebPip();
                   }}
-                  className="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white border border-white/10 transition outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm"
+                  className="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white border-none transition outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm"
                   title="Floating Picture-in-Picture"
                   aria-label="Floating Picture-in-Picture"
                 >
@@ -2646,10 +2652,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     e.stopPropagation();
                     onToggleChat();
                   }}
-                  className={`w-9 h-9 rounded-full transition border outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm ${
+                  className={`w-9 h-9 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm ${
                     isChatOpen
-                      ? 'bg-white/25 text-white border-white/30'
-                      : 'bg-black/45 hover:bg-black/70 text-white border-white/10'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-black/45 hover:bg-black/70 text-white'
                   }`}
                   title={isChatOpen ? 'Hide Live Chat' : 'Show Live Chat'}
                   aria-label={isChatOpen ? 'Hide Live Chat' : 'Show Live Chat'}
@@ -2662,9 +2668,8 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* 4. Center Play/Pause Floating Control (Mobile YouTube overlay; Desktop uses clean video frame + bottom-left pill) */}
-      {isMobilePlayerUi &&
-        !isLive &&
+      {/* 4. Center Play/Pause Floating Control (Hidden in Live Mode; works on both Mobile & Desktop) */}
+      {!isLive &&
         !is2xSpeedActive &&
         !seekFeedback &&
         isControlsVisible &&
@@ -2717,9 +2722,9 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               }}
               className={`${
                 isMobilePlayerUi
-                  ? 'w-14 h-14 bg-black/50 hover:bg-black/65 backdrop-blur-sm border-white/15 hover:border-white/30'
-                  : 'w-16 h-16 sm:w-20 sm:h-20 bg-zinc-950/95 border-white/10 hover:border-white/25'
-              } rounded-full text-white flex items-center justify-center border hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer pointer-events-auto shadow-none select-none`}
+                  ? 'w-14 h-14 bg-black/50 hover:bg-black/65 backdrop-blur-sm'
+                  : 'w-16 h-16 sm:w-20 sm:h-20 bg-zinc-950/90 hover:bg-zinc-950'
+              } rounded-full text-white flex items-center justify-center border-none outline-none hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer pointer-events-auto shadow-none select-none`}
               title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
               aria-label={isPlaying ? 'Pause video' : 'Play video'}
             >
@@ -2763,7 +2768,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               handleLiveEdgeResume();
             }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-zinc-950/90 text-white flex items-center justify-center border border-white/15 hover:border-white/35 hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer pointer-events-auto shadow-lg"
+            className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-zinc-950/90 text-white flex items-center justify-center border-none outline-none hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer pointer-events-auto shadow-lg"
             title="Resume Live Stream"
             aria-label="Resume Live Stream"
           >
@@ -2840,7 +2845,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               <div
                 onClick={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
-                className={`inline-flex items-center px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-sm border border-white/10 text-[11px] font-semibold tabular-nums text-white select-none cursor-default whitespace-nowrap ${
+                className={`inline-flex items-center px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-sm border-none text-[11px] font-semibold tabular-nums text-white select-none cursor-default whitespace-nowrap ${
                   !isInNativePip && !is2xSpeedActive && !seekFeedback && (isControlsVisible || optionsMenuOpen) ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
@@ -2881,10 +2886,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     toggleCaptions();
                     showControlsForDuration(5000);
                   }}
-                  className={`h-9 px-2.5 rounded-full transition border outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none backdrop-blur-sm ${
+                  className={`w-9 h-9 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none backdrop-blur-sm ${
                     captionsEnabled
-                      ? 'bg-white text-black border-white'
-                      : 'bg-black/50 hover:bg-black/70 text-white border-white/10'
+                      ? 'bg-white text-black'
+                      : 'bg-black/50 hover:bg-black/70 text-white'
                   }`}
                   title={captionsEnabled ? 'Turn off captions (c)' : 'Turn on captions (c)'}
                   aria-label={captionsEnabled ? 'Turn off captions' : 'Turn on captions'}
@@ -2918,10 +2923,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                       setOptionsMenuOpen((prev) => !prev);
                       setOptionsView('main');
                     }}
-                    className={`w-9 h-9 rounded-full transition border outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm ${
+                    className={`w-9 h-9 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm ${
                       optionsMenuOpen
-                        ? 'bg-white/25 text-white border-white/30'
-                        : 'bg-black/50 hover:bg-black/70 text-white border-white/10'
+                        ? 'bg-white/25 text-white'
+                        : 'bg-black/50 hover:bg-black/70 text-white'
                     }`}
                     title="Options (Quality & Speed)"
                     aria-label="Player settings (Quality and Speed)"
@@ -2969,7 +2974,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   toggleFullscreen();
                   showControlsForDuration(5000);
                 }}
-                className="w-9 h-9 rounded-full bg-black/50 hover:bg-black/70 active:scale-95 text-white border border-white/10 backdrop-blur-sm transition outline-none cursor-pointer flex items-center justify-center select-none"
+                className="w-9 h-9 rounded-full bg-black/50 hover:bg-black/70 active:scale-95 text-white border-none backdrop-blur-sm transition outline-none cursor-pointer flex items-center justify-center select-none"
                 title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
                 aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
               >
@@ -3300,7 +3305,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     togglePlay();
                     showControlsForDuration(5000);
                   }}
-                  className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 active:scale-95 backdrop-blur-md border border-white/10 text-white flex items-center justify-center transition outline-none cursor-pointer select-none shadow-sm"
+                  className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 active:scale-95 backdrop-blur-md border-none text-white flex items-center justify-center transition outline-none cursor-pointer select-none shadow-sm"
                   title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
                   aria-label={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
                 >
@@ -3311,7 +3316,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 <div
                   onClick={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="h-10 rounded-full bg-black/55 hover:bg-black/70 backdrop-blur-md border border-white/10 flex items-center transition px-1 shadow-sm"
+                  className="h-10 rounded-full bg-black/55 hover:bg-black/70 backdrop-blur-md border-none flex items-center transition px-1 shadow-sm"
                 >
                   <button
                     type="button"
@@ -3363,7 +3368,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 {/* Timestamp Frosted Pill */}
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="h-10 px-3.5 rounded-full bg-black/55 backdrop-blur-md border border-white/10 flex items-center text-xs font-semibold tabular-nums text-white select-none cursor-default whitespace-nowrap shadow-sm"
+                  className="h-10 px-3.5 rounded-full bg-black/55 backdrop-blur-md border-none flex items-center text-xs font-semibold tabular-nums text-white select-none cursor-default whitespace-nowrap shadow-sm"
                 >
                   <span>{formatDuration(currentTime)}</span>
                   <span className="mx-1 text-white/55">/</span>
@@ -3376,7 +3381,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             <div
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
-              className="h-10 px-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/10 flex items-center gap-0.5 shadow-sm"
+              className="h-10 px-1.5 rounded-full bg-black/55 backdrop-blur-md border-none flex items-center gap-0.5 shadow-sm"
             >
               {!isLive && (
                 <button
@@ -3385,7 +3390,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     e.stopPropagation();
                     toggleCaptions();
                   }}
-                  className={`h-8 px-2.5 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none ${
+                  className={`w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none ${
                     captionsEnabled
                       ? 'bg-white text-black'
                       : 'hover:bg-white/15 text-white/95 hover:text-white'

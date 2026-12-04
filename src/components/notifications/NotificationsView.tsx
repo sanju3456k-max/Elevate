@@ -211,6 +211,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   };
 
   const isMaster = isMasterUser(user);
+  const canSeeAllBatchAlerts = isMaster || user?.role === 'admin' || (user as any)?.role === 'teacher';
   const enrolledBatches = useMemo(() => batches.filter((b) => isEnrolled(b.id)), [batches, isEnrolled]);
   const enrolledBatchIds = useMemo(() => enrolledBatches.map((b) => b.id), [enrolledBatches]);
 
@@ -244,9 +245,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       announcements,
       batchTests,
       enrolledBatchIds,
-      isMaster,
+      isMaster: canSeeAllBatchAlerts,
     });
-  }, [batches, lectures, chapters, announcements, batchTests, enrolledBatchIds, isMaster, readVersion]);
+  }, [batches, lectures, chapters, announcements, batchTests, enrolledBatchIds, canSeeAllBatchAlerts, readVersion]);
 
   const unreadCount = useMemo(() => {
     return notifications.filter((n) => !n.read).length;

@@ -737,7 +737,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                       e.stopPropagation();
                       morph.triggerExpand(() => onExpand?.());
                     }}
-                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md"
                     title="Expand Live Class"
                     aria-label="Expand Live Class"
                   >
@@ -751,7 +751,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                           e.stopPropagation();
                           enterNativePip();
                         }}
-                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md"
                         title="Float on Android Home Screen (OS PiP)"
                         aria-label="Float on Android Home Screen"
                       >
@@ -764,7 +764,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                         e.stopPropagation();
                         onBack();
                       }}
-                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-rose-600 active:scale-90 text-white flex items-center justify-center transition border border-white/10 cursor-pointer shadow-md"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-rose-600 active:scale-90 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-md"
                       title="Leave Live Class"
                       aria-label="Leave Live Class"
                     >

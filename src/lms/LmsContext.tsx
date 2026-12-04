@@ -175,7 +175,7 @@ interface AppContextType {
     targetChapterIds?: Record<string, string>;
   }) => Promise<{ success: boolean; liveClass?: LiveClassSession; error?: string }>;
   stopLiveClass: (liveClassId: string) => Promise<boolean>;
-  refreshLiveClasses: () => Promise<void>;
+  refreshLiveClasses: (force?: boolean) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -769,17 +769,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               });
 
-              // Only preserve freshly composed local drafts created in the last 45s (prevent post loss during composition)
+              // Preserve active live class notifications and freshly composed local drafts (<45s)
               const now = Date.now();
               currentLocal.forEach((item) => {
-                if (
-                  item?.id &&
-                  !map.has(String(item.id)) &&
-                  !allDeletedIds.has(String(item.id)) &&
-                  typeof item.createdAt === 'number' &&
-                  now - item.createdAt < 45000
-                ) {
-                  map.set(String(item.id), item);
+                if (!item?.id || map.has(String(item.id)) || allDeletedIds.has(String(item.id))) {
+                  return;
+                }
+                const itemId = String(item.id);
+                const isActiveLiveAnn =
+                  itemId.startsWith('live_ann_') &&
+                  liveClassesRef.current.some((lc) => `live_ann_${lc.id}` === itemId);
+                const isFreshDraft = typeof item.createdAt === 'number' && now - item.createdAt < 45000;
+                if (isActiveLiveAnn || isFreshDraft) {
+                  map.set(itemId, item);
                 }
               });
 
@@ -2726,6 +2728,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Live Classes (Local Server + Cloudflare Durable Objects) — declared after isEnrolled & globalGuestAccessMode
   const [liveClasses, setLiveClasses] = useState<LiveClassSession[]>([]);
+  const liveClassesRef = useRef<LiveClassSession[]>(liveClasses);
+  liveClassesRef.current = liveClasses;
+  const recentStartedSessionsRef = useRef<Map<string, { session: LiveClassSession; expiresAt: number }>>(new Map());
+  const recentEndedIdsRef = useRef<Map<string, number>>(new Map());
   const [activeLiveClassId, setActiveLiveClassIdState] = useState<string | null>(null);
   const [isLiveClassMinimized, setIsLiveClassMinimizedState] = useState<boolean>(false);
   const lastLiveExpandAtRef = useRef<number>(0);
@@ -2768,88 +2774,167 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const lastLiveRefreshAtRef = useRef<number>(0);
   const inFlightLiveRefreshRef = useRef<Promise<void> | null>(null);
 
-  const refreshLiveClasses = useCallback(async (force = false) => {
-    const now = Date.now();
-    if (!force && lastLiveRefreshAtRef.current > 0 && now - lastLiveRefreshAtRef.current < 20_000) {
-      return;
-    }
-    if (!force && inFlightLiveRefreshRef.current) {
-      return inFlightLiveRefreshRef.current;
-    }
+  const buildLiveAnnouncement = useCallback(
+    (session: LiveClassSession): Announcement => {
+      const curBatches = batchesRef.current;
+      const curIsEnrolled = isEnrolledRef.current;
+      const matchedBatchId = session.batchIds.find((bid) => curIsEnrolled(bid)) || session.batchIds[0];
+      const matchedBatch = curBatches.find((b) => b.id === matchedBatchId);
+      const fallbackWorkspaceId = getActiveAppInstituteIdOrPrimary();
+      return {
+        id: `live_ann_${session.id}`,
+        title: `🔴 LIVE NOW: ${session.title}`,
+        message: `${session.instructorName} is live right now in ${matchedBatch?.title || 'your batch'}. Tap the Live Banner to join!`,
+        date: session.startedAt || new Date().toISOString(),
+        createdAt: session.startedAt ? Date.parse(session.startedAt) || Date.now() : Date.now(),
+        batchId: matchedBatchId,
+        workspaceId: matchedBatch?.workspaceId || fallbackWorkspaceId,
+        isImportant: true,
+        themeColor: 'rose',
+      };
+    },
+    []
+  );
 
-    const run = (async () => {
-      try {
-        lastLiveRefreshAtRef.current = Date.now();
-        const curUser = userRef.current;
-        const curBatches = batchesRef.current;
-        const curIsEnrolled = isEnrolledRef.current;
-        const effectiveRole =
-          isMasterUser(auth.currentUser) || curUser.role === 'admin' || (curUser as any)?.role === 'teacher'
-            ? 'admin'
-            : 'student';
-        const enrolledSet = new Set<string>(curUser.enrolledBatchIds || []);
-        for (const b of curBatches) {
-          if (curIsEnrolled(b.id)) {
-            enrolledSet.add(b.id);
-          }
-        }
-        const idToken =
-          auth.currentUser && !auth.currentUser.isAnonymous
-            ? await auth.currentUser.getIdToken().catch(() => null)
-            : null;
-        const sortedIds = Array.from(enrolledSet).sort().join(',');
-        const batchParam = encodeURIComponent(sortedIds);
-        const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
-        const res = await fetch(
-          `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`,
-          {
-            headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
-          }
-        );
-        if (!res.ok) return;
-        const data = await res.json();
-        const fetched: LiveClassSession[] = Array.isArray(data.liveClasses) ? data.liveClasses : [];
-        setLiveClasses(fetched);
-
-        const activeLiveAnnIds = new Set(fetched.map((lc) => `live_ann_${lc.id}`));
-        setAnnouncements((prev) => {
-          const cleaned = prev.filter((a) => !a.id.startsWith('live_ann_') || activeLiveAnnIds.has(a.id));
-          const toAdd: Announcement[] = [];
-          for (const lc of fetched) {
-            const annId = `live_ann_${lc.id}`;
-            if (!notifiedLiveIdsRef.current.has(lc.id)) {
-              notifiedLiveIdsRef.current.add(lc.id);
-            }
-            if (!cleaned.some((a) => a.id === annId)) {
-              const matchedBatchId = lc.batchIds.find((bid) => curIsEnrolled(bid)) || lc.batchIds[0];
-              const matchedBatch = curBatches.find((b) => b.id === matchedBatchId);
-              toAdd.push({
-                id: annId,
-                title: `🔴 LIVE NOW: ${lc.title}`,
-                message: `${lc.instructorName} is live right now in ${matchedBatch?.title || 'your batch'}. Tap the Live Banner to join!`,
-                date: lc.startedAt || new Date().toISOString(),
-                createdAt: lc.startedAt ? Date.parse(lc.startedAt) || Date.now() : Date.now(),
-                batchId: matchedBatchId,
-                instituteId: matchedBatch?.instituteId,
-                isImportant: true,
-                themeColor: 'rose',
-              });
-            }
-          }
-          return toAdd.length > 0 ? [...toAdd, ...cleaned] : cleaned.length !== prev.length ? cleaned : prev;
-        });
-      } catch {
-        // Server may be offline in static mode
-      } finally {
-        inFlightLiveRefreshRef.current = null;
-      }
-    })();
-
-    inFlightLiveRefreshRef.current = run;
-    return run;
+  const emitNotificationsUpdated = useCallback(() => {
+    try {
+      window.dispatchEvent(new CustomEvent(NOTIFICATIONS_EVENT));
+    } catch {}
   }, []);
 
+  const refreshLiveClasses = useCallback(
+    async (force = false) => {
+      const now = Date.now();
+      if (!force && lastLiveRefreshAtRef.current > 0 && now - lastLiveRefreshAtRef.current < 20_000) {
+        return;
+      }
+      if (!force && inFlightLiveRefreshRef.current) {
+        return inFlightLiveRefreshRef.current;
+      }
+
+      const run = (async () => {
+        try {
+          lastLiveRefreshAtRef.current = Date.now();
+          const curUser = userRef.current;
+          const curBatches = batchesRef.current;
+          const curIsEnrolled = isEnrolledRef.current;
+          const effectiveRole =
+            isMasterUser(auth.currentUser) || curUser.role === 'admin' || (curUser as any)?.role === 'teacher'
+              ? 'admin'
+              : 'student';
+          const enrolledSet = new Set<string>(curUser.enrolledBatchIds || []);
+          for (const b of curBatches) {
+            if (curIsEnrolled(b.id)) {
+              enrolledSet.add(b.id);
+            }
+          }
+          const idToken =
+            auth.currentUser && !auth.currentUser.isAnonymous
+              ? await auth.currentUser.getIdToken().catch(() => null)
+              : null;
+          const sortedIds = Array.from(enrolledSet).sort().join(',');
+          const batchParam = encodeURIComponent(sortedIds);
+          const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
+          const res = await fetch(
+            `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`,
+            {
+              cache: 'no-store',
+              headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+            }
+          );
+          if (!res.ok) return;
+          const data = await res.json();
+          const rawFetched: LiveClassSession[] = Array.isArray(data.liveClasses) ? data.liveClasses : [];
+
+          // Protect recently started/ended live sessions against stale Edge/HTTP caches
+          const checkNow = Date.now();
+          for (const [id, expiry] of recentEndedIdsRef.current.entries()) {
+            if (expiry <= checkNow) recentEndedIdsRef.current.delete(id);
+          }
+          const fetchedIds = new Set(rawFetched.map((lc) => lc.id));
+          const merged: LiveClassSession[] = rawFetched.filter(
+            (lc) => !recentEndedIdsRef.current.has(lc.id)
+          );
+          for (const [id, entry] of recentStartedSessionsRef.current.entries()) {
+            if (entry.expiresAt <= checkNow || fetchedIds.has(id)) {
+              recentStartedSessionsRef.current.delete(id);
+            } else {
+              merged.unshift(entry.session);
+            }
+          }
+
+          setLiveClasses(merged);
+
+          const activeLiveAnnIds = new Set(merged.map((lc) => `live_ann_${lc.id}`));
+          let announcementsChanged = false;
+          setAnnouncements((prev) => {
+            const cleaned = prev.filter((a) => !a.id.startsWith('live_ann_') || activeLiveAnnIds.has(a.id));
+            const toAdd: Announcement[] = [];
+            for (const lc of merged) {
+              const annId = `live_ann_${lc.id}`;
+              if (!notifiedLiveIdsRef.current.has(lc.id)) {
+                notifiedLiveIdsRef.current.add(lc.id);
+              }
+              if (!cleaned.some((a) => a.id === annId)) {
+                toAdd.push(buildLiveAnnouncement(lc));
+              }
+            }
+            if (toAdd.length > 0 || cleaned.length !== prev.length) {
+              announcementsChanged = true;
+              return toAdd.length > 0 ? [...toAdd, ...cleaned] : cleaned;
+            }
+            return prev;
+          });
+          if (announcementsChanged) {
+            emitNotificationsUpdated();
+          }
+        } catch {
+          // Server may be offline in static mode
+        } finally {
+          inFlightLiveRefreshRef.current = null;
+        }
+      })();
+
+      inFlightLiveRefreshRef.current = run;
+      return run;
+    },
+    [buildLiveAnnouncement, emitNotificationsUpdated]
+  );
+
   const hasActiveLiveClass = liveClasses.length > 0;
+
+  // Shared optimistic live-session + announcement state sync (zero-delay UI for Admin & Student WS)
+  const upsertLiveSessionLocally = useCallback(
+    (session: LiveClassSession) => {
+      if (!session?.id) return;
+      recentEndedIdsRef.current.delete(session.id);
+      recentStartedSessionsRef.current.set(session.id, {
+        session,
+        expiresAt: Date.now() + 30_000,
+      });
+      setLiveClasses((prev) => [session, ...prev.filter((item) => item.id !== session.id)]);
+      const ann = buildLiveAnnouncement(session);
+      setAnnouncements((prev) => {
+        if (prev.some((a) => a.id === ann.id)) return prev;
+        return [ann, ...prev];
+      });
+      emitNotificationsUpdated();
+    },
+    [buildLiveAnnouncement, emitNotificationsUpdated]
+  );
+
+  const removeLiveSessionLocally = useCallback(
+    (liveClassId: string) => {
+      if (!liveClassId) return;
+      recentStartedSessionsRef.current.delete(liveClassId);
+      recentEndedIdsRef.current.set(liveClassId, Date.now() + 30_000);
+      setLiveClasses((prev) => prev.filter((item) => item.id !== liveClassId));
+      const annId = `live_ann_${liveClassId}`;
+      setAnnouncements((prev) => prev.filter((a) => a.id !== annId));
+      emitNotificationsUpdated();
+    },
+    [emitNotificationsUpdated]
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -2859,13 +2944,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const initialFetchTimer = setTimeout(() => {
       if (!isMounted) return;
       try {
-        const lastRaw = localStorage.getItem(POLL_COORD_KEY);
-        if (lastRaw && Date.now() - Number(lastRaw) < 120_000) {
-          return;
-        }
         localStorage.setItem(POLL_COORD_KEY, String(Date.now()));
       } catch {}
-      void refreshLiveClasses(false);
+      void refreshLiveClasses(true);
     }, 350);
 
     const timer = setInterval(() => {
@@ -2889,9 +2970,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [refreshLiveClasses, hasActiveLiveClass, user.id, user.role]);
 
   // Connect persistent LIVE_DIRECTORY Durable Object WebSocket only when a live class is
-  // actively running (or user is admin) to eliminate thousands of idle DO connections/day.
+  // actively running (or user is admin/teacher/master) to eliminate thousands of idle DO connections/day.
   useEffect(() => {
-    const connectWsIfLiveActive = user.role === 'admin' || liveClasses.length > 0;
+    const isStaff = isMasterUser(auth.currentUser) || user.role === 'admin' || (user as any)?.role === 'teacher';
+    const connectWsIfLiveActive = isStaff || liveClasses.length > 0;
     if (!connectWsIfLiveActive) return;
 
     let ws: WebSocket | null = null;
@@ -2914,16 +2996,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           try {
             const payload = JSON.parse(event.data);
             if (payload.type === 'live_class_started') {
-              void refreshLiveClasses(true);
               const lc = payload.liveClass as LiveClassSession | undefined;
-              if (
-                lc &&
-                (userRef.current.role === 'admin' || lc.batchIds.some((b) => isEnrolledRef.current(b)))
-              ) {
+              const isStaffCur =
+                isMasterUser(auth.currentUser) ||
+                userRef.current.role === 'admin' ||
+                (userRef.current as any)?.role === 'teacher';
+              if (lc && (isStaffCur || lc.batchIds.some((b) => isEnrolledRef.current(b)))) {
+                upsertLiveSessionLocally(lc);
                 showSecurityToast(`🔴 LIVE CLASS STARTED: ${lc.title}`);
+              } else if (!lc) {
+                void refreshLiveClasses(true);
               }
             } else if (payload.type === 'live_class_ended') {
-              void refreshLiveClasses(true);
+              if (payload.liveClassId) {
+                removeLiveSessionLocally(String(payload.liveClassId));
+              } else {
+                void refreshLiveClasses(true);
+              }
               setActiveLiveClassId((prev) => (prev === payload.liveClassId ? null : prev));
             }
           } catch {}
@@ -2940,7 +3029,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearTimeout(wsSettleTimer);
       if (ws && ws.readyState <= 1) ws.close();
     };
-  }, [refreshLiveClasses, liveClasses.length, user.id, user.role]);
+  }, [refreshLiveClasses, liveClasses.length, user.id, user.role, upsertLiveSessionLocally, removeLiveSessionLocally]);
 
   const startLiveClass = async (params: {
     title: string;
@@ -3001,7 +3090,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!data) {
         return { success: false, error: 'Invalid response from live server.' };
       }
-      await refreshLiveClasses();
+      if (data.liveClass) {
+        upsertLiveSessionLocally(data.liveClass as LiveClassSession);
+      } else {
+        await refreshLiveClasses(true);
+      }
       const targetBatches = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds : undefined;
       const liveId = data?.liveClass?.id;
       triggerAdminPushBroadcast({
@@ -3035,7 +3128,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             (lc) => lc.isLive && lc.title.trim() === params.title.trim()
           );
           if (startedMatch) {
-            await refreshLiveClasses(true);
+            upsertLiveSessionLocally(startedMatch);
             const targetBatches = Array.isArray(params.batchIds) && params.batchIds.length > 0 ? params.batchIds : undefined;
             triggerAdminPushBroadcast({
               title: `🔴 LIVE NOW: ${params.title}`,
@@ -3160,7 +3253,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        await refreshLiveClasses();
+        removeLiveSessionLocally(liveClassId);
         if (activeLiveClassId === liveClassId) setActiveLiveClassId(null);
         return true;
       }

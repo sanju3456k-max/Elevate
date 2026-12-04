@@ -190,7 +190,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       window.removeEventListener('storage', syncGuest);
     };
   }, []);
-  const { batches, lectures, chapters, announcements, batchTests, isEnrolled, studentFeatureAccess } = useApp();
+  const { user: lmsUser, batches, lectures, chapters, announcements, batchTests, isEnrolled, studentFeatureAccess } = useApp();
   const [readVersion, setReadVersion] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -222,10 +222,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       announcements,
       batchTests,
       enrolledBatchIds,
-      isMaster,
+      isMaster: isMaster || lmsUser?.role === 'admin' || (lmsUser as any)?.role === 'teacher',
     });
     return notifs.filter((n) => !n.read).length;
-  }, [batches, lectures, chapters, announcements, batchTests, enrolledBatchIds, isMaster, readVersion]);
+  }, [batches, lectures, chapters, announcements, batchTests, enrolledBatchIds, isMaster, lmsUser?.role, readVersion]);
 
   // Lock body & document scrolling while side drawer is open to prevent background scroll
   useScrollLock(isDrawerOpen);
