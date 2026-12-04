@@ -219,6 +219,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
   // Desktop Miniplayer Controls Decay Timer (Keeps controls & bottom cloak active for 5s after play/pause/hover)
   const [isMiniControlsActive, setIsMiniControlsActive] = useState(false);
   const miniControlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastMiniTouchAtRef = useRef<number>(0);
 
   const showMiniControlsForDuration = useCallback((duration = 5000) => {
     setIsMiniControlsActive(true);
@@ -330,21 +331,23 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
     setNoteInputText('');
   };
 
-  // All lectures in the same batch for YouTube-style playlist queue
-  const batchLectures = useMemo(() => {
-    if (!playback) return [];
-    return lectures.filter((l) => l.batchId === playback.batchId);
-  }, [lectures, playback]);
-
   // Current active lecture reference from local course catalog or overall lectures list
   const currentLecture = useMemo(() => {
     if (!playback) return null;
-    return (
-      batchLectures.find((l) => l.id === playback.lectureId) ||
-      lectures.find((l) => l.id === playback.lectureId) ||
-      null
-    );
-  }, [batchLectures, lectures, playback?.lectureId]);
+    return lectures.find((l) => l.id === playback.lectureId) || null;
+  }, [lectures, playback?.lectureId]);
+
+  const activeChapterId = playback?.chapterId || currentLecture?.chapterId || null;
+
+  // Lectures strictly within the same chapter folder & same batch (never cross-chapter or cross-batch)
+  const chapterLectures = useMemo(() => {
+    if (!playback) return [];
+    const sameBatch = lectures.filter((l) => l.batchId === playback.batchId);
+    if (activeChapterId) {
+      return sameBatch.filter((l) => l.chapterId === activeChapterId);
+    }
+    return sameBatch.filter((l) => !l.chapterId);
+  }, [lectures, playback, activeChapterId]);
 
   // Fail-safe robust active lecture title resolution (never blank/hidden)
   const activeLectureTitle = useMemo(() => {
@@ -366,7 +369,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
     return 'Video Lecture';
   }, [playback?.lectureTitle, currentLecture, (playback as any)?.title, (playback as any)?.name]);
 
-  // Fail-safe active lecture description resolution
+  // Real active lecture description (returns empty string if omitted/null so Lecture Overview hides cleanly)
   const activeLectureDescription = useMemo(() => {
     const fromPlayback = (playback?.lectureDescription || '').trim();
     if (fromPlayback) return fromPlayback;
@@ -375,8 +378,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
       (currentLecture as any)?.lectureDescription ||
       ''
     ).trim();
-    if (fromCur) return fromCur;
-    return 'Comprehensive recorded session and conceptual curriculum module with practice problems, real-time study notes, and chapter milestones.';
+    return fromCur;
   }, [playback?.lectureDescription, currentLecture]);
 
   // Fail-safe active batch title resolution
@@ -390,12 +392,11 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
 
   // Active chapter/folder lookup
   const activeChapter = useMemo(() => {
-    const rawChapterId = playback?.chapterId || currentLecture?.chapterId;
-    if (rawChapterId) {
-      return chapters.find((c) => c.id === rawChapterId) || null;
+    if (activeChapterId) {
+      return chapters.find((c) => c.id === activeChapterId) || null;
     }
     return null;
-  }, [playback?.chapterId, currentLecture?.chapterId, chapters]);
+  }, [activeChapterId, chapters]);
 
   // Fail-safe active chapter / folder name resolution (fallbacks to batch title if no folder)
   const activeFolderTitle = useMemo(() => {
@@ -430,7 +431,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             lectureId: lec.id,
             lectureTitle: resolvedTitle,
             lectureDescription: resolvedDescription,
-            chapterId: lec.chapterId || prev.chapterId || null,
+            chapterId: lec.chapterId ?? null,
             encryptedVideoId: lec.encryptedVideoId,
             thumbnailUrl: lec.thumbnailUrl,
             durationMinutes: lec.durationMinutes,
@@ -510,11 +511,13 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             ? 'w-full h-full bg-black flex items-center justify-center p-0 m-0 overflow-hidden'
             : isMinimized
             ? 'w-full aspect-video shrink-0 rounded-t-2xl md:rounded-t-3xl overflow-hidden relative bg-black group/minivid'
-            : 'w-full aspect-video bg-black rounded-none lg:rounded-3xl shadow-none lg:shadow-xl overflow-hidden group relative min-w-0 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-1'
+            : 'w-full aspect-video bg-black rounded-none lg:rounded-3xl shadow-none lg:shadow-xl overflow-x-clip overflow-y-visible lg:overflow-hidden group relative z-10 min-w-0 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-1'
         }
       >
         <div
-          className="w-full h-full relative overflow-hidden flex items-center justify-center bg-black"
+          className={`w-full h-full relative flex items-center justify-center bg-black ${
+            isMinimized || isInNativePip ? 'overflow-hidden' : 'overflow-x-clip overflow-y-visible lg:overflow-hidden'
+          }`}
         >
           {/* In-App Floating PiP Player Controls Overlay (Unified Mobile, Tablet & Desktop) */}
           {isMinimized && !isInNativePip && (
@@ -596,9 +599,21 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 <button
                   type="button"
                   id="pip-play-btn"
+                  style={{ touchAction: 'manipulation' }}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (Date.now() - lastMiniTouchAtRef.current < 900) return;
                     handleTogglePlay(e);
+                  }}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    lastMiniTouchAtRef.current = Date.now();
+                  }}
+                  onTouchEnd={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    lastMiniTouchAtRef.current = Date.now();
+                    handleTogglePlay();
                   }}
                   className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-zinc-950/95 hover:bg-zinc-900 active:scale-95 text-white flex items-center justify-center transition border border-white/20 cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.85)] pointer-events-auto select-none"
                   title={playback.isPlaying ? 'Pause' : 'Play'}
@@ -739,10 +754,10 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                     {activeChapter ? <Folder className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
                     <span className="truncate max-w-[240px]">{activeFolderTitle}</span>
                   </span>
-                  {batchLectures.length > 0 && (
+                  {chapterLectures.length > 0 && (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white dark:bg-[#1e2024] text-slate-600 dark:text-zinc-400 text-xs font-medium border-0 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)]">
                       <ListVideo className="w-3.5 h-3.5" />
-                      <span>Lecture {batchLectures.findIndex(l => l.id === playback.lectureId) + 1} of {batchLectures.length}</span>
+                      <span>Lecture {Math.max(1, chapterLectures.findIndex(l => l.id === playback.lectureId) + 1)} of {chapterLectures.length}</span>
                     </span>
                   )}
                   {(totalDuration > 0 || Boolean(playback.durationMinutes)) && (
@@ -759,18 +774,21 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
               </div>
             </div>
 
-            {/* YouTube-style Description Card */}
+            {/* YouTube-style Description Card (Shown only when description or milestones exist) */}
+            {(Boolean(activeLectureDescription) || (playback.milestones && playback.milestones.length > 0)) && (
             <div className="bg-white dark:bg-[#1e2024] rounded-2xl sm:rounded-3xl p-4 sm:p-5 space-y-3 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] w-full min-w-0">
               <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-zinc-400">
                 <span className="uppercase tracking-wider text-[11px] font-bold">Lecture Overview</span>
                 <span className="text-[11px] font-medium opacity-80 truncate max-w-[220px]">{activeBatchTitle}</span>
               </div>
-              <p className="text-xs sm:text-[13px] text-slate-700 dark:text-zinc-200 leading-relaxed whitespace-pre-wrap break-words">
-                {activeLectureDescription}
-              </p>
+              {activeLectureDescription && (
+                <p className="text-xs sm:text-[13px] text-slate-700 dark:text-zinc-200 leading-relaxed whitespace-pre-wrap break-words">
+                  {activeLectureDescription}
+                </p>
+              )}
 
               {playback.milestones && playback.milestones.length > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-zinc-800">
+                <div className={activeLectureDescription ? 'pt-3 border-t border-slate-100 dark:border-zinc-800' : ''}>
                   <p className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 mb-2 uppercase tracking-wider">
                     Chapters & Milestones
                   </p>
@@ -790,30 +808,31 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 </div>
               )}
             </div>
+            )}
           </div>
 
-          {/* Right/Secondary Column (More in this Course + Lecture Notes) */}
+          {/* Right/Secondary Column (More in this Chapter + Lecture Notes) */}
           <div
             ref={morph.secondarySheetRef}
             className="space-y-4 sm:space-y-5 lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9 lg:row-start-1 lg:row-span-2 w-full min-w-0 pb-0 lg:pb-20"
           >
-          {/* YouTube-style Course Playlist Queue (Top on Desktop) */}
-          {batchLectures.length > 0 && (
+          {/* YouTube-style Chapter Playlist Queue (Strictly scoped to current chapter folder within the same batch) */}
+          {chapterLectures.length > 0 && (
             <div className="bg-white dark:bg-[#1e2024] rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 border-0 w-full min-w-0">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-zinc-800">
                 <div className="flex items-center space-x-2 min-w-0">
                   <ListVideo className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                   <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
-                    More in this Course
+                    More in this Chapter
                   </h3>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0">
-                  {batchLectures.length} Lectures
+                  {chapterLectures.length} {chapterLectures.length === 1 ? 'Lecture' : 'Lectures'}
                 </span>
               </div>
 
               <div className="space-y-2 max-h-[380px] xl:max-h-[440px] overflow-y-auto pr-1">
-                {batchLectures.map((lec) => {
+                {chapterLectures.map((lec) => {
                   const isCurrent = lec.id === playback.lectureId;
                   return (
                     <div

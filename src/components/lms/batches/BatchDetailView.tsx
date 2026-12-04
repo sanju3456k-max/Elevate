@@ -2531,7 +2531,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6">
         {/* LEFT COLUMN: Full-Width Video Player on Mobile & Tablet, Card Grid on Desktop */}
         <div className="lg:col-span-8 space-y-4">
-          <div className="-mx-3.5 sm:-mx-6 lg:mx-0 -mt-4 sm:-mt-6 lg:mt-0 w-[calc(100%+1.75rem)] sm:w-[calc(100%+3rem)] lg:w-full rounded-none lg:rounded-3xl overflow-hidden shadow-none lg:shadow-2xl border-none relative group sticky top-0 z-40 bg-black lg:static">
+          <div className="-mx-3.5 sm:-mx-6 lg:mx-0 -mt-4 sm:-mt-6 lg:mt-0 w-[calc(100%+1.75rem)] sm:w-[calc(100%+3rem)] lg:w-full rounded-none lg:rounded-3xl overflow-x-clip overflow-y-visible lg:overflow-hidden shadow-none lg:shadow-2xl border-none relative group sticky top-0 z-40 bg-black lg:static">
             {/* YouTube-style Top-Left Collapse Down-Chevron Button */}
             <button
               type="button"

@@ -1724,3 +1724,91 @@ body.in-native-pip footer {
     row-gap: 0.25rem;
   }
 }
+
+/* YouTube-style bottom-edge video scrubber styled in Elevate Royal Blue theme */
+.elevate-yt-seekbar {
+  --slider-track-size: 3px;
+  --slider-thumb-size: 12px;
+  --slider-track-radius: 0px;
+  --slider-track-color: rgba(255, 255, 255, 0.34);
+  --slider-fill-color: #2563eb;
+  --slider-thumb-color: #2563eb;
+  --slider-progress: 0%;
+
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: 100%;
+  block-size: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.elevate-yt-seekbar:hover,
+.elevate-yt-seekbar:active,
+.elevate-yt-seekbar.is-scrubbing {
+  --slider-track-size: 5px;
+  --slider-thumb-size: 15px;
+  --slider-fill-color: #3b82f6;
+  --slider-thumb-color: #3b82f6;
+}
+
+.elevate-yt-seekbar:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* WebKit / Blink / Android WebView / iOS WKWebView */
+.elevate-yt-seekbar::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    to right,
+    #0b57d0 0%,
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress),
+    var(--slider-track-color) 100%
+  );
+  transition: block-size 120ms ease;
+}
+
+.elevate-yt-seekbar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 0;
+  border-radius: 9999px;
+  background: var(--slider-thumb-color);
+  box-shadow: 0 0 0 2px rgba(11, 87, 208, 0.28), 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: inline-size 120ms ease, block-size 120ms ease, margin-block-start 120ms ease, background-color 120ms ease;
+}
+
+/* Firefox */
+.elevate-yt-seekbar::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+}
+
+.elevate-yt-seekbar::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(to right, #0b57d0, var(--slider-fill-color));
+}
+
+.elevate-yt-seekbar::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 0;
+  border-radius: 9999px;
+  background: var(--slider-thumb-color);
+  box-shadow: 0 0 0 2px rgba(11, 87, 208, 0.28), 0 1px 4px rgba(0, 0, 0, 0.65);
+}
