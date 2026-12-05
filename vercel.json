@@ -1,5 +1,12 @@
 {
   "version": 2,
+  "redirects": [
+    {
+      "source": "/:file(.*\\.apk)",
+      "destination": "https://github.com/sanju3456k-max/Elevate/releases/latest/download/:file",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

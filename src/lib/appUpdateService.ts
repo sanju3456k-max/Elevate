@@ -6,12 +6,16 @@ import { GENERATED_ELEVATE_APK_META } from '../config/institutesRegistry.generat
 const PRODUCTION_UPDATE_ORIGIN = 'https://labselevate.vercel.app';
 const DEFAULT_APK_RELEASE_ORIGIN = 'https://github.com/sanju3456k-max/Elevate/releases/latest/download';
 
-export const APK_RELEASE_ORIGIN = (
+const rawOrigin = (
   ((import.meta as any).env?.VITE_APK_RELEASE_ORIGIN as string | undefined) ||
   DEFAULT_APK_RELEASE_ORIGIN
 )
   .trim()
   .replace(/\/+$/, '');
+
+export const APK_RELEASE_ORIGIN = rawOrigin.includes('labselevate.vercel.app')
+  ? DEFAULT_APK_RELEASE_ORIGIN
+  : rawOrigin;
 
 /**
  * Resolves a relative APK path (e.g. `./elevate.apk`, `/elevate.apk`) to the
@@ -20,6 +24,10 @@ export const APK_RELEASE_ORIGIN = (
 export function resolveApkDownloadUrl(rawUrl?: string, fallbackFilename = 'elevate.apk'): string {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return `${APK_RELEASE_ORIGIN}/${fallbackFilename}`;
+  const vercelApkMatch = trimmed.match(/^https?:\/\/labselevate\.vercel\.app\/([^/?#]+\.apk)(?:[?#].*)?$/i);
+  if (vercelApkMatch?.[1]) {
+    return `${APK_RELEASE_ORIGIN}/${vercelApkMatch[1]}`;
+  }
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   const cleanFile = trimmed.replace(/^\.?\//, '');
   return `${APK_RELEASE_ORIGIN}/${cleanFile}`;
