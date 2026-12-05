@@ -2,8 +2,8 @@
 import type { StaticInstituteEntry } from './institutesRegistry';
 
 export const GENERATED_ELEVATE_APK_META = {
-  "apkVersion": "1.2.12",
-  "apkVersionCode": 15,
+  "apkVersion": "1.2.13",
+  "apkVersionCode": 16,
   "apkSizeLabel": "13.1 MB"
 };
 
