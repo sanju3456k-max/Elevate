@@ -37,7 +37,7 @@ export const GENERATED_INSTITUTES_REGISTRY: StaticInstituteEntry[] = [
         "Instant Performance & Rank Analytics",
         "Offline PDF Notes & Announcements"
       ],
-      "apkSizeLabel": "14.1 MB",
+      "apkSizeLabel": "14.0 MB",
       "contactEmail": "harry4444u@gmail.com",
       "accentColor": "#0b57d0"
     },
