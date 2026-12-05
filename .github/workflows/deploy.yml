@@ -36,6 +36,9 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Strip heavy APK binaries from Pages artifact
+        run: rm -f dist/*.apk dist/*.apk.idsig
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
 
