@@ -1088,6 +1088,50 @@ export async function deleteChapterFromFirestore(batchId: string, chapterId: str
   }
 }
 
+export async function deleteChapterCascadeFromFirestore(
+  batchId: string,
+  chapterIds: string[],
+  knownLectureIds: string[] = []
+): Promise<void> {
+  if (!batchId || (!chapterIds.length && !knownLectureIds.length)) return;
+  const chapterIdSet = new Set(chapterIds.filter(Boolean));
+  const lectureIdsToDelete = new Set<string>(knownLectureIds.filter(Boolean));
+
+  try {
+    // Delete all target chapter docs
+    await Promise.all(
+      Array.from(chapterIdSet).map((cid) =>
+        deleteDoc(doc(db, 'batches', batchId, 'chapters', cid)).catch(() => {})
+      )
+    );
+
+    // Find and delete any lectures in Firestore belonging to deleted chapters (cleans up orphans too)
+    try {
+      const lecsSnap = await getDocs(collection(db, 'batches', batchId, 'lectures'));
+      lecsSnap.forEach((d) => {
+        const chId = String(d.data()?.chapterId || '');
+        if (chId && chapterIdSet.has(chId)) {
+          lectureIdsToDelete.add(d.id);
+        }
+      });
+    } catch {}
+
+    if (lectureIdsToDelete.size > 0) {
+      await Promise.all(
+        Array.from(lectureIdsToDelete).map((lid) =>
+          deleteDoc(doc(db, 'batches', batchId, 'lectures', lid)).catch(() => {})
+        )
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    await updateDoc(doc(db, 'batches', batchId), { updatedAt: nowIso }).catch(() => {});
+    touchBatchCatalogBeacon(batchId).catch(() => {});
+  } catch (error) {
+    console.warn(`Failed cascade delete for batch ${batchId}:`, error);
+  }
+}
+
 export async function syncLectureToFirestore(batchId: string, lecture: Lecture): Promise<void> {
   if (!batchId || !lecture?.id) return;
   const safeThumb =
@@ -1184,21 +1228,27 @@ export async function fetchBatchCurriculumFromFirestore(
   batchId: string,
   guestOnly = false,
   forceRefresh = false
-): Promise<{ chapters: Chapter[]; lectures: Lecture[] }> {
-  if (!batchId) return { chapters: [], lectures: [] };
+): Promise<{ chapters: Chapter[]; lectures: Lecture[]; fromCloud?: boolean }> {
+  if (!batchId) return { chapters: [], lectures: [], fromCloud: false };
   try {
     // Prefer Cloudflare D1 Edge Cache curriculum (avoids Firestore chapters/lectures collection scans)
     // unless our catalog beacon revision proves D1 is older than the latest Firestore edit.
     if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
       const cfCurr = await cfFetchBatchCurriculum(batchId, guestOnly, forceRefresh).catch(() => null);
-      if (cfCurr && (cfCurr.chapters.length > 0 || cfCurr.lectures.length > 0)) {
+      if (cfCurr) {
         const cfUpdatedMs = Date.parse(cfCurr.updatedAt || '') || 0;
         const minRevMs = getCachedBatchRevision(batchId);
-        const isD1Stale = minRevMs > 0 && cfUpdatedMs < minRevMs - 2000;
+        const isD1Stale = minRevMs > 0 && (cfUpdatedMs === 0 || cfUpdatedMs < minRevMs - 1000);
         if (!isD1Stale) {
+          const cfChaps = (Array.isArray(cfCurr.chapters) ? cfCurr.chapters : []) as Chapter[];
+          const cfChapIds = new Set(cfChaps.map((c) => c.id));
+          const cfLecs = ((Array.isArray(cfCurr.lectures) ? cfCurr.lectures : []) as Lecture[]).filter(
+            (l) => !l.chapterId || l.chapterId === 'root' || cfChapIds.has(l.chapterId)
+          );
           return {
-            chapters: cfCurr.chapters as Chapter[],
-            lectures: cfCurr.lectures as Lecture[],
+            chapters: cfChaps.sort((a, b) => (a.order || 0) - (b.order || 0)),
+            lectures: cfLecs.sort((a, b) => (a.order || 0) - (b.order || 0)),
+            fromCloud: true,
           };
         }
       }
@@ -1215,47 +1265,23 @@ export async function fetchBatchCurriculumFromFirestore(
       lecturesPromise,
     ]);
     const cloudChapters = mapChaptersSnapshot(batchId, chaptersSnap);
-    const cloudLectures = mapLecturesSnapshot(batchId, lecturesSnap);
+    const rawCloudLectures = mapLecturesSnapshot(batchId, lecturesSnap);
 
-    // Detect any lectures with unmapped chapter IDs and auto-synthesize their folders
+    // Exclude orphaned lectures whose parent folder/chapter was deleted from Firestore
+    // (never auto-synthesize zombie folders from orphaned lectures).
     const existingChapterIds = new Set(cloudChapters.map((c) => c.id));
-    const missingChapterIds = new Set<string>();
-    cloudLectures.forEach((l) => {
-      if (l.chapterId && !existingChapterIds.has(l.chapterId)) {
-        missingChapterIds.add(l.chapterId);
-      }
-    });
-
-    if (missingChapterIds.size > 0) {
-      let nextOrder = cloudChapters.length + 1;
-      for (const missingId of missingChapterIds) {
-        const matchingLecs = cloudLectures.filter((l) => l.chapterId === missingId);
-        const folderTitle = matchingLecs[0]?.title
-          ? `Chapter 0${nextOrder}: ${matchingLecs[0].title}`
-          : `Chapter 0${nextOrder}: Core Lessons & Problem Solving`;
-
-        const fallbackChapter: Chapter = {
-          id: missingId,
-          batchId,
-          subjectId: 'sub_math_01',
-          title: folderTitle,
-          description: `Curriculum module and video lessons for this batch.`,
-          order: nextOrder++,
-          testIds: [],
-        };
-        cloudChapters.push(fallbackChapter);
-        // Persist to Cloud Firestore so it is permanently synchronized
-        syncChapterToFirestore(batchId, fallbackChapter).catch(() => {});
-      }
-    }
+    const cloudLectures = rawCloudLectures.filter(
+      (l) => !l.chapterId || l.chapterId === 'root' || existingChapterIds.has(l.chapterId)
+    );
 
     return {
-      chapters: cloudChapters.sort((a, b) => a.order - b.order),
-      lectures: cloudLectures.sort((a, b) => a.order - b.order),
+      chapters: cloudChapters.sort((a, b) => (a.order || 0) - (b.order || 0)),
+      lectures: cloudLectures.sort((a, b) => (a.order || 0) - (b.order || 0)),
+      fromCloud: true,
     };
   } catch (error) {
     console.warn(`Failed to fetch curriculum for batch ${batchId}:`, error);
-    return { chapters: [], lectures: [] };
+    return { chapters: [], lectures: [], fromCloud: false };
   }
 }
 

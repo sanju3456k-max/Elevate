@@ -262,6 +262,7 @@ const HomeLiveBannerSection: React.FC<{
 import { APP_BRAND } from './config/appBrand';
 import { HomeDashboard } from './components/home/HomeDashboard';
 import { NotificationsView } from './components/notifications/NotificationsView';
+import { InAppNotificationBanner } from './components/notifications/InAppNotificationBanner';
 import { CreatePostModal } from './components/admin/CreatePostModal';
 import { useNotificationWatcher } from './hooks/useNotificationWatcher';
 import {
@@ -337,6 +338,7 @@ interface NotificationWatcherHostProps {
   onOpenBatchLecture: (batchId: string, chapterId: string | null, lectureId: string) => void;
   onOpenBatch: (batchId: string) => void;
   onOpenTest: (testId: string) => void;
+  onShowToast?: (message: string, type?: 'success' | 'info' | 'error' | 'warning') => void;
   availableTests: MathTest[];
 }
 
@@ -346,12 +348,29 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
   onOpenBatchLecture,
   onOpenBatch,
   onOpenTest,
+  onShowToast,
   availableTests,
 }) => {
-  const { user, batches, lectures, chapters, announcements, batchTests, isEnrolled } = useApp();
+  const {
+    user,
+    batches,
+    lectures,
+    chapters,
+    announcements,
+    batchTests,
+    isEnrolled,
+    liveClasses,
+    refreshLiveClasses,
+    setActiveLiveClassId,
+    setIsLiveClassMinimized,
+    loadCurriculumForBatch,
+  } = useApp();
   const isMaster = isMasterUser(user);
   const enrolledBatches = useMemo(() => batches.filter((b) => isEnrolled(b.id)), [batches, isEnrolled]);
   const enrolledBatchIds = useMemo(() => enrolledBatches.map((b) => b.id), [enrolledBatches]);
+
+  const liveClassesRef = useRef(liveClasses);
+  liveClassesRef.current = liveClasses;
 
   useNotificationWatcher({
     batches,
@@ -365,6 +384,50 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
     isAppLoaded,
   });
 
+  const openLiveClass = useCallback(
+    async (liveClassId: string, batchId?: string) => {
+      const findMatch = (list: typeof liveClasses) =>
+        (liveClassId ? list.find((lc) => lc.id === liveClassId) : undefined) ||
+        (batchId ? list.find((lc) => Array.isArray(lc.batchIds) && lc.batchIds.includes(batchId)) : undefined) ||
+        (list.length === 1 ? list[0] : undefined);
+
+      // Immediate optimistic open if already in state
+      const immediate = findMatch(liveClassesRef.current);
+      if (immediate) {
+        setActiveLiveClassId(immediate.id);
+        setIsLiveClassMinimized(false);
+        return;
+      }
+
+      // Otherwise force-refresh from worker (bypassing caches) before deciding
+      const freshSessions = await refreshLiveClasses(true, true).catch(() => liveClassesRef.current);
+      const matched = findMatch(freshSessions || []);
+      if (matched) {
+        setActiveLiveClassId(matched.id);
+        setIsLiveClassMinimized(false);
+        return;
+      }
+
+      onShowToast?.('This live class has ended.', 'info');
+      if (batchId) {
+        void loadCurriculumForBatch(batchId, true);
+        onOpenBatch(batchId);
+      } else {
+        onNavigateTab('notifications');
+      }
+    },
+    [refreshLiveClasses, setActiveLiveClassId, setIsLiveClassMinimized, onShowToast, loadCurriculumForBatch, onOpenBatch, onNavigateTab]
+  );
+
+  useEffect(() => {
+    const handleOpenLiveEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ liveClassId?: string; batchId?: string }>).detail || {};
+      void openLiveClass(String(detail.liveClassId || ''), detail.batchId ? String(detail.batchId) : undefined);
+    };
+    window.addEventListener('elevate:open-live-class', handleOpenLiveEvent);
+    return () => window.removeEventListener('elevate:open-live-class', handleOpenLiveEvent);
+  }, [openLiveClass]);
+
   const routeFromPushData = useMemo(
     () => (data: Record<string, any>) => {
       if (!data) {
@@ -375,6 +438,17 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
       const chapterId = data.chapterId || data.targetChapterId || null;
       const lectureId = data.lectureId || data.targetLectureId;
       const testId = data.testId || data.targetTestId;
+      const liveClassId =
+        data.liveClassId ||
+        (typeof data.tagId === 'string' && data.tagId.includes('live_ann_')
+          ? data.tagId.replace(/^.*live_ann_/, '')
+          : undefined);
+      const isLiveNotif = Boolean(liveClassId || data.actionTab === 'live-classes');
+
+      if (isLiveNotif) {
+        void openLiveClass(liveClassId ? String(liveClassId) : '', batchId ? String(batchId) : undefined);
+        return;
+      }
       if (testId) {
         onOpenTest(String(testId));
         return;
@@ -393,7 +467,7 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
         onNavigateTab('notifications');
       }
     },
-    [onNavigateTab, onOpenBatchLecture, onOpenBatch, onOpenTest]
+    [onNavigateTab, openLiveClass, onOpenBatchLecture, onOpenBatch, onOpenTest]
   );
 
   useEffect(() => {
@@ -410,11 +484,13 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
     try {
       const url = new URL(window.location.href);
       const notifTab = url.searchParams.get('notifTab');
+      const liveClassId = url.searchParams.get('liveClassId');
       const batchId = url.searchParams.get('batchId');
       const testId = url.searchParams.get('testId');
-      if (notifTab || batchId || testId) {
-        routeFromPushData({ actionTab: notifTab, batchId, testId });
+      if (notifTab || liveClassId || batchId || testId) {
+        routeFromPushData({ actionTab: notifTab, liveClassId, batchId, testId });
         url.searchParams.delete('notifTab');
+        url.searchParams.delete('liveClassId');
         url.searchParams.delete('batchId');
         url.searchParams.delete('testId');
         const cleaned = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '') + url.hash;
@@ -423,7 +499,19 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
     } catch {}
   }, [isAppLoaded, routeFromPushData]);
 
-  return null;
+  if (!isAppLoaded) return null;
+
+  return (
+    <InAppNotificationBanner
+      onNavigateTab={onNavigateTab}
+      onOpenLiveClass={(liveClassId, batchId) => {
+        void openLiveClass(liveClassId, batchId);
+      }}
+      onOpenBatchLecture={onOpenBatchLecture}
+      onOpenBatch={onOpenBatch}
+      onOpenTest={onOpenTest}
+    />
+  );
 };
 
 export default function App() {
@@ -3160,6 +3248,7 @@ export default function App() {
             showToast('Original test was deleted or unavailable.', 'error');
           }
         }}
+        onShowToast={showToast}
         availableTests={scopedAppTests}
       />
       {/* Toast Notification */}
@@ -3814,6 +3903,11 @@ export default function App() {
               <NotificationsView
                 onBack={() => goBack()}
                 onNavigateTab={(tab) => setActiveTab(tab)}
+                onOpenLiveClass={(liveClassId, batchId) => {
+                  window.dispatchEvent(
+                    new CustomEvent('elevate:open-live-class', { detail: { liveClassId, batchId } })
+                  );
+                }}
                 onOpenBatchLecture={(batchId, chapterId, lectureId) => {
                   setSelectedBatchId(batchId);
                   setSelectedChapterId(chapterId);
@@ -3878,6 +3972,12 @@ export default function App() {
                   onNavigateTab={(tab) => {
                     setActiveTab(tab);
                     setIsDesktopNotificationsOpen(false);
+                  }}
+                  onOpenLiveClass={(liveClassId, batchId) => {
+                    setIsDesktopNotificationsOpen(false);
+                    window.dispatchEvent(
+                      new CustomEvent('elevate:open-live-class', { detail: { liveClassId, batchId } })
+                    );
                   }}
                   onOpenBatchLecture={(batchId, chapterId, lectureId) => {
                     setSelectedBatchId(batchId);

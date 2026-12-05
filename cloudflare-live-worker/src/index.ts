@@ -1099,41 +1099,83 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const auth = await authenticateRequest();
       const effectiveRole = auth?.role === "admin" ? "admin" : "student";
       const batchIdsParam = url.searchParams.get("batchIds") || "";
-      const sortedBatches = Array.from(
+      const enrolledBatchIds = Array.from(
         new Set(batchIdsParam.split(",").map((s) => s.trim()).filter(Boolean))
-      ).sort().join(",");
+      );
+      const isFresh = url.searchParams.get("fresh") === "1";
       const liveFlagKey = CATALOG_KV_KEYS.liveHasActive(instituteId);
+      const edgeCache = (caches as unknown as { default: Cache }).default;
+      const studentCacheKey = `${url.origin}/api/live/active?instituteId=${encodeURIComponent(instituteId)}&scope=all_students`;
 
-      const loadActive = async () => {
-        // Zero-DO fast-path for students when KV confirms no live classes are running
-        if (effectiveRole === "student" && env.ELEVATE_CATALOG_KV) {
-          const activeFlag = await kvGetJson<string>(env.ELEVATE_CATALOG_KV, liveFlagKey, 60);
-          if (activeFlag === "0") {
-            return { liveClasses: [] };
+      const loadAllForInstitute = async (roleForDo: "admin" | "student"): Promise<{ liveClasses: LiveSessionRecord[]; hasAnyActive: boolean }> => {
+        let currentKvFlag: string | null = null;
+        if (roleForDo === "student" && env.ELEVATE_CATALOG_KV) {
+          currentKvFlag = await kvGetJson<string>(env.ELEVATE_CATALOG_KV, liveFlagKey, 60);
+          // Zero-DO fast-path for students when KV confirms no live classes are running (unless bypassed with fresh=1)
+          if (!isFresh && currentKvFlag === "0") {
+            return { liveClasses: [], hasAnyActive: false };
           }
         }
         const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
-        const doRes = await dirStub.fetch(
-          `https://do/list?role=${encodeURIComponent(effectiveRole)}&batchIds=${encodeURIComponent(sortedBatches)}`
-        );
+        const doRes = await dirStub.fetch("https://do/list?role=admin");
         const payload = doRes.ok
-          ? ((await doRes.json()) as { liveClasses?: unknown[]; hasAnyActive?: boolean })
-          : { liveClasses: [] };
-        if (effectiveRole === "student" && env.ELEVATE_CATALOG_KV && typeof payload.hasAnyActive === "boolean") {
+          ? ((await doRes.json()) as { liveClasses?: LiveSessionRecord[]; hasAnyActive?: boolean })
+          : { liveClasses: [], hasAnyActive: false };
+        const allList = Array.isArray(payload.liveClasses) ? payload.liveClasses : [];
+        const hasAnyActive = typeof payload.hasAnyActive === "boolean" ? payload.hasAnyActive : allList.length > 0;
+        const desiredFlag = hasAnyActive ? "1" : "0";
+        if (env.ELEVATE_CATALOG_KV && currentKvFlag !== desiredFlag) {
           ctx.waitUntil(
-            kvPutJson(env.ELEVATE_CATALOG_KV, liveFlagKey, payload.hasAnyActive ? "1" : "0").catch(() => false)
+            kvPutJson(env.ELEVATE_CATALOG_KV, liveFlagKey, desiredFlag).catch(() => false)
           );
         }
-        return { liveClasses: Array.isArray(payload.liveClasses) ? payload.liveClasses : [] };
+        return { liveClasses: allList, hasAnyActive };
       };
 
       if (effectiveRole === "student") {
-        const cacheUrl = `${url.origin}/api/live/active?instituteId=${encodeURIComponent(instituteId)}&batchIds=${encodeURIComponent(sortedBatches)}`;
-        return serveEdgeCachedJson(cacheUrl, 120, corsHeaders, loadActive);
+        let allPayload: { liveClasses: LiveSessionRecord[] } | null = null;
+        if (!isFresh) {
+          const edgeHit = await edgeCache.match(new Request(studentCacheKey, { method: "GET" }));
+          if (edgeHit) {
+            allPayload = (await edgeHit.json().catch(() => null)) as { liveClasses: LiveSessionRecord[] } | null;
+          }
+        }
+        if (!allPayload) {
+          const loaded = await loadAllForInstitute("student");
+          allPayload = { liveClasses: loaded.liveClasses };
+          ctx.waitUntil(
+            edgeCache.put(
+              new Request(studentCacheKey, { method: "GET" }),
+              new Response(JSON.stringify(allPayload), {
+                status: 200,
+                headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
+              })
+            ).catch(() => {})
+          );
+        }
+        const enrolledSet = new Set(enrolledBatchIds);
+        const filtered = (allPayload.liveClasses || []).filter(
+          (s) => s.isLive && Array.isArray(s.batchIds) && s.batchIds.some((bid) => enrolledSet.has(bid))
+        );
+        return new Response(JSON.stringify({ liveClasses: filtered }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            ...corsHeaders,
+          },
+        });
       }
 
-      const data = await loadActive();
-      return jsonResponse(data, 200, corsHeaders);
+      const data = await loadAllForInstitute("admin");
+      return new Response(JSON.stringify({ liveClasses: data.liveClasses }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          ...corsHeaders,
+        },
+      });
     }
 
     if (pathname === "/api/live/start" && request.method === "POST") {
@@ -1223,6 +1265,14 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
           )
         )
       );
+      cacheDeletes.push(
+        edgeCache.delete(
+          new Request(
+            `${url.origin}/api/live/active?instituteId=${encodeURIComponent(targetInstituteId)}&scope=all_students`,
+            { method: "GET" }
+          )
+        )
+      );
       await Promise.all([
         kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.liveHasActive(targetInstituteId), "1"),
         ...cacheDeletes,
@@ -1306,6 +1356,12 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         edgeCache.delete(
           new Request(
             `${url.origin}/api/live/active?instituteId=${encodeURIComponent(targetInstituteId)}&batchIds=`,
+            { method: "GET" }
+          )
+        ),
+        edgeCache.delete(
+          new Request(
+            `${url.origin}/api/live/active?instituteId=${encodeURIComponent(targetInstituteId)}&scope=all_students`,
             { method: "GET" }
           )
         ),
@@ -2173,6 +2229,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kvCacheTtlSeconds: 300,
         corsHeaders,
         ctx,
+        bypassCache: url.searchParams.get("fresh") === "1",
         originLoader: async () => {
           const [announcements, config] = await Promise.all([
             getAnnouncementsFromD1(env.ELEVATE_DB, "global"),
@@ -2233,6 +2290,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kvCacheTtlSeconds: 600,
         corsHeaders,
         ctx,
+        bypassCache: url.searchParams.get("fresh") === "1",
         originLoader: () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, guestOnly),
       });
     }

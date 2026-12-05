@@ -209,32 +209,49 @@ const MANIFEST_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const PUBLISHED_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const TEST_PAYLOAD_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const STOREFRONT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const CURRICULUM_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const CURRICULUM_CACHE_TTL_MS = 10 * 60 * 1000;
 const CATALOG_STAMP_KEY = 'elevate_cf_catalog_stamp_v1';
 const remedialInFlight = new Map<string, Promise<any>>();
+
+export function invalidateLocalCurriculumCache(batchId?: string): void {
+  try {
+    if (batchId) {
+      secureStorage.removeItem(`elevate_cf_curr_404_${batchId}_0`);
+      secureStorage.removeItem(`elevate_cf_curr_404_${batchId}_1`);
+      secureStorage.removeItem(`elevate_cf_curr_v1_${batchId}_0`);
+      secureStorage.removeItem(`elevate_cf_curr_v1_${batchId}_1`);
+      secureStorage.removeItem(`math_mock_batch_curr_time_${batchId}`);
+      secureStorage.removeItem(`math_mock_batch_curr_access_${batchId}`);
+      return;
+    }
+    const prefixes = ['elevate_cf_curr_v1_', 'elevate_cf_curr_404_', 'math_mock_batch_curr_time_', 'math_mock_batch_curr_access_'];
+    for (const p of prefixes) {
+      for (const k of secureStorage.keys(p)) {
+        secureStorage.removeItem(k);
+      }
+    }
+  } catch {}
+}
 
 function reconcileCatalogVersionStamp(nextStamp?: string): void {
   const clean = String(nextStamp || '').trim();
   if (!clean) return;
   try {
     const prev = secureStorage.getItem(CATALOG_STAMP_KEY);
-    if (prev && prev !== clean && typeof localStorage !== 'undefined') {
+    if (prev && prev !== clean) {
       const prefixes = [
         'elevate_cf_manifest_v1_',
         'elevate_cf_curr_v1_',
+        'elevate_cf_curr_404_',
         'elevate_cf_published_catalog_v1',
         'elevate_cf_storefront_v1_',
+        'math_mock_batch_curr_time_',
       ];
-      const toDelete: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && prefixes.some((p) => k.startsWith(p))) {
-          toDelete.push(k);
+      for (const p of prefixes) {
+        for (const k of secureStorage.keys(p)) {
+          try { secureStorage.removeItem(k); } catch {}
         }
       }
-      toDelete.forEach((k) => {
-        try { secureStorage.removeItem(k); } catch {}
-      });
     }
     secureStorage.setItem(CATALOG_STAMP_KEY, clean);
   } catch {}
@@ -687,7 +704,7 @@ export async function cfSaveAnnouncements(params: {
 }
 
 const BOOTSTRAP_CACHE_KEY = 'elevate_cf_bootstrap_public_v1';
-const BOOTSTRAP_TTL_MS = 60 * 60 * 1000;
+const BOOTSTRAP_TTL_MS = 5 * 60 * 1000;
 let bootstrapInFlight: Promise<PublicBootstrapPayload | null> | null = null;
 
 export interface PublicBootstrapPayload {
@@ -709,9 +726,13 @@ export async function cfFetchPublicBootstrap(forceRefresh = false): Promise<Publ
     if (bootstrapInFlight) return bootstrapInFlight;
   }
 
+  const bootUrl = forceRefresh
+    ? `/api/bootstrap/public?fresh=1&_t=${Date.now()}`
+    : '/api/bootstrap/public';
+
   bootstrapInFlight = cfRequest<PublicBootstrapPayload>(
-    '/api/bootstrap/public',
-    { method: 'GET' },
+    bootUrl,
+    { method: 'GET', cache: forceRefresh ? 'no-store' : 'default' },
     { includeAuthIfAvailable: false }
   )
     .then((res) => {
@@ -777,6 +798,10 @@ export async function cfFetchBatchCurriculum(
     }>(posKey, CURRICULUM_CACHE_TTL_MS);
     if (cached) return cached;
   }
+  const currUrl = forceRefresh
+    ? `/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? '1' : '0'}&fresh=1&_t=${Date.now()}`
+    : `/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? '1' : '0'}`;
+
   const res = await cfRequest<{
     batchId: string;
     chapters: any[];
@@ -784,8 +809,8 @@ export async function cfFetchBatchCurriculum(
     curriculumRevision: number;
     updatedAt: string;
   }>(
-    `/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? '1' : '0'}`,
-    { method: 'GET' },
+    currUrl,
+    { method: 'GET', cache: forceRefresh ? 'no-store' : 'default' },
     { includeAuthIfAvailable: false }
   );
   if (res.status === 404) {

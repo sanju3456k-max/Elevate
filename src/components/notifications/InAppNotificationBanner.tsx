@@ -9,6 +9,7 @@ import {
   ExternalLink,
   ChevronRight,
   CheckCircle2,
+  Radio,
 } from 'lucide-react';
 import {
   ELEVATE_INAPP_NOTIF_EVENT,
@@ -31,6 +32,7 @@ const cleanNotificationTitle = (rawTitle: string): string => {
 
 interface InAppNotificationBannerProps {
   onNavigateTab?: (tab: ActiveTab) => void;
+  onOpenLiveClass?: (liveClassId: string, batchId?: string) => void;
   onOpenBatchLecture?: (batchId: string, chapterId: string | null, lectureId: string) => void;
   onOpenBatch?: (batchId: string) => void;
   onOpenTest?: (testId: string) => void;
@@ -38,6 +40,7 @@ interface InAppNotificationBannerProps {
 
 export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = ({
   onNavigateTab,
+  onOpenLiveClass,
   onOpenBatchLecture,
   onOpenBatch,
   onOpenTest,
@@ -125,6 +128,8 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
     // Execute custom onClick if provided
     if (currentNotif.onClick) {
       currentNotif.onClick();
+    } else if ((currentNotif.targetLiveClassId || currentNotif.isLive) && onOpenLiveClass) {
+      onOpenLiveClass(currentNotif.targetLiveClassId || '', currentNotif.targetBatchId);
     } else if (currentNotif.targetLectureId && currentNotif.targetBatchId && onOpenBatchLecture) {
       onOpenBatchLecture(
         currentNotif.targetBatchId,
@@ -142,7 +147,12 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
     dismissCurrent();
   };
 
+  const isLiveNotif = Boolean(currentNotif?.isLive || currentNotif?.targetLiveClassId);
+
   const getCategoryIcon = () => {
+    if (isLiveNotif) {
+      return <Radio className="w-5 h-5 text-red-600 animate-pulse shrink-0" />;
+    }
     switch (currentNotif?.category) {
       case 'lecture':
         return <PlayCircle className="w-5 h-5 text-indigo-500 shrink-0" />;
@@ -156,6 +166,9 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
   };
 
   const getCategoryBadge = () => {
+    if (isLiveNotif) {
+      return 'Live Class';
+    }
     switch (currentNotif?.category) {
       case 'lecture':
         return 'Video Lecture';
@@ -188,7 +201,9 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
               <span className="p-1 rounded-lg bg-slate-100 dark:bg-white/10 flex items-center justify-center">
                 {getCategoryIcon()}
               </span>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#0b57d0] dark:text-[#a8c7fa] truncate">
+              <span className={`text-[11px] font-semibold uppercase tracking-wider truncate ${
+                isLiveNotif ? 'text-red-600 dark:text-red-400' : 'text-[#0b57d0] dark:text-[#a8c7fa]'
+              }`}>
                 {getCategoryBadge()}
               </span>
               <span className="text-[11px] text-slate-400 dark:text-zinc-500">•</span>
@@ -231,9 +246,11 @@ export const InAppNotificationBanner: React.FC<InAppNotificationBannerProps> = (
                 type="button"
                 id="view-inapp-notif-btn"
                 onClick={handleActionClick}
-                className="px-3.5 py-1.5 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                className={`px-3.5 py-1.5 rounded-full text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
+                  isLiveNotif ? 'bg-red-600 hover:bg-red-700' : 'bg-[#0b57d0] hover:bg-[#0842a0]'
+                }`}
               >
-                <span>{currentNotif.actionLabel || 'View'}</span>
+                <span>{currentNotif.actionLabel || (isLiveNotif ? 'Join Live' : 'View')}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>

@@ -248,6 +248,8 @@ export async function initWebPushNotifications(
         latestWebTapCallback(event.data.payload || {});
       } else if (event.data?.type === 'ELEVATE_PUSH_SEEN' && event.data?.payload?.tagId) {
         recordSeenPopupTagId(String(event.data.payload.tagId));
+      } else if (event.data?.type === 'ELEVATE_PUSH_RECEIVED' && event.data?.payload) {
+        window.dispatchEvent(new CustomEvent('elevate-fcm-foreground', { detail: event.data.payload }));
       }
     });
   }

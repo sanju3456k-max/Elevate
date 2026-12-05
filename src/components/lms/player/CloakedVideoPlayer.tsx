@@ -286,15 +286,34 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   const seekFeedbackRef = useRef(false);
   const lastSeekEndTimeRef = useRef(0);
 
-  // Hold-to-2X Speed Gesture State & Refs (YouTube signature feature)
+  // Hold-to-2X Speed Gesture State & Refs (3s tag auto-hide + drag-down lock + hold-drag-up restore 1x)
   const [is2xSpeedActive, setIs2xSpeedActive] = useState(false);
   const is2xSpeedActiveRef = useRef(false);
   is2xSpeedActiveRef.current = is2xSpeedActive;
+  const [is2xTagVisible, setIs2xTagVisible] = useState(false);
+  const [is2xLocked, setIs2xLocked] = useState(false);
+  const is2xLockedRef = useRef(false);
+  is2xLockedRef.current = is2xLocked;
+  const [speedTransientBadge, setSpeedTransientBadge] = useState<{ text: string; kind: 'lock' | 'normal' } | null>(null);
   const speedBefore2xRef = useRef(1);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const speed2xTagTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const speedTransientTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const hold2xModeRef = useRef<'none' | 'boost' | 'unlock'>('none');
+  const hold2xOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const latestPointerPosRef = useRef<{ x: number; y: number } | null>(null);
+  const did2xDragTransitionRef = useRef(false);
   const last2xEndTimeRef = useRef(0);
   const playbackSpeedRef = useRef(playbackSpeed);
   playbackSpeedRef.current = playbackSpeed;
+
+  useEffect(() => {
+    return () => {
+      if (speed2xTagTimerRef.current) clearTimeout(speed2xTagTimerRef.current);
+      if (speedTransientTimerRef.current) clearTimeout(speedTransientTimerRef.current);
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    };
+  }, []);
 
   // Track whether mouse/pointer is hovering over the bottom control bar
   const [isHoveringControls, setIsHoveringControls] = useState(false);
@@ -1033,63 +1052,161 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const lastTouchHandledTimeRef = useRef<number>(0);
 
-  // 1. Hold to 2X Speed Handler (Activates when pressing on the right side/surface for >350ms while playing)
-  const startHold2xTimer = useCallback((clientX: number, target: HTMLElement) => {
-    if (!isPlayingRef.current) return;
+  const showSpeedTransientBadge = useCallback((text: string, kind: 'lock' | 'normal') => {
+    setSpeedTransientBadge({ text, kind });
+    if (speedTransientTimerRef.current) {
+      clearTimeout(speedTransientTimerRef.current);
+    }
+    speedTransientTimerRef.current = setTimeout(() => {
+      setSpeedTransientBadge(null);
+      speedTransientTimerRef.current = null;
+    }, 1500);
+  }, []);
 
-    if (isLive) return;
+  const clearSpeed2xTagTimer = useCallback(() => {
+    if (speed2xTagTimerRef.current) {
+      clearTimeout(speed2xTagTimerRef.current);
+      speed2xTagTimerRef.current = null;
+    }
+  }, []);
+
+  // 1. Hold to 2X Speed Handler (3s auto-hide tag; drag down to lock 2X; hold & drag up to restore 1X)
+  const startHold2xTimer = useCallback((clientX: number, clientY: number, target: HTMLElement) => {
+    if (!isPlayingRef.current || isLive) return;
+
+    const alreadyAt2x = is2xLockedRef.current || playbackSpeedRef.current === 2;
     const rect = target.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = (clientX - rect.left) / rect.width;
-    if (ratio < 0.35) return; // Left 35% reserved for rewind double-tap
+    if (!alreadyAt2x && ratio < 0.35) return; // Left 35% reserved for rewind double-tap unless locked at 2X
+
+    latestPointerPosRef.current = { x: clientX, y: clientY };
+    did2xDragTransitionRef.current = false;
 
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
     }
 
     longPressTimerRef.current = setTimeout(() => {
-      if (isPlayingRef.current) {
-        is2xSpeedActiveRef.current = true;
-        setIs2xSpeedActive(true);
-        // Immediately hide controls so video is 100% full and unobstructed during 2X speed
-        hideControls();
+      longPressTimerRef.current = null;
+      if (!isPlayingRef.current) return;
+
+      const anchor = latestPointerPosRef.current || { x: clientX, y: clientY };
+      hold2xOriginRef.current = anchor;
+      is2xSpeedActiveRef.current = true;
+      setIs2xSpeedActive(true);
+      setIs2xTagVisible(true);
+      clearSpeed2xTagTimer();
+      speed2xTagTimerRef.current = setTimeout(() => {
+        setIs2xTagVisible(false);
+        speed2xTagTimerRef.current = null;
+      }, 3000);
+
+      // Immediately hide controls so video is unobstructed during hold
+      hideControls();
+
+      if (is2xLockedRef.current || playbackSpeedRef.current === 2) {
+        hold2xModeRef.current = 'unlock';
+      } else {
+        hold2xModeRef.current = 'boost';
         speedBefore2xRef.current = playbackSpeedRef.current;
         safeCallPlayer((p) => {
-          if (p.setPlaybackRate) {
-            p.setPlaybackRate(2);
-          }
+          p.setPlaybackRate?.(2);
         });
-        if (typeof navigator !== 'undefined' && navigator.vibrate) {
-          try {
-            navigator.vibrate(35);
-          } catch {}
-        }
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try {
+          navigator.vibrate(35);
+        } catch {}
       }
     }, 350);
-  }, [safeCallPlayer, hideControls]);
+  }, [isLive, safeCallPlayer, hideControls, clearSpeed2xTagTimer]);
+
+  const handleHold2xDragMove = useCallback((clientX: number, clientY: number) => {
+    latestPointerPosRef.current = { x: clientX, y: clientY };
+    if (!is2xSpeedActiveRef.current || !hold2xOriginRef.current) return;
+
+    const dx = clientX - hold2xOriginRef.current.x;
+    const dy = clientY - hold2xOriginRef.current.y;
+    const DRAG_THRESHOLD_PX = 42;
+    if (Math.abs(dy) < DRAG_THRESHOLD_PX || Math.abs(dy) < Math.abs(dx) * 0.85) return;
+
+    if (hold2xModeRef.current === 'boost' && dy >= DRAG_THRESHOLD_PX) {
+      clearSpeed2xTagTimer();
+      setIs2xTagVisible(false);
+      is2xSpeedActiveRef.current = false;
+      setIs2xSpeedActive(false);
+      hold2xModeRef.current = 'none';
+      hold2xOriginRef.current = null;
+      did2xDragTransitionRef.current = true;
+      last2xEndTimeRef.current = Date.now();
+      is2xLockedRef.current = true;
+      setIs2xLocked(true);
+      playbackSpeedRef.current = 2;
+      setPlaybackSpeed(2);
+      safeCallPlayer((p) => {
+        p.setPlaybackRate?.(2);
+      });
+      hideControls();
+      triggerLightHaptic();
+      showSpeedTransientBadge('2× Speed Locked', 'lock');
+    } else if (hold2xModeRef.current === 'unlock' && dy <= -DRAG_THRESHOLD_PX) {
+      clearSpeed2xTagTimer();
+      setIs2xTagVisible(false);
+      is2xSpeedActiveRef.current = false;
+      setIs2xSpeedActive(false);
+      hold2xModeRef.current = 'none';
+      hold2xOriginRef.current = null;
+      did2xDragTransitionRef.current = true;
+      last2xEndTimeRef.current = Date.now();
+      is2xLockedRef.current = false;
+      setIs2xLocked(false);
+      playbackSpeedRef.current = 1;
+      setPlaybackSpeed(1);
+      safeCallPlayer((p) => {
+        p.setPlaybackRate?.(1);
+      });
+      hideControls();
+      triggerLightHaptic();
+      showSpeedTransientBadge('1× Speed Restored', 'normal');
+    }
+  }, [clearSpeed2xTagTimer, safeCallPlayer, hideControls, showSpeedTransientBadge]);
 
   const releaseHold2x = useCallback((): boolean => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    clearSpeed2xTagTimer();
+    setIs2xTagVisible(false);
+    hold2xOriginRef.current = null;
+
+    if (did2xDragTransitionRef.current) {
+      did2xDragTransitionRef.current = false;
+      hold2xModeRef.current = 'none';
+      hideControls();
+      return true;
+    }
 
     if (is2xSpeedActiveRef.current) {
+      const activeMode = hold2xModeRef.current;
+      hold2xModeRef.current = 'none';
       is2xSpeedActiveRef.current = false;
       setIs2xSpeedActive(false);
       last2xEndTimeRef.current = Date.now();
-      const prevSpeed = speedBefore2xRef.current || 1;
-      safeCallPlayer((p) => {
-        if (p.setPlaybackRate) {
-          p.setPlaybackRate(prevSpeed);
-        }
-      });
-      // Keep controls hidden after 2X speed release so video continues full-screen seamlessly
+      if (activeMode === 'boost') {
+        const prevSpeed = speedBefore2xRef.current || 1;
+        safeCallPlayer((p) => {
+          p.setPlaybackRate?.(prevSpeed);
+        });
+      }
+      // Keep controls hidden after release so video continues full-screen seamlessly
       hideControls();
       return true;
     }
     return false;
-  }, [safeCallPlayer, hideControls]);
+  }, [clearSpeed2xTagTimer, safeCallPlayer, hideControls]);
 
   // 2. Surface Tap & Double-Tap seek gestures (10s Rewind on Left, 10s Forward on Right, Instant toggle in Center)
   const handleSurfaceTap = useCallback((zone: 'left' | 'center' | 'right') => {
@@ -1195,15 +1312,19 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         y: e.touches[0].clientY,
         time: Date.now(),
       };
-      startHold2xTimer(e.touches[0].clientX, e.currentTarget);
+      startHold2xTimer(e.touches[0].clientX, e.touches[0].clientY, e.currentTarget);
     }
   };
 
   const handleSurfaceTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (!touchStartRef.current || e.touches.length === 0) return;
-    const dx = e.touches[0].clientX - touchStartRef.current.x;
-    const dy = e.touches[0].clientY - touchStartRef.current.y;
-    // Cancel 2x hold timer if finger moves significantly (e.g. scroll or drag)
+    const touchX = e.touches[0].clientX;
+    const touchY = e.touches[0].clientY;
+    handleHold2xDragMove(touchX, touchY);
+    if (is2xSpeedActiveRef.current) return;
+    const dx = touchX - touchStartRef.current.x;
+    const dy = touchY - touchStartRef.current.y;
+    // Cancel pending hold timer if finger moves significantly before activation (e.g. swipe/scroll)
     if (Math.hypot(dx, dy) > 12) {
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
@@ -1255,7 +1376,11 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
   const handleSurfaceMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0) return; // Left mouse button only
-    startHold2xTimer(e.clientX, e.currentTarget);
+    startHold2xTimer(e.clientX, e.clientY, e.currentTarget);
+  };
+
+  const handleSurfaceMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    handleHold2xDragMove(e.clientX, e.clientY);
   };
 
   const handleSurfaceMouseUp = () => {
@@ -1716,6 +1841,10 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
 
   const handleSpeedChange = (speed: number) => {
     setPlaybackSpeed(speed);
+    playbackSpeedRef.current = speed;
+    const locked = speed === 2;
+    is2xLockedRef.current = locked;
+    setIs2xLocked(locked);
     safeCallPlayer((p) => {
       if (p.setPlaybackRate) {
         p.setPlaybackRate(speed);
@@ -2510,6 +2639,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         onTouchEnd={handleSurfaceTouchEnd}
         onTouchCancel={handleSurfaceTouchEnd}
         onMouseDown={handleSurfaceMouseDown}
+        onMouseMove={handleSurfaceMouseMove}
         onMouseUp={handleSurfaceMouseUp}
         onMouseLeave={handleSurfaceMouseLeave}
         onClick={handleSurfaceClick}
@@ -2562,11 +2692,31 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         </div>
       </div>
 
-      {/* 2b. 2X Speed Floating Indicator (Ringless Minimal Modern UI) */}
-      {is2xSpeedActive && (
-        <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-40 bg-black/80 text-white text-xs sm:text-sm font-medium px-4 py-1.5 rounded-full border border-white/10 flex items-center space-x-2 shadow-none animate-in fade-in zoom-in-95 duration-150 pointer-events-none select-none">
-          <FastForward className="w-4 h-4 text-amber-400 fill-current animate-pulse" />
-          <span className="tracking-wide">2X Speed</span>
+      {/* 2b. 2X Speed Floating Indicator (auto-hides after 3s of continuous hold; transient lock/restore confirmation) */}
+      {is2xSpeedActive && is2xTagVisible && (
+        <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-40 bg-black/80 backdrop-blur-md text-white text-xs sm:text-sm font-medium px-4 py-1.5 rounded-full border-none flex items-center space-x-2 shadow-none animate-in fade-in zoom-in-95 duration-150 pointer-events-none select-none">
+          {hold2xModeRef.current === 'unlock' ? (
+            <>
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span className="tracking-wide">Slide ↑ for 1×</span>
+            </>
+          ) : (
+            <>
+              <FastForward className="w-4 h-4 text-amber-400 fill-current animate-pulse" />
+              <span className="tracking-wide">2× Speed</span>
+            </>
+          )}
+        </div>
+      )}
+
+      {!is2xSpeedActive && speedTransientBadge && (
+        <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-40 bg-black/80 backdrop-blur-md text-white text-xs sm:text-sm font-medium px-4 py-1.5 rounded-full border-none flex items-center space-x-2 shadow-none animate-in fade-in zoom-in-95 duration-150 pointer-events-none select-none">
+          {speedTransientBadge.kind === 'lock' ? (
+            <Lock className="w-3.5 h-3.5 text-amber-400" />
+          ) : (
+            <Gauge className="w-3.5 h-3.5 text-[#60a5fa]" />
+          )}
+          <span className="tracking-wide">{speedTransientBadge.text}</span>
         </div>
       )}
 

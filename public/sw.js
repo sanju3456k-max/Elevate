@@ -173,6 +173,7 @@ self.addEventListener('notificationclick', (event) => {
   const notifData = event.notification.data || {};
   const params = new URLSearchParams();
   if (notifData.actionTab) params.set('notifTab', String(notifData.actionTab));
+  if (notifData.liveClassId) params.set('liveClassId', String(notifData.liveClassId));
   if (notifData.batchId) params.set('batchId', String(notifData.batchId));
   if (notifData.targetBatchId && !notifData.batchId) params.set('batchId', String(notifData.targetBatchId));
   if (notifData.testId) params.set('testId', String(notifData.testId));
@@ -234,15 +235,20 @@ self.addEventListener('push', (event) => {
     event.waitUntil(
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
         // Inform open windows so client-side watcher skips showing a second duplicate notification
-        if (customData.tagId) {
-          for (const client of clientList) {
-            try {
+        // and immediately refreshes live classes / updates state in real time
+        for (const client of clientList) {
+          try {
+            if (customData.tagId) {
               client.postMessage({
                 type: 'ELEVATE_PUSH_SEEN',
                 payload: { tagId: String(customData.tagId), tag: stableTag },
               });
-            } catch {}
-          }
+            }
+            client.postMessage({
+              type: 'ELEVATE_PUSH_RECEIVED',
+              payload: { title, body, data: mergedData },
+            });
+          } catch {}
         }
         return self.registration.showNotification(title, options);
       })

@@ -4,7 +4,12 @@ import {
   type AppNotification,
   getReadNotificationIds,
 } from '../lib/notifications';
-import { sendDeviceNotification, isNativeAndroid } from '../lib/deviceNotificationService';
+import {
+  sendDeviceNotification,
+  isNativeAndroid,
+  ELEVATE_INAPP_NOTIF_EVENT,
+  type InAppNotificationPayload,
+} from '../lib/deviceNotificationService';
 import { getCachedWebFcmToken } from '../lib/pushNotificationBridge';
 import { secureStorage } from '../lib/secureStorage';
 import type { Batch, Chapter, Lecture, Announcement, BatchTestCard } from '../lms/types';
@@ -133,12 +138,13 @@ export function useNotificationWatcher({
 
       notifsToPop.forEach((notif) => {
         seenSet.add(notif.id);
-        if (isWebPushOwningDelivery) return;
-        sendDeviceNotification({
+        const payload: InAppNotificationPayload = {
           id: notif.id,
           title: notif.title,
           body: notif.message,
           category: notif.category,
+          isLive: notif.isLive,
+          targetLiveClassId: notif.targetLiveClassId,
           targetBatchId: notif.targetBatchId,
           targetChapterId: notif.targetChapterId,
           targetLectureId: notif.targetLectureId,
@@ -146,7 +152,12 @@ export function useNotificationWatcher({
           actionLabel: notif.actionLabel,
           batchTitle: notif.batchTitle,
           timestamp: notif.timestamp,
-        });
+        };
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          window.dispatchEvent(new CustomEvent(ELEVATE_INAPP_NOTIF_EVENT, { detail: payload }));
+        }
+        if (isWebPushOwningDelivery) return;
+        sendDeviceNotification(payload);
       });
 
       saveSeenPopupIds(seenSet);

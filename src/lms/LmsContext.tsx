@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import type { User, Batch, Subject, Chapter, Lecture, WatchProgress, Announcement, PersonalNote, BatchEnrollment, BatchTestCard, PdfNote, SecuritySettingsConfig, StudentFeatureAccessConfig, LiveClassSession } from './types';
 import { DEFAULT_STUDENT_FEATURE_ACCESS } from './types';
 import {
@@ -36,6 +38,7 @@ import {
   cfSavePublicBootstrap,
   cfPublishCatalogTest,
   cfSaveBatchCurriculum,
+  invalidateLocalCurriculumCache,
 } from '../lib/cloudflareApiClient';
 import { listenerManager } from '../lib/listenerManager';
 import { triggerAdminPushBroadcast } from '../lib/pushNotificationBridge';
@@ -54,6 +57,7 @@ import {
   fetchBatchEnrollmentsFromFirestore,
   syncChapterToFirestore,
   deleteChapterFromFirestore,
+  deleteChapterCascadeFromFirestore,
   syncLectureToFirestore,
   deleteLectureFromFirestore,
   fetchBatchCurriculumFromFirestore,
@@ -66,6 +70,8 @@ import {
   fetchBatchTestsFromFirestore,
   getCachedBatchCatalogBeacon,
   setCachedBatchCatalogBeacon,
+  getCachedBatchRevision,
+  setCachedBatchRevision,
 } from '../lib/batchCloudSync';
 
 
@@ -175,7 +181,7 @@ interface AppContextType {
     targetChapterIds?: Record<string, string>;
   }) => Promise<{ success: boolean; liveClass?: LiveClassSession; error?: string }>;
   stopLiveClass: (liveClassId: string) => Promise<boolean>;
-  refreshLiveClasses: (force?: boolean) => Promise<void>;
+  refreshLiveClasses: (force?: boolean, bypassEdge?: boolean) => Promise<LiveClassSession[]>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -463,6 +469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isGuestAllowedRef = useRef<(batchId: string) => boolean>(() => false);
   const d1SyncTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const d1HealedBatchesRef = useRef<Set<string>>(new Set());
+  const masterSnapshotsLoadedRef = useRef<Set<string>>(new Set());
 
   const scheduleD1CurriculumSync = useCallback((batchId: string, delayMs = 650) => {
     if (!batchId) return;
@@ -476,11 +483,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       d1SyncTimersRef.current.delete(batchId);
       const targetBatch = batchesRef.current.find((b) => b.id === batchId);
       const batchChapters = chaptersRef.current.filter((c) => c.batchId === batchId);
-      const batchLectures = lecturesRef.current.filter((l) => l.batchId === batchId);
+      const batchChapterIds = new Set(batchChapters.map((c) => c.id));
+      const batchLectures = lecturesRef.current.filter(
+        (l) =>
+          l.batchId === batchId &&
+          (!l.chapterId || l.chapterId === 'root' || batchChapterIds.has(l.chapterId))
+      );
       cfSaveBatchCurriculum(batchId, {
         workspaceId: targetBatch?.workspaceId || 'ws_primary',
         chapters: batchChapters,
         lectures: batchLectures,
+        curriculumRevision: Date.now(),
       }).catch(() => {});
     }, delayMs);
 
@@ -584,7 +597,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cfFetchPublicBootstrap()
         .then((boot) => {
           if (!boot) return;
-          if (boot.announcements && Array.isArray(boot.announcements.list) && boot.announcements.list.length > 0) {
+          if (boot.announcements && Array.isArray(boot.announcements.list)) {
             const deletedSet = new Set([
               ...(boot.announcements.deletedIds || []).map(String),
               ...getLocalDeletedAnnouncementIds(),
@@ -592,12 +605,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             (boot.announcements.deletedIds || []).forEach((d) => {
               if (d) addLocalDeletedAnnouncementId(String(d));
             });
-            setAnnouncements((prev) =>
-              normalizeAndDeduplicateAnnouncements(
-                [...boot.announcements.list, ...prev],
-                deletedSet
-              )
-            );
+            setAnnouncements((prev) => {
+              const map = new Map<string, Announcement>();
+              boot.announcements.list.forEach((item: Announcement) => {
+                if (item?.id && !deletedSet.has(String(item.id))) {
+                  map.set(String(item.id), item);
+                }
+              });
+              const now = Date.now();
+              prev.forEach((item) => {
+                if (!item?.id || map.has(String(item.id)) || deletedSet.has(String(item.id))) return;
+                const itemId = String(item.id);
+                const isActiveLiveAnn =
+                  itemId.startsWith('live_ann_') &&
+                  liveClassesRef.current.some((lc) => `live_ann_${lc.id}` === itemId);
+                const isFreshDraft = typeof item.createdAt === 'number' && now - item.createdAt < 45000;
+                if (isActiveLiveAnn || isFreshDraft) {
+                  map.set(itemId, item);
+                }
+              });
+              return normalizeAndDeduplicateAnnouncements(Array.from(map.values()), deletedSet);
+            });
           }
 
           const cfg = boot.config;
@@ -1226,8 +1254,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addFolder = useCallback((folderData: { batchId: string; title: string; parentId?: string | null; subjectId?: string; color?: string; description?: string }): Chapter => {
-    const parent = folderData.parentId ? chapters.find((c) => c.id === folderData.parentId) : null;
-    const siblingCount = chapters.filter((c) => c.batchId === folderData.batchId && (c.parentId || null) === (folderData.parentId || null)).length;
+    const currentChapters = chaptersRef.current;
+    const parent = folderData.parentId ? currentChapters.find((c) => c.id === folderData.parentId) : null;
+    const siblingCount = currentChapters.filter((c) => c.batchId === folderData.batchId && (c.parentId || null) === (folderData.parentId || null)).length;
     const newFolder: Chapter = {
       id: `folder_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       batchId: folderData.batchId,
@@ -1243,31 +1272,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+    const next = [...currentChapters, newFolder];
+    chaptersRef.current = next;
+    try {
+      secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
+    } catch {}
     setChapters((prev) => {
-      const next = [...prev, newFolder];
-      chaptersRef.current = next;
-      return next;
+      if (prev.some((c) => c.id === newFolder.id)) return prev;
+      const updated = [...prev, newFolder];
+      chaptersRef.current = updated;
+      return updated;
     });
+    invalidateLocalCurriculumCache(newFolder.batchId);
     syncChapterToFirestore(newFolder.batchId, newFolder).catch(() => {});
-    scheduleD1CurriculumSync(newFolder.batchId);
+    scheduleD1CurriculumSync(newFolder.batchId, 200);
     return newFolder;
-  }, [chapters, scheduleD1CurriculumSync]);
+  }, [scheduleD1CurriculumSync]);
 
   const updateChapter = useCallback((id: string, updated: Partial<Chapter>) => {
     setChapters((prev) => {
       const next = prev.map((c) => (c.id === id ? { ...c, ...updated, updatedAt: new Date().toISOString() } : c));
       chaptersRef.current = next;
+      try {
+        secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
+      } catch {}
       const target = next.find((c) => c.id === id);
       if (target) {
+        invalidateLocalCurriculumCache(target.batchId);
         syncChapterToFirestore(target.batchId, target).catch(() => {});
-        scheduleD1CurriculumSync(target.batchId);
+        scheduleD1CurriculumSync(target.batchId, 200);
       }
       return next;
     });
   }, [scheduleD1CurriculumSync]);
 
   const deleteChapter = useCallback((id: string) => {
-    const target = chapters.find((c) => c.id === id);
+    const currentChapters = chaptersRef.current;
+    const target = currentChapters.find((c) => c.id === id);
     if (!target) return;
 
     // Recursively collect all descendant folder ids
@@ -1275,7 +1316,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let added = true;
     while (added) {
       added = false;
-      chapters.forEach((c) => {
+      currentChapters.forEach((c) => {
         if (c.parentId && idsToDelete.has(c.parentId) && !idsToDelete.has(c.id)) {
           idsToDelete.add(c.id);
           added = true;
@@ -1283,22 +1324,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
-    setChapters((prev) => {
-      const next = prev.filter((c) => !idsToDelete.has(c.id));
-      chaptersRef.current = next;
-      return next;
-    });
-    setLectures((prev) => {
-      const next = prev.filter((l) => !idsToDelete.has(l.chapterId));
-      lecturesRef.current = next;
-      return next;
-    });
+    const lectureIdsToDelete = lecturesRef.current
+      .filter((l) => l.batchId === target.batchId && idsToDelete.has(l.chapterId))
+      .map((l) => l.id);
 
-    idsToDelete.forEach((delId) => {
-      deleteChapterFromFirestore(target.batchId, delId).catch(() => {});
-    });
-    scheduleD1CurriculumSync(target.batchId);
-  }, [chapters, scheduleD1CurriculumSync]);
+    lectureIdsToDelete.forEach((lid) => pendingLocalLecturesRef.current.delete(lid));
+
+    const nextChapters = currentChapters.filter((c) => !idsToDelete.has(c.id));
+    chaptersRef.current = nextChapters;
+    const nextLectures = lecturesRef.current.filter((l) => !idsToDelete.has(l.chapterId));
+    lecturesRef.current = nextLectures;
+
+    try {
+      secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(nextChapters));
+      secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(nextLectures));
+    } catch {}
+
+    setChapters(nextChapters);
+    setLectures(nextLectures);
+
+    invalidateLocalCurriculumCache(target.batchId);
+    deleteChapterCascadeFromFirestore(target.batchId, Array.from(idsToDelete), lectureIdsToDelete).catch(() => {});
+    scheduleD1CurriculumSync(target.batchId, 100);
+  }, [scheduleD1CurriculumSync]);
 
   const addPdfNoteToChapter = useCallback((chapterId: string, noteData: Omit<PdfNote, 'id'>) => {
     const newNote: PdfNote = obfuscateBatchPdfNotes([
@@ -1573,26 +1621,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteLecture = useCallback((id: string) => {
     pendingLocalLecturesRef.current.delete(id);
-    setLectures((prev) => {
-      const target = prev.find((l) => l.id === id);
-      const next = prev.filter((l) => l.id !== id);
-      lecturesRef.current = next;
-      if (target?.batchId) {
-        deleteLectureFromFirestore(target.batchId, id).catch(() => {});
-        scheduleD1CurriculumSync(target.batchId);
-      }
-      try {
-        secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    const currentLectures = lecturesRef.current;
+    const target = currentLectures.find((l) => l.id === id);
+    const next = currentLectures.filter((l) => l.id !== id);
+    lecturesRef.current = next;
+    try {
+      secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
+    } catch {}
+    setLectures(next);
+    if (target?.batchId) {
+      invalidateLocalCurriculumCache(target.batchId);
+      deleteLectureFromFirestore(target.batchId, id).catch(() => {});
+      scheduleD1CurriculumSync(target.batchId, 100);
+    }
     window.dispatchEvent(new CustomEvent('lecture-deleted', { detail: { id } }));
   }, [scheduleD1CurriculumSync]);
 
   const curriculumDebounceTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const activeCurriculumPromises = useRef<Map<string, Promise<void>>>(new Map());
 
-  const CURRICULUM_TTL_MS = 4 * 60 * 60 * 1000; // 4h TTL (invalidated immediately on admin edit)
+  const CURRICULUM_TTL_MS = 5 * 60 * 1000; // 5m TTL (invalidated immediately on admin edit via catalog beacon)
 
   const loadCurriculumForBatch = useCallback(async (batchId: string, forceRefresh = false) => {
     if (!batchId) return;
@@ -1630,11 +1678,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const executeLoad = async () => {
       try {
         const liveAccess = getAccessState();
-        const { chapters: cloudChaps, lectures: cloudLecs } = await fetchBatchCurriculumFromFirestore(
+        const { chapters: cloudChaps, lectures: cloudLecs, fromCloud } = await fetchBatchCurriculumFromFirestore(
           batchId,
           liveAccess.guestOnly,
           forceRefresh || liveAccess.currentAccessKey !== secureStorage.getItem(`math_mock_batch_curr_access_${batchId}`)
         );
+        if (fromCloud === false) return;
+
         if (liveAccess.batchReady) {
           try {
             secureStorage.setItem(`math_mock_batch_curr_time_${batchId}`, String(Date.now()));
@@ -1643,23 +1693,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         // 1. Authoritative Chapter Reconciliation:
-        // Replace chapters for batchId with cloud chapters (purging deleted ones)
+        // Replace chapters for batchId with cloud chapters (even if empty when all folders were deleted)
         setChapters((prev) => {
-          if (cloudChaps.length > 0) {
-            const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
-            const next = [...otherBatchChaps, ...cloudChaps];
-            chaptersRef.current = next;
-            try {
-              secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
-            } catch {}
-            return next;
-          }
-          return prev;
+          const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
+          const next = [...otherBatchChaps, ...cloudChaps];
+          chaptersRef.current = next;
+          try {
+            secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
+          } catch {}
+          return next;
         });
 
         // 2. Authoritative Lecture Reconciliation:
         // Cloud is the single source of truth for batchId.
-        // Replace batchId lectures with cloudLecs (purging deleted ones completely!)
+        // Replace batchId lectures with cloudLecs (purging deleted & orphaned ones completely!)
         setLectures((prev) => {
           const otherBatchLecs = prev.filter((l) => l.batchId !== batchId);
           const next = [...otherBatchLecs, ...mergePendingLectures(batchId, cloudLecs)];
@@ -1690,27 +1737,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return next;
           });
         }).catch(() => {});
-
-        if (cloudChaps.length === 0) {
-          // If batch has no curriculum in cloud yet, supply foundational starter module
-          setChapters((prev) => {
-            const targetBatch = prev.find((c) => c.batchId === batchId);
-            if (targetBatch) return prev; // already has local chapters
-            const starterChapId = `chap_${batchId}_01`;
-            const starterChap: Chapter = {
-              id: starterChapId,
-              batchId,
-              subjectId: 'sub_math_01',
-              title: 'Chapter 01: Concept Mastery & Foundation',
-              description: `Core curriculum module with video lessons and study materials.`,
-              order: 1,
-            };
-            syncChapterToFirestore(batchId, starterChap).catch(() => {});
-            const next = [...prev, starterChap];
-            chaptersRef.current = next;
-            return next;
-          });
-        }
       } catch (err) {
         console.warn(`Curriculum load error for batch ${batchId}:`, err);
       } finally {
@@ -1736,6 +1762,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
+  // Reconcile enrolled/cached batch curriculum against 1-doc catalog beacon on startup & user change
+  // so deleted folders & recordings disappear immediately from Home, Updates, and Batches
+  const reconciledRevKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!batches || batches.length === 0) return;
+    if (isMasterUser(auth.currentUser)) return;
+    const accessibleBatchIds = Array.from(
+      new Set([
+        ...(user.enrolledBatchIds || []),
+        ...batches.filter((b) => isEnrolledRef.current(b.id)).map((b) => b.id),
+      ])
+    ).slice(0, 8);
+    if (accessibleBatchIds.length === 0) return;
+
+    const sig = `${user.id}:${accessibleBatchIds.sort().join(',')}`;
+    if (reconciledRevKeyRef.current === sig) return;
+    reconciledRevKeyRef.current = sig;
+
+    let isMounted = true;
+    getDoc(doc(db, 'master_catalog', 'batch_catalog_meta'))
+      .then(async (metaSnap) => {
+        if (!isMounted || !metaSnap.exists()) return;
+        const data = metaSnap.data() as any;
+        for (const bId of accessibleBatchIds) {
+          const key = cleanKeyForFirestore(bId);
+          const serverRev = Math.max(
+            Number(data?.batchRevisions?.[key] || 0),
+            Number(data?.[`batchRevisions.${key}`] || 0)
+          );
+          const localRev = getCachedBatchRevision(bId);
+          const lastSyncAt = Number(secureStorage.getItem(`math_mock_batch_curr_time_${bId}`) || 0);
+          if (serverRev > localRev) {
+            invalidateLocalCurriculumCache(bId);
+            await loadCurriculumForBatch(bId, true);
+            setCachedBatchRevision(bId, serverRev);
+          } else if (lastSyncAt === 0) {
+            await loadCurriculumForBatch(bId, false);
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+    };
+  }, [batches, user.id, user.enrolledBatchIds, loadCurriculumForBatch]);
+
   /**
    * Hydrate curriculum state directly from an active Firestore onSnapshot payload,
    * eliminating redundant getDocs re-fetches on mount and live edits.
@@ -1745,20 +1818,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!batchId || !snap) return;
       if (kind === 'chapters') {
         const cloudChaps = mapChaptersSnapshot(batchId, snap);
-        if (cloudChaps.length > 0) {
-          setChapters((prev) => {
-            const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
-            const next = [...otherBatchChaps, ...cloudChaps];
-            chaptersRef.current = next;
-            try {
-              secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-          if (!d1HealedBatchesRef.current.has(`${batchId}:chaps`)) {
-            d1HealedBatchesRef.current.add(`${batchId}:chaps`);
-            scheduleD1CurriculumSync(batchId, 1200);
-          }
+        setChapters((prev) => {
+          const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
+          const next = [...otherBatchChaps, ...cloudChaps];
+          chaptersRef.current = next;
+          try {
+            secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+        masterSnapshotsLoadedRef.current.add(`${batchId}:chaps`);
+        if (
+          masterSnapshotsLoadedRef.current.has(`${batchId}:lecs`) &&
+          !d1HealedBatchesRef.current.has(batchId)
+        ) {
+          d1HealedBatchesRef.current.add(batchId);
+          scheduleD1CurriculumSync(batchId, 400);
         }
         return;
       }
@@ -1774,9 +1849,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } catch {}
           return next;
         });
-        if (!d1HealedBatchesRef.current.has(`${batchId}:lecs`)) {
-          d1HealedBatchesRef.current.add(`${batchId}:lecs`);
-          scheduleD1CurriculumSync(batchId, 1200);
+        masterSnapshotsLoadedRef.current.add(`${batchId}:lecs`);
+        if (
+          masterSnapshotsLoadedRef.current.has(`${batchId}:chaps`) &&
+          !d1HealedBatchesRef.current.has(batchId)
+        ) {
+          d1HealedBatchesRef.current.add(batchId);
+          scheduleD1CurriculumSync(batchId, 400);
         }
         return;
       }
@@ -2689,18 +2768,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshCloudContent = useCallback(async () => {
     try {
-      const cloudBatches = await fetchBatchesFromFirestore({ forceRefresh: true });
-      if (cloudBatches && cloudBatches.length > 0) {
-        setBatches((prev) => {
-          const isFallbackOnly = cloudBatches.length === 1 && cloudBatches[0].id === 'batch_testing_01';
-          const hasCustomLocal = prev.some((b) => b.id !== 'batch_testing_01');
-          if (isFallbackOnly && hasCustomLocal) return prev;
-          return cloudBatches;
-        });
+      invalidateLocalCurriculumCache(activeBatchId || undefined);
+      const tasks: Promise<any>[] = [
+        fetchBatchesFromFirestore({ forceRefresh: true }).then((cloudBatches) => {
+          if (cloudBatches && cloudBatches.length > 0) {
+            setBatches((prev) => {
+              const isFallbackOnly = cloudBatches.length === 1 && cloudBatches[0].id === 'batch_testing_01';
+              const hasCustomLocal = prev.some((b) => b.id !== 'batch_testing_01');
+              if (isFallbackOnly && hasCustomLocal) return prev;
+              return cloudBatches;
+            });
+          }
+        }),
+      ];
+
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        tasks.push(
+          cfFetchPublicBootstrap(true).then((boot) => {
+            if (!boot?.announcements || !Array.isArray(boot.announcements.list)) return;
+            const deletedSet = new Set([
+              ...(boot.announcements.deletedIds || []).map(String),
+              ...getLocalDeletedAnnouncementIds(),
+            ]);
+            (boot.announcements.deletedIds || []).forEach((d) => {
+              if (d) addLocalDeletedAnnouncementId(String(d));
+            });
+            setAnnouncements((prev) => {
+              const map = new Map<string, Announcement>();
+              boot.announcements.list.forEach((item: Announcement) => {
+                if (item?.id && !deletedSet.has(String(item.id))) {
+                  map.set(String(item.id), item);
+                }
+              });
+              prev.forEach((item) => {
+                const itemId = String(item?.id || '');
+                if (
+                  itemId.startsWith('live_ann_') &&
+                  liveClassesRef.current.some((lc) => `live_ann_${lc.id}` === itemId) &&
+                  !map.has(itemId)
+                ) {
+                  map.set(itemId, item);
+                }
+              });
+              return normalizeAndDeduplicateAnnouncements(Array.from(map.values()), deletedSet);
+            });
+            window.dispatchEvent(new CustomEvent(NOTIFICATIONS_EVENT));
+          }).catch(() => {})
+        );
       }
+
       if (activeBatchId) {
-        await loadCurriculumForBatch(activeBatchId, true).catch(() => {});
+        tasks.push(loadCurriculumForBatch(activeBatchId, true).catch(() => {}));
+      } else {
+        // Reconcile enrolled batches against batch_catalog_meta so deleted folders/lectures disappear from Home & Updates
+        const enrolledIds = Array.from(
+          new Set([
+            ...(userRef.current.enrolledBatchIds || []),
+            ...batchesRef.current.filter((b) => isEnrolledRef.current(b.id)).map((b) => b.id),
+          ])
+        ).slice(0, 6);
+        if (enrolledIds.length > 0) {
+          tasks.push(
+            getDoc(doc(db, 'master_catalog', 'batch_catalog_meta'))
+              .then((metaSnap) => {
+                const data = metaSnap.exists() ? (metaSnap.data() as any) : null;
+                return Promise.all(
+                  enrolledIds.map(async (bId) => {
+                    const key = cleanKeyForFirestore(bId);
+                    const serverRev = Math.max(
+                      Number(data?.batchRevisions?.[key] || 0),
+                      Number(data?.[`batchRevisions.${key}`] || 0)
+                    );
+                    const localRev = getCachedBatchRevision(bId);
+                    if (!serverRev || serverRev > localRev) {
+                      invalidateLocalCurriculumCache(bId);
+                      if (serverRev) setCachedBatchRevision(bId, serverRev);
+                      await loadCurriculumForBatch(bId, true);
+                    }
+                  })
+                );
+              })
+              .catch(() => {})
+          );
+        }
       }
+
+      await Promise.allSettled(tasks);
     } catch (err) {
       console.warn('Pull-to-refresh cloud content error:', err);
     }
@@ -2772,7 +2925,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const notifiedLiveIdsRef = useRef<Set<string>>(new Set());
   const lastLiveRefreshAtRef = useRef<number>(0);
-  const inFlightLiveRefreshRef = useRef<Promise<void> | null>(null);
+  const inFlightLiveRefreshRef = useRef<Promise<LiveClassSession[]> | null>(null);
 
   const buildLiveAnnouncement = useCallback(
     (session: LiveClassSession): Announcement => {
@@ -2803,16 +2956,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const refreshLiveClasses = useCallback(
-    async (force = false) => {
+    async (force = false, bypassEdge = false): Promise<LiveClassSession[]> => {
       const now = Date.now();
       if (!force && lastLiveRefreshAtRef.current > 0 && now - lastLiveRefreshAtRef.current < 20_000) {
-        return;
+        return liveClassesRef.current;
       }
-      if (!force && inFlightLiveRefreshRef.current) {
+      if (!bypassEdge && inFlightLiveRefreshRef.current) {
         return inFlightLiveRefreshRef.current;
       }
 
-      const run = (async () => {
+      const run = (async (): Promise<LiveClassSession[]> => {
         try {
           lastLiveRefreshAtRef.current = Date.now();
           const curUser = userRef.current;
@@ -2835,14 +2988,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const sortedIds = Array.from(enrolledSet).sort().join(',');
           const batchParam = encodeURIComponent(sortedIds);
           const instituteId = encodeURIComponent(getActiveAppInstituteIdOrPrimary());
+          const freshQs = bypassEdge ? `&fresh=1&_t=${Date.now()}` : '';
           const res = await fetch(
-            `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}`,
+            `${getLiveApiBaseUrl()}/api/live/active?instituteId=${instituteId}&role=${effectiveRole}&batchIds=${batchParam}${freshQs}`,
             {
               cache: 'no-store',
               headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
             }
           );
-          if (!res.ok) return;
+          if (!res.ok) return liveClassesRef.current;
           const data = await res.json();
           const rawFetched: LiveClassSession[] = Array.isArray(data.liveClasses) ? data.liveClasses : [];
 
@@ -2863,6 +3017,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
 
+          liveClassesRef.current = merged;
           setLiveClasses(merged);
 
           const activeLiveAnnIds = new Set(merged.map((lc) => `live_ann_${lc.id}`));
@@ -2888,8 +3043,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (announcementsChanged) {
             emitNotificationsUpdated();
           }
+          return merged;
         } catch {
           // Server may be offline in static mode
+          return liveClassesRef.current;
         } finally {
           inFlightLiveRefreshRef.current = null;
         }
@@ -2940,13 +3097,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let isMounted = true;
     const LIVE_POLL_INTERVAL_MS = 600_000;
     const POLL_COORD_KEY = 'elevate_live_poll_last_ts';
+    let lastResumeSyncAt = 0;
 
     const initialFetchTimer = setTimeout(() => {
       if (!isMounted) return;
       try {
         localStorage.setItem(POLL_COORD_KEY, String(Date.now()));
       } catch {}
-      void refreshLiveClasses(true);
+      void refreshLiveClasses(true, false);
     }, 350);
 
     const timer = setInterval(() => {
@@ -2959,15 +3117,138 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         localStorage.setItem(POLL_COORD_KEY, String(Date.now()));
       } catch {}
-      void refreshLiveClasses(true);
+      void refreshLiveClasses(true, false);
     }, LIVE_POLL_INTERVAL_MS);
+
+    const triggerResumeSync = () => {
+      if (!isMounted) return;
+      const now = Date.now();
+      if (now - lastResumeSyncAt < 30_000) return;
+      lastResumeSyncAt = now;
+      void refreshLiveClasses(true, false);
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        triggerResumeSync();
+      }
+    };
+
+    const onWindowFocus = () => {
+      triggerResumeSync();
+    };
+
+    const onFcmForeground = (event: Event) => {
+      const detail = (event as CustomEvent<any>)?.detail || {};
+      const data = detail?.data || {};
+      const title = String(detail?.notification?.title || detail?.title || data?.title || '');
+      const body = String(detail?.notification?.body || detail?.body || data?.body || '');
+      const batchId = data?.batchId || data?.targetBatchId;
+      const liveClassId =
+        data?.liveClassId ||
+        (typeof data?.tagId === 'string' && data.tagId.includes('live_ann_')
+          ? data.tagId.replace(/^.*live_ann_/, '')
+          : undefined);
+      const isLivePush = Boolean(liveClassId || data?.actionTab === 'live-classes');
+
+      void refreshLiveClasses(true, true).then((sessions) => {
+        if (!isMounted) return;
+        const matchedSession =
+          (liveClassId ? sessions.find((s) => s.id === liveClassId) : undefined) ||
+          (isLivePush && batchId ? sessions.find((s) => s.batchIds?.includes(String(batchId))) : undefined) ||
+          (isLivePush ? sessions[0] : undefined);
+
+        if (title) {
+          window.dispatchEvent(
+            new CustomEvent('elevate-inapp-notification', {
+              detail: {
+                id: data?.tagId || `fcm_${Date.now()}`,
+                title,
+                body,
+                category: data?.lectureId ? 'lecture' : data?.testId ? 'test' : 'post',
+                isLive: isLivePush,
+                targetLiveClassId: matchedSession?.id || liveClassId,
+                targetBatchId: batchId ? String(batchId) : undefined,
+                targetChapterId: data?.chapterId || data?.targetChapterId || null,
+                targetLectureId: data?.lectureId || data?.targetLectureId,
+                targetTestId: data?.testId || data?.targetTestId,
+                actionLabel: isLivePush
+                  ? 'Join Live'
+                  : data?.lectureId
+                  ? 'Watch Video'
+                  : data?.testId
+                  ? 'Take Test'
+                  : batchId
+                  ? 'Open Batch'
+                  : 'View',
+              },
+            })
+          );
+        }
+      });
+
+      if (batchId) {
+        invalidateLocalCurriculumCache(String(batchId));
+        void loadCurriculumForBatch(String(batchId), true);
+      }
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        void cfFetchPublicBootstrap(true)
+          .then((boot) => {
+            if (!boot?.announcements || !Array.isArray(boot.announcements.list)) return;
+            const deletedSet = new Set([
+              ...(boot.announcements.deletedIds || []).map(String),
+              ...getLocalDeletedAnnouncementIds(),
+            ]);
+            setAnnouncements((prev) => {
+              const map = new Map<string, Announcement>();
+              boot.announcements.list.forEach((item: Announcement) => {
+                if (item?.id && !deletedSet.has(String(item.id))) {
+                  map.set(String(item.id), item);
+                }
+              });
+              prev.forEach((item) => {
+                const itemId = String(item?.id || '');
+                if (
+                  itemId.startsWith('live_ann_') &&
+                  liveClassesRef.current.some((lc) => `live_ann_${lc.id}` === itemId) &&
+                  !map.has(itemId)
+                ) {
+                  map.set(itemId, item);
+                }
+              });
+              return normalizeAndDeduplicateAnnouncements(Array.from(map.values()), deletedSet);
+            });
+            emitNotificationsUpdated();
+          })
+          .catch(() => {});
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('elevate-fcm-foreground', onFcmForeground);
+
+    let capAppListenerPromise: Promise<{ remove: () => Promise<void> }> | null = null;
+    if (Capacitor.isNativePlatform()) {
+      capAppListenerPromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          triggerResumeSync();
+        }
+      });
+    }
 
     return () => {
       isMounted = false;
       clearTimeout(initialFetchTimer);
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('elevate-fcm-foreground', onFcmForeground);
+      if (capAppListenerPromise) {
+        capAppListenerPromise.then((h) => h.remove()).catch(() => {});
+      }
     };
-  }, [refreshLiveClasses, hasActiveLiveClass, user.id, user.role]);
+  }, [refreshLiveClasses, hasActiveLiveClass, user.id, user.role, loadCurriculumForBatch, emitNotificationsUpdated]);
 
   // Connect persistent LIVE_DIRECTORY Durable Object WebSocket only when a live class is
   // actively running (or user is admin/teacher/master) to eliminate thousands of idle DO connections/day.
@@ -3104,6 +3385,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         batchIds: targetBatches,
         data: {
           actionTab: 'live-classes',
+          ...(liveId ? { liveClassId: String(liveId) } : {}),
           ...(targetBatches?.[0] ? { batchId: targetBatches[0] } : {}),
           ...(liveId ? { tagId: `notif-ann-live_ann_${liveId}` } : {}),
         },
@@ -3137,6 +3419,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               batchIds: targetBatches,
               data: {
                 actionTab: 'live-classes',
+                liveClassId: startedMatch.id,
                 ...(targetBatches?.[0] ? { batchId: targetBatches[0] } : {}),
                 tagId: `notif-ann-live_ann_${startedMatch.id}`,
               },
@@ -3185,7 +3468,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const savedTargetNames: string[] = [];
 
           for (const batchId of targetLiveClass.batchIds) {
-            const alreadySaved = lectures.some(
+            const currentLecs = lecturesRef.current;
+            const currentChaps = chaptersRef.current;
+            const alreadySaved = currentLecs.some(
               (l) =>
                 l.batchId === batchId &&
                 (l.sourceLiveClassId === targetLiveClass.id ||
@@ -3197,9 +3482,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const preferredChapterId = targetLiveClass.targetChapterIds?.[batchId];
             let targetChapter =
               (preferredChapterId
-                ? chapters.find((c) => c.id === preferredChapterId && c.batchId === batchId)
+                ? currentChaps.find((c) => c.id === preferredChapterId && c.batchId === batchId)
                 : undefined) ||
-              chapters.find(
+              currentChaps.find(
                 (c) => c.batchId === batchId && /^(recorded\s+)?live\s+classes$/i.test(c.title.trim())
               );
 
@@ -3212,7 +3497,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
 
             const order =
-              lectures.filter((l) => l.batchId === batchId && l.chapterId === targetChapter!.id).length + 1;
+              currentLecs.filter((l) => l.batchId === batchId && l.chapterId === targetChapter!.id).length + 1;
 
             const rawLiveThumb = (targetLiveClass.thumbnailUrl || '').trim();
             const isEphemeralThumb = !rawLiveThumb || rawLiveThumb.includes('/api/live/');

@@ -41,7 +41,7 @@ export const PullToRefreshWrapper: React.FC<PullToRefreshWrapperProps> = ({
     try {
       await Promise.allSettled([
         refreshCloudContent(),
-        refreshLiveClasses(),
+        refreshLiveClasses(true, true),
         Promise.resolve(onRefresh?.()),
         new Promise((r) => setTimeout(r, 550)),
       ]);

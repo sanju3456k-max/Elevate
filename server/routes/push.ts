@@ -193,6 +193,7 @@ router.post("/send", async (req: Request, res: Response) => {
 
     const linkParams = new URLSearchParams();
     if (stringData.actionTab) linkParams.set("notifTab", stringData.actionTab);
+    if (stringData.liveClassId) linkParams.set("liveClassId", stringData.liveClassId);
     if (stringData.batchId) linkParams.set("batchId", stringData.batchId);
     if (stringData.testId) linkParams.set("testId", stringData.testId);
     const webLink = linkParams.toString() ? `/?${linkParams.toString()}` : "/";

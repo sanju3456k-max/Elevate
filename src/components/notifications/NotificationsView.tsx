@@ -15,6 +15,7 @@ import {
   Check,
   Megaphone,
   Plus,
+  Radio,
 } from 'lucide-react';
 import { type ActiveTab } from '../../types';
 import {
@@ -37,6 +38,7 @@ import { isMasterUser } from '../../lib/masterAccount';
 interface NotificationsViewProps {
   onBack: () => void;
   onNavigateTab: (tab: ActiveTab) => void;
+  onOpenLiveClass?: (liveClassId: string, batchId?: string) => void;
   onOpenBatchLecture?: (batchId: string, chapterId: string | null, lectureId: string) => void;
   onOpenBatch?: (batchId: string) => void;
   onOpenTest?: (testId: string) => void;
@@ -151,13 +153,14 @@ function parseLocation(notif: AppNotification): ParsedLocation {
 export const NotificationsView: React.FC<NotificationsViewProps> = ({
   onBack,
   onNavigateTab,
+  onOpenLiveClass,
   onOpenBatchLecture,
   onOpenBatch,
   onOpenTest,
   isDrawer = false,
   onOpenCreatePost,
 }) => {
-  const { user, batches, lectures, chapters, announcements, batchTests, isEnrolled, deleteAnnouncement } = useApp();
+  const { user, batches, lectures, chapters, announcements, batchTests, isEnrolled, deleteAnnouncement, refreshLiveClasses } = useApp();
   const [readVersion, setReadVersion] = useState(0);
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'unread' | 'lecture' | 'test' | 'post'>('all');
   const [notifPermission, setNotifPermission] = useState<'granted' | 'denied' | 'default'>(() => {
@@ -214,6 +217,11 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const canSeeAllBatchAlerts = isMaster || user?.role === 'admin' || (user as any)?.role === 'teacher';
   const enrolledBatches = useMemo(() => batches.filter((b) => isEnrolled(b.id)), [batches, isEnrolled]);
   const enrolledBatchIds = useMemo(() => enrolledBatches.map((b) => b.id), [enrolledBatches]);
+
+  // Refresh live classes whenever Updates view is opened so active live streams appear immediately
+  useEffect(() => {
+    void refreshLiveClasses(true);
+  }, [refreshLiveClasses]);
 
   // Real-time synchronization on read/dismissed event
   useEffect(() => {
@@ -284,6 +292,13 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
 
   const handleItemClick = (notification: AppNotification) => {
     markNotificationIdAsRead(notification.id);
+
+    // If it's a live class update, join the live class room directly!
+    if ((notification.targetLiveClassId || notification.isLive) && onOpenLiveClass) {
+      onOpenLiveClass(notification.targetLiveClassId || '', notification.targetBatchId);
+      if (isDrawer) onBack();
+      return;
+    }
 
     // If it's a real lecture in a batch, open it directly!
     if (notification.targetLectureId && notification.targetBatchId && onOpenBatchLecture) {
@@ -541,7 +556,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         {filteredNotifications.length > 0 ? (
           <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 pt-1">
             {filteredNotifications.map((notif) => {
-              const meta = getCategoryMeta(notif.category);
+              const isLiveNotif = Boolean(notif.isLive || notif.targetLiveClassId);
+              const meta = isLiveNotif
+                ? {
+                    icon: Radio,
+                    label: 'Live Class',
+                    badgeBg: 'bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400',
+                  }
+                : getCategoryMeta(notif.category);
               const IconComp = meta.icon;
 
               let rawTitle = (notif.title || '').trim();
@@ -573,7 +595,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-bold text-[#0b57d0] dark:text-[#a8c7fa] text-[11px] uppercase tracking-wide truncate">
+                        <span className={`font-bold text-[11px] uppercase tracking-wide truncate ${
+                          isLiveNotif ? 'text-red-600 dark:text-red-400' : 'text-[#0b57d0] dark:text-[#a8c7fa]'
+                        }`}>
                           {meta.label}
                         </span>
                         {notif.authorName && (
@@ -643,9 +667,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                       </div>
                     )}
 
-                    {(notif.actionLabel || (isMaster && notif.announcementId)) && (
+                    {(notif.actionLabel || (isMaster && notif.announcementId && !isLiveNotif)) && (
                       <div className="mt-2 flex items-center justify-between">
-                        {isMaster && notif.announcementId ? (
+                        {isMaster && notif.announcementId && !isLiveNotif ? (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -662,7 +686,11 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                         ) : <span />}
 
                         {notif.actionLabel && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 px-3 py-1 rounded-full group-hover:bg-[#0b57d0] group-hover:text-white dark:group-hover:bg-[#a8c7fa] dark:group-hover:text-[#062e6f] transition-all">
+                          <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-full transition-all ${
+                            isLiveNotif
+                              ? 'text-white bg-red-600 group-hover:bg-red-700 shadow-xs'
+                              : 'text-[#0b57d0] dark:text-[#a8c7fa] bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/15 group-hover:bg-[#0b57d0] group-hover:text-white dark:group-hover:bg-[#a8c7fa] dark:group-hover:text-[#062e6f]'
+                          }`}>
                             {notif.actionLabel}
                             <ChevronRight className="w-3 h-3 stroke-[2.5]" />
                           </span>

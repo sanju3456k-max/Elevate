@@ -13,6 +13,8 @@ export interface AppNotification {
   read: boolean;
   actionTab?: ActiveTab;
   actionLabel?: string;
+  targetLiveClassId?: string;
+  isLive?: boolean;
   targetBatchId?: string;
   targetChapterId?: string | null;
   targetLectureId?: string;
@@ -315,6 +317,9 @@ export function deriveRealBatchNotifications(params: {
       finalTitle = 'Campus Update';
     }
 
+    const isLiveAnn = String(ann.id || '').startsWith('live_ann_');
+    const liveClassId = isLiveAnn ? String(ann.id).slice('live_ann_'.length) : undefined;
+
     notifs.push({
       id: notifId,
       title: finalTitle,
@@ -322,8 +327,10 @@ export function deriveRealBatchNotifications(params: {
       category: 'post',
       timestamp: safeDateToISO(ann.date || (ann.createdAt ? new Date(ann.createdAt).toISOString() : new Date().toISOString())),
       read: readSet.has(notifId),
-      actionTab: ann.batchId ? 'batches' : undefined,
-      actionLabel: ann.batchId ? 'Open Batch' : undefined,
+      actionTab: isLiveAnn ? 'home' : ann.batchId ? 'batches' : undefined,
+      actionLabel: isLiveAnn ? 'Join Live' : ann.batchId ? 'Open Batch' : undefined,
+      targetLiveClassId: liveClassId,
+      isLive: isLiveAnn,
       targetBatchId: ann.batchId,
       batchTitle: parentBatch?.title,
       imageUrl: ann.imageUrl,

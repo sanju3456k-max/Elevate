@@ -50,6 +50,7 @@ import {
   Smartphone,
   Globe,
   Image as ImageIcon,
+  Radio,
 } from 'lucide-react';
 import { isImageFile } from '../../../lib/filePreviewUtils';
 import { useApp, getFacultyAvatarUrl } from '../../../lms/LmsContext';
@@ -58,6 +59,7 @@ import { loadFullTestOnDemand } from '../../../lib/storage';
 import { collection, onSnapshot, doc } from 'firebase/firestore';
 import { listenerManager } from '../../../lib/listenerManager';
 import { cleanKeyForFirestore, getCachedBatchRevision, setCachedBatchRevision } from '../../../lib/batchCloudSync';
+import { invalidateLocalCurriculumCache } from '../../../lib/cloudflareApiClient';
 import { isMasterUser, getGlobalPublishedTests, isDeprecatedTest, DEPRECATED_TEST_IDS } from '../../../lib/masterAccount';
 import { getTestDurationMinutes } from '../../../utils/testFormatConverter';
 import { CloakedVideoPlayer } from '../player/CloakedVideoPlayer';
@@ -171,6 +173,9 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
     deleteBatch,
     getEnrollmentsForBatch,
     toggleBatchGuestAccess,
+    liveClasses,
+    setActiveLiveClassId,
+    setActiveBatchId,
   } = useApp();
 
   const isMaster = isMasterUser(auth.currentUser) || (Boolean(isMasterEditMode) && isMasterUser(user as any));
@@ -340,7 +345,8 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
 
   useEffect(() => {
     onStageChange?.(currentStage as any);
-  }, [currentStage, onStageChange]);
+    setActiveBatchId(currentStage === 'batch_list' ? null : selectedBatchId || null);
+  }, [currentStage, selectedBatchId, onStageChange, setActiveBatchId]);
 
   useEffect(() => {
     if (initialFilter) {
@@ -458,17 +464,27 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
           if (isFirstBeaconEvent) {
             isFirstBeaconEvent = false;
             if (serverBatchRev > lastSeenBatchRev) {
-              lastSeenBatchRev = serverBatchRev;
-              setCachedBatchRevision(selectedBatchId, serverBatchRev);
-              loadCurriculumForBatch(selectedBatchId, true);
+              const targetRev = serverBatchRev;
+              invalidateLocalCurriculumCache(selectedBatchId);
+              setCachedBatchRevision(selectedBatchId, targetRev);
+              loadCurriculumForBatch(selectedBatchId, true)
+                .then(() => {
+                  lastSeenBatchRev = targetRev;
+                })
+                .catch(() => {});
             }
             return;
           }
 
           if (serverBatchRev > lastSeenBatchRev) {
-            lastSeenBatchRev = serverBatchRev;
-            setCachedBatchRevision(selectedBatchId, serverBatchRev);
-            loadCurriculumForBatch(selectedBatchId, true);
+            const targetRev = serverBatchRev;
+            invalidateLocalCurriculumCache(selectedBatchId);
+            setCachedBatchRevision(selectedBatchId, targetRev);
+            loadCurriculumForBatch(selectedBatchId, true)
+              .then(() => {
+                lastSeenBatchRev = targetRev;
+              })
+              .catch(() => {});
           }
         }
       );
@@ -1655,6 +1671,48 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* Live Class Now Banner inside this Batch */}
+        {(() => {
+          const batchLive = liveClasses.filter(
+            (lc) => lc.isLive && Array.isArray(lc.batchIds) && lc.batchIds.includes(currentBatch.id)
+          );
+          if (batchLive.length === 0 || !hasFullBatchAccess) return null;
+          return (
+            <div className="space-y-2">
+              {batchLive.map((lc) => (
+                <div
+                  key={lc.id}
+                  onClick={() => setActiveLiveClassId(lc.id)}
+                  className="rounded-2xl bg-gradient-to-r from-red-600/14 via-red-500/8 to-white dark:to-[#1e2028] px-3.5 py-2.5 shadow-xs flex items-center justify-between gap-3 cursor-pointer hover:shadow-sm transition"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold uppercase tracking-wider shrink-0">
+                      <Radio className="w-2.5 h-2.5 animate-pulse" />
+                      <span>LIVE NOW</span>
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                        {lc.title}
+                      </div>
+                      {lc.instructorName && (
+                        <div className="text-[10.5px] text-slate-600 dark:text-zinc-400 truncate">
+                          {lc.instructorName} is streaming live
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="px-3.5 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold border-0 outline-none cursor-pointer shrink-0 transition active:scale-95"
+                  >
+                    Join Live →
+                  </button>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
 
         {/* Curriculum Preview Banner for Non-Enrolled Users */}
         {!hasFullBatchAccess && (

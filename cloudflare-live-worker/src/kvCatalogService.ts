@@ -256,6 +256,7 @@ export async function serveKvBackedJson(options: {
   kvCacheTtlSeconds?: number;
   corsHeaders: Record<string, string>;
   ctx?: ExecutionContext;
+  bypassCache?: boolean;
   kvReader?: () => Promise<unknown | null>;
   kvWriter?: (value: unknown) => Promise<boolean>;
   originLoader: () => Promise<unknown | null>;
@@ -268,6 +269,7 @@ export async function serveKvBackedJson(options: {
     kvCacheTtlSeconds = 120,
     corsHeaders,
     ctx,
+    bypassCache = false,
     kvReader,
     kvWriter,
     originLoader,
@@ -277,17 +279,21 @@ export async function serveKvBackedJson(options: {
   const cacheReq = new Request(cacheKeyUrl, { method: "GET" });
 
   // L1: Edge Cache hit
-  const edgeHit = await edgeCache.match(cacheReq);
-  if (edgeHit) {
-    const hitHeaders = new Headers(edgeHit.headers);
-    Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
-    hitHeaders.set("X-Elevate-Cache", "EDGE");
-    return new Response(edgeHit.body, { status: edgeHit.status, headers: hitHeaders });
+  if (!bypassCache) {
+    const edgeHit = await edgeCache.match(cacheReq);
+    if (edgeHit) {
+      const hitHeaders = new Headers(edgeHit.headers);
+      Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+      hitHeaders.set("X-Elevate-Cache", "EDGE");
+      return new Response(edgeHit.body, { status: edgeHit.status, headers: hitHeaders });
+    }
   }
 
   // L2: Workers KV read (supports chunked blobs and N-bucket collections seamlessly)
   let cacheSource = "KV";
-  let data: unknown | null = kvReader
+  let data: unknown | null = bypassCache
+    ? null
+    : kvReader
     ? await kvReader()
     : await kvGetJson(kv, kvKey, kvCacheTtlSeconds);
 
@@ -300,6 +306,7 @@ export async function serveKvBackedJson(options: {
         status: 404,
         headers: {
           "Content-Type": "application/json",
+          "Cache-Control": "no-store",
           "X-Elevate-Cache": "MISS",
           ...corsHeaders,
         },
@@ -309,11 +316,12 @@ export async function serveKvBackedJson(options: {
     if (ctx) {
       ctx.waitUntil(backfill.catch(() => false));
     } else {
-      await backfill;
+      await backfill.catch(() => false);
     }
   }
 
-  const res = new Response(JSON.stringify(data), {
+  const bodyStr = JSON.stringify(data);
+  const edgeRes = new Response(bodyStr, {
     status: 200,
     headers: {
       "Content-Type": "application/json",
@@ -323,13 +331,26 @@ export async function serveKvBackedJson(options: {
     },
   });
 
-  const edgeWrite = edgeCache.put(cacheReq, res.clone()).catch(() => {});
+  const edgeWrite = edgeCache.put(cacheReq, edgeRes.clone()).catch(() => {});
   if (ctx) {
     ctx.waitUntil(edgeWrite);
   } else {
     await edgeWrite;
   }
-  return res;
+
+  if (bypassCache) {
+    return new Response(bodyStr, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "X-Elevate-Cache": cacheSource,
+        ...corsHeaders,
+      },
+    });
+  }
+
+  return edgeRes;
 }
 
 /**

@@ -22,6 +22,8 @@ export interface InAppNotificationPayload {
   id?: number | string;
   icon?: string;
   category?: 'lecture' | 'test' | 'ai' | 'notes' | 'system' | 'post';
+  targetLiveClassId?: string;
+  isLive?: boolean;
   targetBatchId?: string;
   targetChapterId?: string | null;
   targetLectureId?: string;
