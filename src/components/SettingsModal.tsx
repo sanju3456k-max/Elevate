@@ -1216,7 +1216,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="h-9 px-4 text-xs shrink-0 rounded-full"
                         icon={<Download className="w-3.5 h-3.5" />}
                       >
-                        Download APK
+                        {installedAppInfo?.isNativeAndroid ? 'Download & Install' : 'Download APK'}
                       </M3Button>
                     ) : null}
 
