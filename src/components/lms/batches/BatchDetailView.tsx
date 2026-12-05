@@ -1686,21 +1686,15 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                   onClick={() => setActiveLiveClassId(lc.id)}
                   className="rounded-2xl bg-gradient-to-r from-red-600/14 via-red-500/8 to-white dark:to-[#1e2028] px-3.5 py-2.5 shadow-xs flex items-center justify-between gap-3 cursor-pointer hover:shadow-sm transition"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold uppercase tracking-wider shrink-0">
-                      <Radio className="w-2.5 h-2.5 animate-pulse" />
-                      <span>LIVE NOW</span>
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                        {lc.title}
-                      </div>
-                      {lc.instructorName && (
-                        <div className="text-[10.5px] text-slate-600 dark:text-zinc-400 truncate">
-                          {lc.instructorName} is streaming live
-                        </div>
-                      )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                      {lc.title}
                     </div>
+                    {lc.instructorName && (
+                      <div className="text-[10.5px] text-slate-600 dark:text-zinc-400 truncate">
+                        {lc.instructorName} is streaming live
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
