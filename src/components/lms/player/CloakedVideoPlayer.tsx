@@ -312,6 +312,9 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
       if (speed2xTagTimerRef.current) clearTimeout(speed2xTagTimerRef.current);
       if (speedTransientTimerRef.current) clearTimeout(speedTransientTimerRef.current);
       if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+      if (typeof document !== 'undefined') {
+        delete document.body.dataset.elevateHold2xActive;
+      }
     };
   }, []);
 
@@ -1094,6 +1097,9 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
       const anchor = latestPointerPosRef.current || { x: clientX, y: clientY };
       hold2xOriginRef.current = anchor;
       is2xSpeedActiveRef.current = true;
+      if (typeof document !== 'undefined') {
+        document.body.dataset.elevateHold2xActive = '1';
+      }
       setIs2xSpeedActive(true);
       setIs2xTagVisible(true);
       clearSpeed2xTagTimer();
@@ -1174,6 +1180,9 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   }, [clearSpeed2xTagTimer, safeCallPlayer, hideControls, showSpeedTransientBadge]);
 
   const releaseHold2x = useCallback((): boolean => {
+    if (typeof document !== 'undefined') {
+      delete document.body.dataset.elevateHold2xActive;
+    }
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;

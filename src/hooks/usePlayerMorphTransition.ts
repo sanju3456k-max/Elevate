@@ -70,6 +70,7 @@ export function usePlayerMorphTransition({
     pointerId: number | null;
     startX: number;
     startY: number;
+    startTime: number;
     lastY: number;
     lastTime: number;
     vx: number;
@@ -81,6 +82,7 @@ export function usePlayerMorphTransition({
     pointerId: null,
     startX: 0,
     startY: 0,
+    startTime: 0,
     lastY: 0,
     lastTime: 0,
     vx: 0,
@@ -330,13 +332,15 @@ export function usePlayerMorphTransition({
       if (targetEl?.closest(INTERACTIVE_SELECTOR)) return;
 
       captureBeforeTransition();
+      const now = performance.now();
       dragStateRef.current = {
         active: true,
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
+        startTime: now,
         lastY: e.clientY,
-        lastTime: performance.now(),
+        lastTime: now,
         vx: 0,
         vy: 0,
         axis: 'none',
@@ -351,6 +355,15 @@ export function usePlayerMorphTransition({
       const ds = dragStateRef.current;
       if (!ds.active || ds.pointerId !== e.pointerId) return;
 
+      // Never hijack a hold-to-2x / drag-to-lock-speed gesture as a miniplayer swipe
+      if (typeof document !== 'undefined' && document.body.dataset.elevateHold2xActive === '1') {
+        ds.active = false;
+        ds.axis = 'none';
+        ds.pointerId = null;
+        resetAllInlineStyles();
+        return;
+      }
+
       const dx = e.clientX - ds.startX;
       const dy = e.clientY - ds.startY;
       const now = performance.now();
@@ -362,6 +375,12 @@ export function usePlayerMorphTransition({
 
       if (ds.axis === 'none') {
         if (!ds.wasMinimized) {
+          // Only an immediate swipe-down (< 300ms hold) transitions to miniplayer;
+          // holding stationary >= 300ms then dragging is reserved for hold-and-drag gestures (e.g. 2x speed lock).
+          if (now - ds.startTime >= 300) {
+            ds.active = false;
+            return;
+          }
           if (dy > 16 && dy > Math.abs(dx) * 1.45) {
             ds.axis = 'y-down';
           } else if (Math.abs(dx) > 22 && Math.abs(dx) > Math.abs(dy) * 1.3) {
@@ -418,13 +437,21 @@ export function usePlayerMorphTransition({
         host.style.opacity = `${Math.max(0.15, 1 - Math.abs(dx) / 190)}`;
       }
     },
-    [onDismiss]
+    [onDismiss, resetAllInlineStyles]
   );
 
   const onStagePointerUpOrCancel = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       const ds = dragStateRef.current;
       if (!ds.active || ds.pointerId !== e.pointerId) return;
+
+      if (typeof document !== 'undefined' && document.body.dataset.elevateHold2xActive === '1') {
+        ds.active = false;
+        ds.axis = 'none';
+        ds.pointerId = null;
+        resetAllInlineStyles();
+        return;
+      }
 
       const axis = ds.axis;
       const dx = e.clientX - ds.startX;
