@@ -501,9 +501,9 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
               }`
             : `is-expanded fixed inset-x-0 bottom-0 w-full ${
                 isNativeAndroid()
-                  ? 'top-0 pt-[var(--android-status-bar-height,env(safe-area-inset-top,0px))]'
-                  : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[3.875rem] md:h-[calc(100dvh-3.875rem)] pt-0 md:pt-4'
-              } z-[48] bg-white dark:bg-[#0b0c10] flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[max-content_minmax(max-content,1fr)] lg:gap-6 xl:gap-8 items-start overflow-hidden lg:overflow-y-auto px-0 lg:px-8 xl:px-10 pb-0 overscroll-contain select-text`
+                  ? 'top-0 pt-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:gap-5 xl:gap-6 px-0 lg:px-4 xl:px-6'
+                  : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[3.875rem] md:h-[calc(100dvh-3.875rem)] pt-0 md:pt-4 lg:gap-6 xl:gap-8 px-0 lg:px-8 xl:px-10'
+              } z-[48] bg-white dark:bg-[#0b0c10] flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[max-content_minmax(max-content,1fr)] items-start overflow-hidden lg:overflow-y-auto pb-0 overscroll-contain select-text`
         }
       onClick={isMinimized && !isInNativePip ? handleExpand : undefined}
     >
@@ -517,7 +517,9 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             ? 'w-full h-full bg-black flex items-center justify-center p-0 m-0 overflow-hidden'
             : isMinimized
             ? 'w-full aspect-video shrink-0 rounded-t-2xl md:rounded-t-3xl overflow-hidden relative bg-black group/minivid'
-            : 'w-full aspect-video bg-black rounded-none lg:rounded-3xl shadow-none lg:shadow-xl overflow-x-clip overflow-y-visible lg:overflow-hidden group relative z-10 min-w-0 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-1'
+            : `w-full aspect-video bg-black rounded-none lg:rounded-3xl shadow-none lg:shadow-xl overflow-x-clip overflow-y-visible lg:overflow-hidden group relative z-10 min-w-0 ${
+                isNativeAndroid() ? 'lg:col-span-8' : 'lg:col-span-7 xl:col-span-8'
+              } lg:col-start-1 lg:row-start-1`
         }
       >
         <div
@@ -732,7 +734,9 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
           {/* Main/Left Column: Title, Badges & Overview */}
           <div
             ref={morph.sheetRef}
-            className="space-y-3.5 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-2 w-full min-w-0 lg:pr-1 pt-4 lg:pt-1.5 pb-0 lg:pb-8"
+            className={`space-y-3.5 ${
+              isNativeAndroid() ? 'lg:col-span-8' : 'lg:col-span-7 xl:col-span-8'
+            } lg:col-start-1 lg:row-start-2 w-full min-w-0 lg:pr-1 pt-4 lg:pt-1.5 pb-0 lg:pb-8`}
           >
             {/* Title row */}
             <div className="space-y-2.5 pt-1 sm:pt-2">
@@ -807,7 +811,11 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
           {/* Right/Secondary Column (More in this Chapter) */}
           <div
             ref={morph.secondarySheetRef}
-            className="lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9 lg:row-start-1 lg:row-span-2 w-full min-w-0 lg:relative lg:h-full lg:min-h-0"
+            className={`${
+              isNativeAndroid()
+                ? 'lg:col-span-4 lg:col-start-9'
+                : 'lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9'
+            } lg:row-start-1 lg:row-span-2 w-full min-w-0 lg:relative lg:h-full lg:min-h-0`}
           >
             <div className="w-full min-w-0 lg:absolute lg:inset-0 lg:flex lg:flex-col lg:overflow-hidden">
           {/* Plain White Chapter Playlist Queue / Admin Archived Live Chat */}

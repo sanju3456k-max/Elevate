@@ -1368,7 +1368,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       chaptersRef.current = next;
       const target = next.find((c) => c.id === chapterId);
       if (target) {
-        syncChapterToFirestore(target.batchId, target).catch(() => {});
+        syncChapterToFirestore(target.batchId, target)
+          .then(() => {
+            triggerAdminPushBroadcast({
+              title: 'New Study Notes PDF',
+              body: newNote.title,
+              batchId: target.batchId,
+              data: {
+                actionTab: 'batches',
+                batchId: target.batchId,
+                tagId: `notif-note-${newNote.id}`,
+              },
+            }).catch(() => {});
+          })
+          .catch(() => {});
         scheduleD1CurriculumSync(target.batchId);
       }
       return next;

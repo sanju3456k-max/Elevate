@@ -259,6 +259,11 @@
       padding-right: max(1.5rem, calc((100% - 1720px) / 2)) !important;
       padding-bottom: 0 !important;
     }
+
+    body.is-native-android #global-persistent-player-host.is-expanded {
+      padding-left: 1rem !important;
+      padding-right: 1rem !important;
+    }
   }
 
   /* Crisp subpixel rendering: Prevent offscreen GPU texture downsampling & fractional pixel blurring on full-screen layouts */

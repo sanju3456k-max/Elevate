@@ -3,6 +3,7 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { auth, app } from './firebase';
 import { secureStorage } from './secureStorage';
 import { ELEVATE_NOTIF_PERMISSION_EVENT } from './deviceNotificationService';
+import { getLiveApiBaseUrl } from '../lms/liveApiConfig';
 
 const PRODUCTION_API_ORIGIN = 'https://labselevate.vercel.app';
 const FCM_TOKEN_STORAGE_KEY = 'elevate_fcm_device_token_v1';
@@ -26,6 +27,8 @@ let latestWebTapCallback: ((data: Record<string, any>) => void) | undefined;
 let cachedRuntimeWebVapidKey: string | null | undefined = undefined;
 
 function getApiBase(): string {
+  const workerBase = getLiveApiBaseUrl();
+  if (workerBase) return workerBase;
   return Capacitor.isNativePlatform() ? PRODUCTION_API_ORIGIN : '';
 }
 
@@ -110,7 +113,7 @@ async function resolveWebVapidKey(): Promise<string | null> {
   if (envKey) return envKey;
   if (cachedRuntimeWebVapidKey !== undefined) return cachedRuntimeWebVapidKey;
   try {
-    const res = await fetch('/api/push/web-config', { method: 'GET' });
+    const res = await fetch(`${getApiBase()}/api/push/web-config`, { method: 'GET' });
     if (res.ok) {
       const json = await res.json().catch(() => null);
       const serverKey = typeof json?.vapidKey === 'string' && json.vapidKey.trim() ? json.vapidKey.trim() : null;

@@ -10,6 +10,11 @@ import {
 import { TestLeaderboardDO, type LeaderboardEntryRecord } from "./leaderboardDo";
 import { isAuthorizedWorkspaceAdmin, setFirestoreEmulatorOrigin } from "./workspaceAuth";
 import {
+  parseServiceAccount,
+  subscribeTokenToTopics,
+  sendFcmTopicNotification,
+} from "./pushService";
+import {
   listMasterDirectives,
   listStudentDirectives,
   loadRemedialPoolSnapshotFromD1,
@@ -89,6 +94,8 @@ export interface Env {
   GEMINI_API_KEY?: string;
   ALLOW_EMULATOR_AUTH?: string;
   FIRESTORE_EMULATOR_ORIGIN?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+  FIREBASE_WEB_VAPID_KEY?: string;
 }
 
 export interface LiveSessionRecord {
@@ -900,6 +907,82 @@ export default {
 
     if (pathname === "/api/live/health" && request.method === "GET") {
       return jsonResponse({ ok: true, engine: "cloudflare-durable-objects" }, 200, corsHeaders);
+    }
+
+    // FCM Push Notification Config, Topic Subscription & Admin Broadcast
+    if (pathname === "/api/push/web-config" && request.method === "GET") {
+      const vapidKey = (env.FIREBASE_WEB_VAPID_KEY || "").trim() || null;
+      return jsonResponse({ ok: true, vapidKey }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/push/subscribe" && request.method === "POST") {
+      const sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      if (!sa) {
+        return jsonResponse(
+          { ok: false, skipped: true, reason: "FIREBASE_SERVICE_ACCOUNT_JSON not configured" },
+          200,
+          corsHeaders
+        );
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        token?: string;
+        topics?: string[];
+      };
+      if (!body.token || !Array.isArray(body.topics) || body.topics.length === 0) {
+        return jsonResponse({ error: "token and topics[] are required" }, 400, corsHeaders);
+      }
+      const subscribedTopics = await subscribeTokenToTopics(sa, body.token, body.topics);
+      return jsonResponse({ ok: true, subscribedTopics }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/push/send" && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin privileges required." }, 403, corsHeaders);
+      }
+      const sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      if (!sa) {
+        return jsonResponse(
+          { ok: false, skipped: true, reason: "FIREBASE_SERVICE_ACCOUNT_JSON not configured" },
+          200,
+          corsHeaders
+        );
+      }
+      const body = (await request.json().catch(() => ({}))) as {
+        title?: string;
+        body?: string;
+        topic?: string;
+        topics?: string[];
+        data?: Record<string, string>;
+      };
+      if (!body.title || !body.body) {
+        return jsonResponse({ error: "title and body are required" }, 400, corsHeaders);
+      }
+      const sent = await sendFcmTopicNotification(sa, {
+        title: body.title,
+        body: body.body,
+        topic: body.topic,
+        topics: body.topics,
+        data: body.data,
+      });
+      if (!sent.ok) {
+        return jsonResponse(
+          { error: "FCM send failed", details: sent.results[0]?.result },
+          sent.results[0]?.status || 500,
+          corsHeaders
+        );
+      }
+      return jsonResponse(sent, 200, corsHeaders);
     }
 
 async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> {

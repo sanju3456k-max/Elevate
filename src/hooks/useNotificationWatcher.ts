@@ -60,6 +60,7 @@ export function useNotificationWatcher({
 }: UseNotificationWatcherParams): void {
   const appOpenedAtRef = useRef<number>(Date.now());
   const isHydrationSettledRef = useRef<boolean>(false);
+  const hydratedBatchIdsRef = useRef<Set<string>>(new Set());
 
   // Allow initial local + Firestore hydration (batches, lectures, batchTests, announcements)
   // to settle for 5 seconds after app load before treating any new arrival as a live pop-up.
@@ -96,6 +97,7 @@ export function useNotificationWatcher({
     if (!isHydrationSettledRef.current) {
       let added = false;
       notifs.forEach((n) => {
+        if (n.targetBatchId) hydratedBatchIdsRef.current.add(n.targetBatchId);
         if (!seenSet.has(n.id)) {
           seenSet.add(n.id);
           added = true;
@@ -105,10 +107,31 @@ export function useNotificationWatcher({
       return;
     }
 
+    // Per-batch lazy-hydration guard: when a student opens a specific batch later in the session
+    // and its chapters/lectures/tests load for the first time, mark its existing items seen silently
+    // so opening a batch never triggers stale pop-ups.
+    const newlyHydratedBatches = new Set<string>();
+    let batchHydrationAdded = false;
+    notifs.forEach((n) => {
+      const bId = n.targetBatchId;
+      if (bId && !hydratedBatchIdsRef.current.has(bId)) {
+        newlyHydratedBatches.add(bId);
+        if (!seenSet.has(n.id)) {
+          seenSet.add(n.id);
+          batchHydrationAdded = true;
+        }
+      }
+    });
+    if (newlyHydratedBatches.size > 0) {
+      newlyHydratedBatches.forEach((bId) => hydratedBatchIdsRef.current.add(bId));
+      if (batchHydrationAdded) saveSeenPopupIds(seenSet);
+    }
+
     // After hydration settles, only pop up genuinely live updates created AFTER app open
     // so previously missed updates never burst as pop-ups on launch.
     const liveThresholdMs = appOpenedAtRef.current;
     const unreadUnseen = notifs.filter((n) => {
+      if (n.targetBatchId && newlyHydratedBatches.has(n.targetBatchId)) return false;
       if (n.read || readSet.has(n.id) || seenSet.has(n.id)) return false;
       const ts = new Date(n.timestamp).getTime();
       return Number.isFinite(ts) && ts >= liveThresholdMs;

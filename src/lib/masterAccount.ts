@@ -4393,6 +4393,20 @@ export async function publishTestToBatchCatalog(
       secureStorage.setItem(`batch_${cleanBatchId}_test_${test.id}`, JSON.stringify(sanitizedTest));
     } catch {}
 
+    if (!existingCard) {
+      triggerAdminPushBroadcast({
+        title: 'New Mock Test Published',
+        body: test.title || 'A new test is available in your batch',
+        batchId: cleanBatchId,
+        data: {
+          actionTab: 'batches',
+          batchId: cleanBatchId,
+          testId: test.id,
+          tagId: `notif-test-${test.id}`,
+        },
+      }).catch(() => {});
+    }
+
     return { success: true, chunkId: targetChunkId, chunkIndex: targetIndex };
   } catch (err) {
     console.error('Error publishing test to batch catalog:', err);
