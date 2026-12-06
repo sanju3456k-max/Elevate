@@ -956,19 +956,10 @@ async function fetchFirestoreSubcollection(options: {
   return results;
 }
 
-/**
- * Hydrates batch_curriculum in D1 from Firestore when D1 does not yet have a cached row
- * (e.g. fresh local emulator stack or batches created before D1 sync), then returns the
- * sanitized guestOnly or full curriculum record.
- */
-export async function hydrateBatchCurriculumFromFirestoreToD1(options: {
-  db: D1Database;
-  batchId: string;
-  projectId: string;
+async function resolveFirestoreRestContext(options: {
   emulatorOrigin?: string;
   serviceAccount?: ServiceAccountJson | null;
-  guestOnly: boolean;
-}): Promise<StoredBatchCurriculumRecord | null> {
+}): Promise<{ apiOrigin: string; authHeader: string | null }> {
   const cleanEmulator = String(options.emulatorOrigin || "").trim().replace(/\/+$/, "");
   const apiOrigin = cleanEmulator || "https://firestore.googleapis.com";
   let authHeader: string | null = null;
@@ -985,6 +976,80 @@ export async function hydrateBatchCurriculumFromFirestoreToD1(options: {
       authHeader = null;
     }
   }
+  return { apiOrigin, authHeader };
+}
+
+/**
+ * Checks whether non-enrolled / guest users are permitted to access full batch
+ * curriculum via Guest Pass, mirroring firestore.rules `isBatchGuestAccessible`
+ * and LmsContext `isGuestAllowedForBatch`.
+ */
+export async function isBatchGuestPassAllowedInWorker(options: {
+  db: D1Database;
+  batchId: string;
+  projectId: string;
+  emulatorOrigin?: string;
+  serviceAccount?: ServiceAccountJson | null;
+}): Promise<boolean> {
+  if (!options.batchId || !options.projectId) return false;
+
+  try {
+    const publicCfg = await getPublicConfigFromD1(options.db, "global");
+    let globalMode = String(publicCfg?.guestPolicy?.globalGuestAccessMode || "").trim();
+
+    const { apiOrigin, authHeader } = await resolveFirestoreRestContext(options);
+    const headers: Record<string, string> = {};
+    if (authHeader) headers.Authorization = authHeader;
+
+    if (!globalMode) {
+      const policyRes = await fetch(
+        `${apiOrigin}/v1/projects/${encodeURIComponent(
+          options.projectId
+        )}/databases/(default)/documents/master_catalog/lms_guest_policy`,
+        { headers }
+      ).catch(() => null);
+      if (policyRes?.ok) {
+        const policyDoc = decodeFirestoreDoc(await policyRes.json());
+        globalMode = String(policyDoc.globalGuestAccessMode || "").trim();
+      }
+    }
+
+    if (globalMode === "none") return false;
+
+    const batchRes = await fetch(
+      `${apiOrigin}/v1/projects/${encodeURIComponent(
+        options.projectId
+      )}/databases/(default)/documents/batches/${encodeURIComponent(options.batchId)}`,
+      { headers }
+    ).catch(() => null);
+    if (!batchRes?.ok) return false;
+
+    const batchDoc = decodeFirestoreDoc(await batchRes.json());
+    if (batchDoc.isPublished === false) return false;
+    if (batchDoc.isPrivateRosterOnly === true) return false;
+    if (batchDoc.allowGuestAccess === true) return true;
+    if (batchDoc.allowGuestAccess === false) return false;
+    if (globalMode === "all_batches") return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hydrates batch_curriculum in D1 from Firestore when D1 does not yet have a cached row
+ * (e.g. fresh local emulator stack or batches created before D1 sync), then returns the
+ * sanitized guestOnly or full curriculum record.
+ */
+export async function hydrateBatchCurriculumFromFirestoreToD1(options: {
+  db: D1Database;
+  batchId: string;
+  projectId: string;
+  emulatorOrigin?: string;
+  serviceAccount?: ServiceAccountJson | null;
+  guestOnly: boolean;
+}): Promise<StoredBatchCurriculumRecord | null> {
+  const { apiOrigin, authHeader } = await resolveFirestoreRestContext(options);
   if (!authHeader || !options.projectId) return null;
 
   try {

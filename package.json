@@ -17,6 +17,7 @@
     "local:seed:scale": "node scripts/seed-scale-batch.mjs --local",
     "local:loadtest": "tsx scripts/load-tester.ts --local --users=50 --mode=live",
     "local:test:batches": "tsx scripts/test-local-batch-settings-bot.ts",
+    "local:test:batch-arch": "tsx scripts/test-local-batch-architecture-bot.ts",
     "local:sim:2000": "tsx scripts/scale-load-simulator.ts --local --students=2000 --concurrency=150",
     "test:bot": "tsx scripts/synthetic-tester/runAudit.ts",
     "test:bot:turbo": "tsx scripts/synthetic-tester/runAudit.ts --mode=turbo",

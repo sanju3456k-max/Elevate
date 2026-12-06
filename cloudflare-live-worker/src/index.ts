@@ -46,6 +46,7 @@ import {
   upsertPublicConfigToD1,
   getBatchCurriculumFromD1,
   hydrateBatchCurriculumFromFirestoreToD1,
+  isBatchGuestPassAllowedInWorker,
   upsertBatchCurriculumToD1,
   upsertBatchDirectoryToD1,
   listBatchManifestSummariesFromD1,
@@ -2644,10 +2645,9 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const requestedGuestOnly = url.searchParams.get("guestOnly") === "1";
       let effectiveGuestOnly = requestedGuestOnly;
       if (!requestedGuestOnly) {
+        let hasUnlockedAccess = false;
         const auth = await authenticateRequest();
-        if (!auth) {
-          effectiveGuestOnly = true;
-        } else {
+        if (auth) {
           const isAdmin = await isAuthorizedWorkspaceAdmin({
             user: auth.user,
             role: auth.role,
@@ -2655,16 +2655,29 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
             projectId,
             db: env.ELEVATE_DB,
           });
-          if (!isAdmin) {
+          if (isAdmin) {
+            hasUnlockedAccess = true;
+          } else {
             const enr = await getEnrollmentsForUser(env.ELEVATE_DB, {
               email: auth.user.email || "",
               phone: "",
             });
-            const isEnrolledInBatch = (enr.batchIds || []).includes(batchId);
-            if (!isEnrolledInBatch) {
-              effectiveGuestOnly = true;
+            if ((enr.batchIds || []).includes(batchId)) {
+              hasUnlockedAccess = true;
             }
           }
+        }
+        if (!hasUnlockedAccess) {
+          hasUnlockedAccess = await isBatchGuestPassAllowedInWorker({
+            db: env.ELEVATE_DB,
+            batchId,
+            projectId,
+            emulatorOrigin: env.FIRESTORE_EMULATOR_ORIGIN,
+            serviceAccount: parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON),
+          });
+        }
+        if (!hasUnlockedAccess) {
+          effectiveGuestOnly = true;
         }
       }
       return serveKvBackedJson({
