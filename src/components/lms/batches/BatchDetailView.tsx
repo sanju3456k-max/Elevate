@@ -1202,7 +1202,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                       <Lock className="w-3 h-3" />
                       <span>Roster Only</span>
                     </span>
-                  ) : b.allowGuestAccess ? (
+                  ) : isGuestAllowedForBatch(b.id) ? (
                     <span className={`absolute top-3 ${isMaster ? 'right-11' : 'right-3'} px-2.5 py-0.5 rounded-full bg-emerald-600/90 text-white font-bold text-[9px] uppercase tracking-wider flex items-center space-x-1 shadow-xs`}>
                       <Sparkles className="w-3 h-3" />
                       <span>Guest Pass</span>

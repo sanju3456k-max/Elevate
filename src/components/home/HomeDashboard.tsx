@@ -1374,7 +1374,12 @@ const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: bo
             <Lock className="w-3 h-3" />
             <span>Draft</span>
           </span>
-        ) : batch.allowGuestAccess ? (
+        ) : batch.isPrivateRosterOnly ? (
+          <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 px-2.5 py-1 rounded-full bg-indigo-600/95 text-white font-bold text-[9px] sm:text-[10px] uppercase tracking-wider flex items-center space-x-1 border-0 shadow-xs">
+            <Lock className="w-3 h-3" />
+            <span>Roster Only</span>
+          </span>
+        ) : isGuestAllowedForBatch(batch.id) ? (
           <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 px-2.5 py-1 rounded-full bg-emerald-600/95 text-white font-bold text-[9px] sm:text-[10px] uppercase tracking-wider flex items-center space-x-1 border-0 shadow-xs">
             <Sparkles className="w-3 h-3" />
             <span>Guest Pass</span>
