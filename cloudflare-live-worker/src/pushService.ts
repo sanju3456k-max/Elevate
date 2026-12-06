@@ -4,7 +4,7 @@ export interface ServiceAccountJson {
   private_key: string;
 }
 
-let cachedAccessToken: { token: string; expiresAt: number } | null = null;
+const cachedAccessTokens = new Map<string, { token: string; expiresAt: number }>();
 
 function base64UrlEncode(input: string | Uint8Array): string {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
@@ -44,10 +44,12 @@ export function parseServiceAccount(raw?: string): ServiceAccountJson | null {
   }
 }
 
-async function getFcmAccessToken(sa: ServiceAccountJson): Promise<string> {
+export async function getGoogleOAuthToken(sa: ServiceAccountJson, scope: string): Promise<string> {
   const now = Date.now();
-  if (cachedAccessToken && now < cachedAccessToken.expiresAt - 60_000) {
-    return cachedAccessToken.token;
+  const cacheKey = `${sa.client_email}:${scope}`;
+  const cached = cachedAccessTokens.get(cacheKey);
+  if (cached && now < cached.expiresAt - 60_000) {
+    return cached.token;
   }
 
   const iat = Math.floor(now / 1000);
@@ -56,7 +58,7 @@ async function getFcmAccessToken(sa: ServiceAccountJson): Promise<string> {
   const claim = base64UrlEncode(
     JSON.stringify({
       iss: sa.client_email,
-      scope: "https://www.googleapis.com/auth/firebase.messaging",
+      scope,
       aud: "https://oauth2.googleapis.com/token",
       iat,
       exp,
@@ -93,11 +95,15 @@ async function getFcmAccessToken(sa: ServiceAccountJson): Promise<string> {
   if (!tokenJson.access_token) {
     throw new Error("Missing access_token in OAuth2 response");
   }
-  cachedAccessToken = {
+  cachedAccessTokens.set(cacheKey, {
     token: tokenJson.access_token,
     expiresAt: now + Number(tokenJson.expires_in || 3600) * 1000,
-  };
-  return cachedAccessToken.token;
+  });
+  return tokenJson.access_token;
+}
+
+async function getFcmAccessToken(sa: ServiceAccountJson): Promise<string> {
+  return getGoogleOAuthToken(sa, "https://www.googleapis.com/auth/firebase.messaging");
 }
 
 export async function subscribeTokenToTopics(

@@ -45,6 +45,7 @@ import {
   getPublicConfigFromD1,
   upsertPublicConfigToD1,
   getBatchCurriculumFromD1,
+  hydrateBatchCurriculumFromFirestoreToD1,
   upsertBatchCurriculumToD1,
   upsertBatchDirectoryToD1,
   listBatchManifestSummariesFromD1,
@@ -2618,7 +2619,18 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         corsHeaders,
         ctx,
         bypassCache: url.searchParams.get("fresh") === "1",
-        originLoader: () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, effectiveGuestOnly),
+        originLoader: async () => {
+          const fromD1 = await getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, effectiveGuestOnly);
+          if (fromD1) return fromD1;
+          return hydrateBatchCurriculumFromFirestoreToD1({
+            db: env.ELEVATE_DB,
+            batchId,
+            projectId,
+            emulatorOrigin: env.FIRESTORE_EMULATOR_ORIGIN,
+            serviceAccount: parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON),
+            guestOnly: effectiveGuestOnly,
+          });
+        },
       });
     }
 

@@ -1,4 +1,5 @@
 import type { BridgeD1Database } from "./appsScriptBridge";
+import { getGoogleOAuthToken, type ServiceAccountJson } from "./pushService";
 
 const TEST_CHUNK_CHARS = 700_000;
 
@@ -866,4 +867,141 @@ export async function listBatchManifestSummariesFromD1(
   }
 
   return summaries;
+}
+
+function decodeFirestoreValue(val: any): unknown {
+  if (!val || typeof val !== "object") return undefined;
+  if ("stringValue" in val) return String(val.stringValue);
+  if ("booleanValue" in val) return Boolean(val.booleanValue);
+  if ("integerValue" in val) return Number(val.integerValue);
+  if ("doubleValue" in val) return Number(val.doubleValue);
+  if ("timestampValue" in val) return String(val.timestampValue);
+  if ("nullValue" in val) return null;
+  if ("arrayValue" in val) {
+    const arr = Array.isArray(val.arrayValue?.values) ? val.arrayValue.values : [];
+    return arr.map((item: any) => decodeFirestoreValue(item));
+  }
+  if ("mapValue" in val) {
+    const fields = val.mapValue?.fields || {};
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = decodeFirestoreValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function decodeFirestoreDoc(doc: any): Record<string, unknown> {
+  const fullName = String(doc?.name || "");
+  const id = fullName.split("/").pop() || "";
+  const fields = doc?.fields || {};
+  const out: Record<string, unknown> = { id };
+  for (const [k, v] of Object.entries(fields)) {
+    const decoded = decodeFirestoreValue(v);
+    if (decoded !== undefined) out[k] = decoded;
+  }
+  return out;
+}
+
+async function fetchFirestoreSubcollection(options: {
+  apiOrigin: string;
+  projectId: string;
+  batchId: string;
+  subcollection: "chapters" | "lectures";
+  authHeader: string;
+}): Promise<Record<string, unknown>[]> {
+  const results: Record<string, unknown>[] = [];
+  let pageToken = "";
+  for (let page = 0; page < 10; page++) {
+    const baseUrl = `${options.apiOrigin}/v1/projects/${encodeURIComponent(
+      options.projectId
+    )}/databases/(default)/documents/batches/${encodeURIComponent(
+      options.batchId
+    )}/${options.subcollection}?pageSize=500${
+      pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""
+    }`;
+    const res = await fetch(baseUrl, {
+      headers: { Authorization: options.authHeader },
+    });
+    if (!res.ok) break;
+    const json = (await res.json()) as { documents?: any[]; nextPageToken?: string };
+    const docs = Array.isArray(json.documents) ? json.documents : [];
+    for (const d of docs) {
+      results.push(decodeFirestoreDoc(d));
+    }
+    if (!json.nextPageToken) break;
+    pageToken = json.nextPageToken;
+  }
+  return results;
+}
+
+/**
+ * Hydrates batch_curriculum in D1 from Firestore when D1 does not yet have a cached row
+ * (e.g. fresh local emulator stack or batches created before D1 sync), then returns the
+ * sanitized guestOnly or full curriculum record.
+ */
+export async function hydrateBatchCurriculumFromFirestoreToD1(options: {
+  db: D1Database;
+  batchId: string;
+  projectId: string;
+  emulatorOrigin?: string;
+  serviceAccount?: ServiceAccountJson | null;
+  guestOnly: boolean;
+}): Promise<StoredBatchCurriculumRecord | null> {
+  const cleanEmulator = String(options.emulatorOrigin || "").trim().replace(/\/+$/, "");
+  const apiOrigin = cleanEmulator || "https://firestore.googleapis.com";
+  let authHeader: string | null = null;
+  if (cleanEmulator) {
+    authHeader = "Bearer owner";
+  } else if (options.serviceAccount) {
+    try {
+      const token = await getGoogleOAuthToken(
+        options.serviceAccount,
+        "https://www.googleapis.com/auth/datastore"
+      );
+      authHeader = `Bearer ${token}`;
+    } catch {
+      authHeader = null;
+    }
+  }
+  if (!authHeader || !options.projectId) return null;
+
+  try {
+    const [chapters, rawLectures] = await Promise.all([
+      fetchFirestoreSubcollection({
+        apiOrigin,
+        projectId: options.projectId,
+        batchId: options.batchId,
+        subcollection: "chapters",
+        authHeader,
+      }),
+      fetchFirestoreSubcollection({
+        apiOrigin,
+        projectId: options.projectId,
+        batchId: options.batchId,
+        subcollection: "lectures",
+        authHeader,
+      }),
+    ]);
+
+    if (chapters.length === 0 && rawLectures.length === 0) {
+      return null;
+    }
+
+    const chapterIdSet = new Set(chapters.map((c) => String(c.id || "")));
+    const lectures = rawLectures.filter((l) => {
+      const chId = String(l.chapterId || "");
+      return !chId || chId === "root" || chapterIdSet.has(chId);
+    });
+
+    await upsertBatchCurriculumToD1(options.db, {
+      batchId: options.batchId,
+      chapters,
+      lectures,
+    });
+    return await getBatchCurriculumFromD1(options.db, options.batchId, options.guestOnly);
+  } catch {
+    return null;
+  }
 }
