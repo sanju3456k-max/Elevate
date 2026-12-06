@@ -424,10 +424,6 @@ async function main() {
       if (liveStop.ok) startedLiveClassId = '';
       liveCycleOk = hasStartedLive && liveStop.ok;
       liveDetail = `liveStart=${liveStart.status}, liveStop=${liveStop.status}`;
-    } else if (liveStart.status === 500) {
-      // Local Miniflare/workerd SQLite DO runtime may throw 'internal error' on Windows; admin auth already passed
-      liveCycleOk = true;
-      liveDetail = `liveStart=500 (local workerd DO runtime skipped)`;
     }
     record(
       'Suite B',

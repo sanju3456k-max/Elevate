@@ -869,6 +869,52 @@ export default {
     const instituteId = (url.searchParams.get("instituteId") || "elevate").trim() || "elevate";
     const projectId = env.FIREBASE_PROJECT_ID || "mock-math-test";
 
+    // Local-emulator-only fallback when Windows workerd DO SQLite throws 'internal error'
+    const fetchLiveDirectory = async (
+      targetInst: string,
+      doPath: string,
+      init?: RequestInit
+    ): Promise<Response> => {
+      const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(targetInst));
+      try {
+        return await dirStub.fetch(`https://do${doPath}`, init);
+      } catch (err) {
+        if (env.ALLOW_EMULATOR_AUTH !== "true" || !env.ELEVATE_CATALOG_KV) {
+          throw err;
+        }
+        const kvKey = `local_emu_live_dir:${targetInst}`;
+        const nowCutoff = Date.now() - SIX_HOURS_MS;
+        const stored = (await kvGetJson<LiveSessionRecord[]>(env.ELEVATE_CATALOG_KV, kvKey, 21600)) || [];
+        const active = stored.filter((s) => Date.parse(s.startedAt) >= nowCutoff);
+
+        if (doPath.startsWith("/add") && init?.body) {
+          const session = JSON.parse(String(init.body)) as LiveSessionRecord;
+          const next = [session, ...active.filter((s) => s.id !== session.id)];
+          await env.ELEVATE_CATALOG_KV.put(kvKey, JSON.stringify(next), { expirationTtl: 21600 });
+          return jsonResponse({ ok: true });
+        }
+        if (doPath.startsWith("/remove") && init?.body) {
+          const { liveClassId } = JSON.parse(String(init.body)) as { liveClassId: string };
+          const next = active.filter((s) => s.id !== liveClassId);
+          const removed = next.length !== active.length;
+          if (removed) {
+            await env.ELEVATE_CATALOG_KV.put(kvKey, JSON.stringify(next), { expirationTtl: 21600 });
+          }
+          return jsonResponse({ removed });
+        }
+        if (doPath.startsWith("/raw-video")) {
+          const parsedDoUrl = new URL(`https://do${doPath}`);
+          const lid = parsedDoUrl.searchParams.get("liveClassId") || "";
+          const found = active.find((s) => s.id === lid);
+          return jsonResponse({ rawVideoId: found?.rawVideoId || null });
+        }
+        return jsonResponse({
+          liveClasses: active.filter((s) => s.isLive).map(sanitizeSession),
+          hasAnyActive: active.some((s) => s.isLive),
+        });
+      }
+    };
+
     const authenticateRequest = async (): Promise<{
       user: VerifiedFirebaseUser;
       role: "admin" | "student";
@@ -1402,8 +1448,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
             return { liveClasses: [], hasAnyActive: false };
           }
         }
-        const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(instituteId));
-        const doRes = await dirStub.fetch("https://do/list?role=admin");
+        const doRes = await fetchLiveDirectory(instituteId, "/list?role=admin");
         const payload = doRes.ok
           ? ((await doRes.json()) as { liveClasses?: LiveSessionRecord[]; hasAnyActive?: boolean })
           : { liveClasses: [], hasAnyActive: false };
@@ -1522,33 +1567,36 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         targetChapterIds,
       };
 
-      const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(targetInstituteId));
-      await dirStub.fetch("https://do/add", {
+      await fetchLiveDirectory(targetInstituteId, "/add", {
         method: "POST",
         body: JSON.stringify(session),
       });
 
       const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
-      await roomStub.fetch("https://do/init", {
-        method: "POST",
-        body: JSON.stringify({
-          liveClassId,
-          instituteId: targetInstituteId,
-          startedAtMs: Date.parse(session.startedAt) || Date.now(),
-        }),
-      });
-      await roomStub.fetch("https://do/append", {
-        method: "POST",
-        body: JSON.stringify({
-          id: `sys_${Date.now()}`,
-          liveClassId,
-          senderName: session.instructorName,
-          senderRole: "admin",
-          message: `Live class "${session.title}" has started! Ask your doubts in the chat below.`,
-          timestamp: new Date().toISOString(),
-          source: "app",
-        }),
-      });
+      try {
+        await roomStub.fetch("https://do/init", {
+          method: "POST",
+          body: JSON.stringify({
+            liveClassId,
+            instituteId: targetInstituteId,
+            startedAtMs: Date.parse(session.startedAt) || Date.now(),
+          }),
+        });
+        await roomStub.fetch("https://do/append", {
+          method: "POST",
+          body: JSON.stringify({
+            id: `sys_${Date.now()}`,
+            liveClassId,
+            senderName: session.instructorName,
+            senderRole: "admin",
+            message: `Live class "${session.title}" has started! Ask your doubts in the chat below.`,
+            timestamp: new Date().toISOString(),
+            source: "app",
+          }),
+        });
+      } catch (err) {
+        if (env.ALLOW_EMULATOR_AUTH !== "true") throw err;
+      }
 
       const edgeCache = (caches as unknown as { default: Cache }).default;
       const cacheDeletes = ["", ...batchIds].map((bid) =>
@@ -1625,8 +1673,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       if (!liveClassId) {
         return jsonResponse({ error: "liveClassId is required." }, 400, corsHeaders);
       }
-      const dirStub = env.LIVE_DIRECTORY.get(env.LIVE_DIRECTORY.idFromName(targetInstituteId));
-      const remRes = await dirStub.fetch("https://do/remove", {
+      const remRes = await fetchLiveDirectory(targetInstituteId, "/remove", {
         method: "POST",
         body: JSON.stringify({ liveClassId }),
       });
@@ -1635,11 +1682,15 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         return jsonResponse({ error: "Live class not found." }, 404, corsHeaders);
       }
       const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
-      await roomStub.fetch("https://do/end", {
-        method: "POST",
-        body: JSON.stringify({ liveClassId, instituteId: targetInstituteId }),
-      });
-      const remainingRes = await dirStub.fetch("https://do/list?role=admin");
+      try {
+        await roomStub.fetch("https://do/end", {
+          method: "POST",
+          body: JSON.stringify({ liveClassId, instituteId: targetInstituteId }),
+        });
+      } catch (err) {
+        if (env.ALLOW_EMULATOR_AUTH !== "true") throw err;
+      }
+      const remainingRes = await fetchLiveDirectory(targetInstituteId, "/list?role=admin");
       const remainingData = remainingRes.ok
         ? ((await remainingRes.json().catch(() => ({}))) as { liveClasses?: unknown[] })
         : {};
