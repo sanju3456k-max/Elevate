@@ -1395,7 +1395,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const loadAllForInstitute = async (roleForDo: "admin" | "student"): Promise<{ liveClasses: LiveSessionRecord[]; hasAnyActive: boolean }> => {
         let currentKvFlag: string | null = null;
         if (roleForDo === "student" && env.ELEVATE_CATALOG_KV) {
-          currentKvFlag = await kvGetJson<string>(env.ELEVATE_CATALOG_KV, liveFlagKey, 60);
+          currentKvFlag = await kvGetJson<string>(env.ELEVATE_CATALOG_KV, liveFlagKey, 3600);
           // Zero-DO fast-path for students when KV confirms no live classes are running (unless bypassed with fresh=1)
           if (!isFresh && currentKvFlag === "0") {
             return { liveClasses: [], hasAnyActive: false };
@@ -1409,7 +1409,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         const allList = Array.isArray(payload.liveClasses) ? payload.liveClasses : [];
         const hasAnyActive = typeof payload.hasAnyActive === "boolean" ? payload.hasAnyActive : allList.length > 0;
         const desiredFlag = hasAnyActive ? "1" : "0";
-        if (env.ELEVATE_CATALOG_KV && currentKvFlag !== desiredFlag) {
+        if (roleForDo === "student" && env.ELEVATE_CATALOG_KV && currentKvFlag !== desiredFlag) {
           ctx.waitUntil(
             kvPutJson(env.ELEVATE_CATALOG_KV, liveFlagKey, desiredFlag).catch(() => false)
           );
@@ -2290,7 +2290,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.publishedGlobal,
         edgeMaxAgeSeconds: 300,
-        kvCacheTtlSeconds: 300,
+        kvCacheTtlSeconds: 3600,
         corsHeaders,
         ctx,
         kvReader: () => getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV),
@@ -2586,7 +2586,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.bootstrapPublic,
         edgeMaxAgeSeconds: 300,
-        kvCacheTtlSeconds: 300,
+        kvCacheTtlSeconds: 3600,
         corsHeaders,
         ctx,
         bypassCache: url.searchParams.get("fresh") === "1",
@@ -2672,7 +2672,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kv: env.ELEVATE_CATALOG_KV,
         kvKey: CATALOG_KV_KEYS.curriculum(batchId, effectiveGuestOnly),
         edgeMaxAgeSeconds: 300,
-        kvCacheTtlSeconds: 600,
+        kvCacheTtlSeconds: 3600,
         corsHeaders,
         ctx,
         bypassCache: url.searchParams.get("fresh") === "1",
