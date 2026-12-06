@@ -214,6 +214,33 @@ self.addEventListener('push', (event) => {
     }
     const fcmNotif = raw.notification || {};
     const customData = raw.data || {};
+
+    // Silent retraction: dismiss deleted announcement/update from OS tray & open tabs
+    if (customData.action === 'retract_notification' && customData.tagId) {
+      const targetTag = `elevate-${customData.tagId}`;
+      event.waitUntil(
+        Promise.all([
+          self.registration.getNotifications({ tag: targetTag }).then((list) => {
+            list.forEach((n) => n.close());
+          }),
+          self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+            for (const client of clientList) {
+              try {
+                client.postMessage({
+                  type: 'ELEVATE_PUSH_RETRACT',
+                  payload: {
+                    tagId: String(customData.tagId),
+                    announcementId: customData.announcementId ? String(customData.announcementId) : undefined,
+                  },
+                });
+              } catch {}
+            }
+          }),
+        ])
+      );
+      return;
+    }
+
     const title = fcmNotif.title || raw.title || customData.title || 'Elevate Updates';
     const body = fcmNotif.body || raw.body || customData.body || '';
     const link = (raw.fcmOptions && raw.fcmOptions.link) || fcmNotif.click_action || customData.url || '/';

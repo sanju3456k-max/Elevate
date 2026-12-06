@@ -961,16 +961,23 @@ export default {
       const body = (await request.json().catch(() => ({}))) as {
         title?: string;
         body?: string;
+        action?: "send" | "retract";
         topic?: string;
         topics?: string[];
         data?: Record<string, string>;
       };
-      if (!body.title || !body.body) {
+      const isRetract =
+        body.action === "retract" || body.data?.action === "retract_notification";
+      if (!isRetract && (!body.title || !body.body)) {
         return jsonResponse({ error: "title and body are required" }, 400, corsHeaders);
+      }
+      if (isRetract && !body.data?.tagId) {
+        return jsonResponse({ error: "data.tagId is required for retract" }, 400, corsHeaders);
       }
       const sent = await sendFcmTopicNotification(sa, {
         title: body.title,
         body: body.body,
+        action: isRetract ? "retract" : "send",
         topic: body.topic,
         topics: body.topics,
         data: body.data,

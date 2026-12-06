@@ -41,7 +41,7 @@ import {
   invalidateLocalCurriculumCache,
 } from '../lib/cloudflareApiClient';
 import { listenerManager } from '../lib/listenerManager';
-import { triggerAdminPushBroadcast } from '../lib/pushNotificationBridge';
+import { triggerAdminPushBroadcast, triggerAdminPushRetract } from '../lib/pushNotificationBridge';
 import { DEFAULT_HIGH_RES_BANNER } from '../components/lms/batches/BatchThumbnailPicker';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, arrayUnion } from 'firebase/firestore';
@@ -2062,7 +2062,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.dispatchEvent(new CustomEvent(NOTIFICATIONS_EVENT));
     } catch {}
 
+    let removedBatchId: string | undefined;
     setAnnouncements((prev) => {
+      const targetAnn = prev.find((a) => a.id === cleanId);
+      removedBatchId = targetAnn?.batchId;
       const next = prev.filter((a) => a.id !== cleanId);
       try {
         secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
@@ -2084,6 +2087,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDoc(doc(db, 'master_catalog', 'lms_announcements'), payload, { merge: true })
         .then(() => {
           console.log(`[LMS] Broadcast post ${cleanId} successfully deleted across all student clients.`);
+          triggerAdminPushRetract({
+            tagId: `notif-ann-${cleanId}`,
+            announcementId: cleanId,
+            batchId: removedBatchId,
+          }).catch(() => {});
         })
         .catch((err) => {
           console.warn('Failed to sync deleted announcement to Firestore:', err);
@@ -2092,6 +2100,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return next;
     });
     showSecurityToast('Broadcast post removed');
+  }, []);
+
+  useEffect(() => {
+    const onRetracted = (event: Event) => {
+      const detail = (event as CustomEvent<{ announcementId?: string; tagId?: string }>).detail;
+      const annId =
+        detail?.announcementId ||
+        (detail?.tagId?.startsWith('notif-ann-') ? detail.tagId.replace(/^notif-ann-/, '') : '');
+      if (!annId) return;
+      addLocalDeletedAnnouncementId(annId);
+      try {
+        dismissNotificationId(`notif-ann-${annId}`);
+      } catch {}
+      setAnnouncements((prev) => {
+        if (!prev.some((a) => a.id === annId)) return prev;
+        const next = prev.filter((a) => a.id !== annId);
+        try {
+          secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    };
+    window.addEventListener('elevate-announcement-retracted', onRetracted);
+    return () => window.removeEventListener('elevate-announcement-retracted', onRetracted);
   }, []);
 
   const addPersonalNote = (noteData: Omit<PersonalNote, 'id' | 'createdAt'>) => {

@@ -136,8 +136,9 @@ export async function subscribeTokenToTopics(
 export async function sendFcmTopicNotification(
   sa: ServiceAccountJson,
   payload: {
-    title: string;
-    body: string;
+    title?: string;
+    body?: string;
+    action?: "send" | "retract";
     topic?: string;
     topics?: string[];
     data?: Record<string, string>;
@@ -156,11 +157,14 @@ export async function sendFcmTopicNotification(
   ).slice(0, 25);
   if (cleanTopics.length === 0) cleanTopics.push("all_users");
 
-  const cleanTitle = String(payload.title).slice(0, 120);
-  const cleanBody = String(payload.body).slice(0, 300);
   const stringData = Object.fromEntries(
     Object.entries(payload.data || {}).map(([k, v]) => [String(k), String(v ?? "")])
   );
+  const isRetract =
+    payload.action === "retract" || stringData.action === "retract_notification";
+
+  const cleanTitle = String(payload.title || "").slice(0, 120);
+  const cleanBody = String(payload.body || "").slice(0, 300);
 
   const linkParams = new URLSearchParams();
   if (stringData.actionTab) linkParams.set("notifTab", stringData.actionTab);
@@ -176,6 +180,51 @@ export async function sendFcmTopicNotification(
   const accessToken = await getFcmAccessToken(sa);
   const results = await Promise.all(
     cleanTopics.map(async (targetTopic) => {
+      const messageBody = isRetract
+        ? {
+            topic: targetTopic,
+            data: { ...stringData, action: "retract_notification" },
+            android: {
+              priority: "HIGH",
+            },
+            webpush: {
+              headers: {
+                Urgency: "high",
+              },
+            },
+          }
+        : {
+            topic: targetTopic,
+            notification: {
+              title: cleanTitle,
+              body: cleanBody,
+            },
+            data: stringData,
+            android: {
+              priority: "HIGH",
+              notification: {
+                channel_id: "elevate_updates",
+                sound: "default",
+                ...(stringData.tagId ? { tag: `elevate-${stringData.tagId}` } : {}),
+              },
+            },
+            webpush: {
+              headers: {
+                Urgency: "high",
+              },
+              notification: {
+                title: cleanTitle,
+                body: cleanBody,
+                icon: "/icon-192.png",
+                badge: "/icon-192.png",
+                ...(stringData.tagId ? { tag: `elevate-${stringData.tagId}` } : {}),
+              },
+              fcm_options: {
+                link: webLink,
+              },
+            },
+          };
+
       const fcmRes = await fetch(
         `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`,
         {
@@ -184,39 +233,7 @@ export async function sendFcmTopicNotification(
             "Content-Type": "application/json",
             Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({
-            message: {
-              topic: targetTopic,
-              notification: {
-                title: cleanTitle,
-                body: cleanBody,
-              },
-              data: stringData,
-              android: {
-                priority: "HIGH",
-                notification: {
-                  channel_id: "elevate_updates",
-                  sound: "default",
-                  ...(stringData.tagId ? { tag: `elevate-${stringData.tagId}` } : {}),
-                },
-              },
-              webpush: {
-                headers: {
-                  Urgency: "high",
-                },
-                notification: {
-                  title: cleanTitle,
-                  body: cleanBody,
-                  icon: "/icon-192.png",
-                  badge: "/icon-192.png",
-                  ...(stringData.tagId ? { tag: `elevate-${stringData.tagId}` } : {}),
-                },
-                fcm_options: {
-                  link: webLink,
-                },
-              },
-            },
-          }),
+          body: JSON.stringify({ message: messageBody }),
         }
       );
       const result = await fcmRes.json().catch(() => ({}));

@@ -32,6 +32,41 @@ function getApiBase(): string {
   return Capacitor.isNativePlatform() ? PRODUCTION_API_ORIGIN : '';
 }
 
+function handleRetractPayload(tagId?: string, announcementId?: string): void {
+  if (typeof window === 'undefined') return;
+  const cleanTagId = String(tagId || '').trim();
+  const cleanAnnId = String(announcementId || '').trim();
+  if (cleanTagId) {
+    recordSeenPopupTagId(cleanTagId);
+    window.dispatchEvent(
+      new CustomEvent('elevate-inapp-notification-dismiss', { detail: { id: cleanTagId } })
+    );
+  }
+  if (cleanTagId || cleanAnnId) {
+    window.dispatchEvent(
+      new CustomEvent('elevate-announcement-retracted', {
+        detail: { tagId: cleanTagId, announcementId: cleanAnnId },
+      })
+    );
+  }
+  if (Capacitor.isNativePlatform() && cleanTagId) {
+    PushNotifications.getDeliveredNotifications()
+      .then((res) => {
+        const expectedTag = `elevate-${cleanTagId}`;
+        const matches = (res?.notifications || []).filter(
+          (n) =>
+            n?.tag === expectedTag ||
+            n?.data?.tagId === cleanTagId ||
+            (cleanAnnId && n?.data?.announcementId === cleanAnnId)
+        );
+        if (matches.length > 0) {
+          return PushNotifications.removeDeliveredNotifications({ notifications: matches });
+        }
+      })
+      .catch(() => {});
+  }
+}
+
 function recordSeenPopupTagId(tagId?: string): void {
   if (!tagId || typeof window === 'undefined') return;
   try {
@@ -185,7 +220,12 @@ export async function initNativePushNotifications(
 
         PushNotifications.addListener('pushNotificationReceived', (notification) => {
           try {
-            const tagId = notification?.data?.tagId;
+            const data = notification?.data || {};
+            if (data.action === 'retract_notification') {
+              handleRetractPayload(data.tagId, data.announcementId);
+              return;
+            }
+            const tagId = data.tagId;
             if (tagId) recordSeenPopupTagId(String(tagId));
             window.dispatchEvent(new CustomEvent('elevate-fcm-foreground', { detail: notification }));
           } catch {}
@@ -251,6 +291,8 @@ export async function initWebPushNotifications(
         latestWebTapCallback(event.data.payload || {});
       } else if (event.data?.type === 'ELEVATE_PUSH_SEEN' && event.data?.payload?.tagId) {
         recordSeenPopupTagId(String(event.data.payload.tagId));
+      } else if (event.data?.type === 'ELEVATE_PUSH_RETRACT' && event.data?.payload) {
+        handleRetractPayload(event.data.payload.tagId, event.data.payload.announcementId);
       } else if (event.data?.type === 'ELEVATE_PUSH_RECEIVED' && event.data?.payload) {
         window.dispatchEvent(new CustomEvent('elevate-fcm-foreground', { detail: event.data.payload }));
       }
@@ -287,7 +329,12 @@ export async function initWebPushNotifications(
 
       messagingMod.onMessage(messaging, (payload) => {
         try {
-          const tagId = (payload as any)?.data?.tagId;
+          const data = (payload as any)?.data || {};
+          if (data.action === 'retract_notification') {
+            handleRetractPayload(data.tagId, data.announcementId);
+            return;
+          }
+          const tagId = data.tagId;
           if (tagId) recordSeenPopupTagId(String(tagId));
           window.dispatchEvent(new CustomEvent('elevate-fcm-foreground', { detail: payload }));
         } catch {}
@@ -390,6 +437,60 @@ export async function triggerAdminPushBroadcast(payload: {
         topic: topics[0] || 'all_users',
         topics,
         data: payload.data || {},
+      }),
+    });
+  } catch {
+    // Non-blocking
+  }
+}
+
+/**
+ * Sends a silent FCM retraction message so student devices dismiss a deleted announcement/update
+ * from their OS notification tray and remove it from open app tabs immediately.
+ */
+export async function triggerAdminPushRetract(payload: {
+  tagId: string;
+  announcementId?: string;
+  batchId?: string;
+  batchIds?: string[];
+}): Promise<void> {
+  try {
+    const currentUser = auth.currentUser;
+    if (!currentUser || currentUser.isAnonymous || !payload.tagId) return;
+    const idToken = await currentUser.getIdToken().catch(() => null);
+    if (!idToken) return;
+
+    const rawBatchIds = Array.isArray(payload.batchIds) && payload.batchIds.length > 0
+      ? payload.batchIds
+      : payload.batchId
+      ? [payload.batchId]
+      : [];
+
+    const topics = rawBatchIds.length > 0
+      ? Array.from(
+          new Set(
+            rawBatchIds
+              .filter((id) => typeof id === 'string' && id.trim().length > 0)
+              .map((id) => `batch_${id.trim().replace(/[^a-zA-Z0-9-_.~%]/g, '_')}`)
+          )
+        )
+      : ['all_users'];
+
+    await fetch(`${getApiBase()}/api/push/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        action: 'retract',
+        topic: topics[0] || 'all_users',
+        topics,
+        data: {
+          action: 'retract_notification',
+          tagId: payload.tagId,
+          ...(payload.announcementId ? { announcementId: payload.announcementId } : {}),
+        },
       }),
     });
   } catch {
