@@ -1216,6 +1216,7 @@ export function mapLecturesSnapshot(batchId: string, lecturesSnap: any): Lecture
       notes: data.notes || [],
       milestones: data.milestones || [],
       faculty: data.faculty,
+      ...(data.sourceLiveClassId ? { sourceLiveClassId: data.sourceLiveClassId } : {}),
       createdAt: data.createdAt || new Date().toISOString(),
     });
   });
