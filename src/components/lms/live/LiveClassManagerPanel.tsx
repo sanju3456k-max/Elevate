@@ -224,7 +224,7 @@ export const LiveClassManagerPanel: React.FC<{
     setIsStartingLive(true);
     const res = await startLiveClass({
       title: liveTitleInput.trim(),
-      description: liveDescInput.trim() || 'Interactive Live Class Session',
+      description: liveDescInput.trim(),
       youtubeUrl: liveUrlInput.trim(),
       batchIds: liveTargetBatchIds,
       instructorName: liveInstructorInput.trim() || 'Elevate Labs Faculty',

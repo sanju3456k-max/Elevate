@@ -2280,7 +2280,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
         onTouchStart={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
         onTouchEnd={(e) => e.stopPropagation()}
-        className={`absolute ${positionClass} bg-zinc-900/90 backdrop-blur-2xl rounded-2xl border border-white/15 p-2 sm:p-2.5 ${popupSizeClass} flex flex-col z-50 animate-in fade-in zoom-in-95 text-white select-none shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden`}
+        className={`absolute ${positionClass} bg-black/45 backdrop-blur-md rounded-2xl border border-white/15 p-2 sm:p-2.5 ${popupSizeClass} flex flex-col z-50 animate-in fade-in zoom-in-95 text-white select-none shadow-[0_8px_32px_rgba(0,0,0,0.45)] overflow-hidden [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]`}
       >
         {/* MAIN VIEW (YouTube Frosted Card: Playback speed & Quality) */}
         {optionsView === 'main' && (
@@ -2776,11 +2776,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   lastTouchHandledTimeRef.current = Date.now();
                   onMinimize();
                 }}
-                className={`${
-                  isMobilePlayerUi
-                    ? 'w-9 h-9 bg-black/45 hover:bg-black/70 backdrop-blur-sm'
-                    : 'w-9 h-9 bg-black/60 hover:bg-black/80 backdrop-blur-md'
-                } rounded-full active:scale-95 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-none select-none shrink-0`}
+                className="w-8 h-8 sm:w-9 sm:h-9 bg-transparent hover:bg-white/15 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] rounded-full active:scale-95 text-white flex items-center justify-center transition border-none outline-none cursor-pointer shadow-none select-none shrink-0"
                 title="Minimize to MiniPlayer"
                 aria-label="Minimize to MiniPlayer"
               >
@@ -2795,23 +2791,100 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             )}
           </div>
 
-          {/* Mobile Portrait Only Top-Right Live Utilities */}
-          {useMobilePortraitUi && isLive && (
+          {/* Mobile Portrait Only Top-Right Utilities (CC & Settings for VOD; PiP & Chat for Live) */}
+          {useMobilePortraitUi && (
             <div
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
-              className={`flex items-center gap-1.5 shrink-0 ${
+              className={`flex items-center gap-1 shrink-0 ${
                 !is2xSpeedActive && !seekFeedback && (isControlsVisible || optionsMenuOpen) ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
-              {!isNativeAndroid() && !isMini && !isFullscreen && (
+              {!isLive && (
+                <button
+                  type="button"
+                  style={{ touchAction: 'manipulation' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (Date.now() - lastTouchHandledTimeRef.current < 900) {
+                      return;
+                    }
+                    toggleCaptions();
+                    showControlsForDuration(5000);
+                  }}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    lastTouchHandledTimeRef.current = Date.now();
+                  }}
+                  onTouchEnd={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    lastTouchHandledTimeRef.current = Date.now();
+                    toggleCaptions();
+                    showControlsForDuration(5000);
+                  }}
+                  className={`relative w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none bg-transparent hover:bg-white/15 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
+                    captionsEnabled ? 'text-white' : 'text-white/90'
+                  }`}
+                  title={captionsEnabled ? 'Turn off captions (c)' : 'Turn on captions (c)'}
+                  aria-label={captionsEnabled ? 'Turn off captions' : 'Turn on captions'}
+                  aria-pressed={captionsEnabled}
+                >
+                  <span className="tracking-tighter font-mono text-[11px] leading-none">CC</span>
+                  {captionsEnabled && (
+                    <span className="absolute bottom-1 left-2 right-2 h-[2px] rounded-full bg-red-500" />
+                  )}
+                </button>
+              )}
+
+              {!isLive && (
+                <div className="relative" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    style={{ touchAction: 'manipulation' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (Date.now() - lastTouchHandledTimeRef.current < 900) {
+                        return;
+                      }
+                      setOptionsMenuOpen((prev) => !prev);
+                      setOptionsView('main');
+                    }}
+                    onTouchStart={(e) => {
+                      e.stopPropagation();
+                      lastTouchHandledTimeRef.current = Date.now();
+                    }}
+                    onTouchEnd={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      lastTouchHandledTimeRef.current = Date.now();
+                      setOptionsMenuOpen((prev) => !prev);
+                      setOptionsView('main');
+                    }}
+                    className={`w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
+                      optionsMenuOpen
+                        ? 'bg-white/20 text-white'
+                        : 'bg-transparent hover:bg-white/15 text-white/95'
+                    }`}
+                    title="Options (Quality & Speed)"
+                    aria-label="Player settings (Quality and Speed)"
+                    aria-expanded={optionsMenuOpen}
+                  >
+                    <Settings className="w-[18px] h-[18px]" aria-hidden="true" />
+                  </button>
+
+                  {renderOptionsMenuPopup('top-10 right-0')}
+                </div>
+              )}
+
+              {isLive && !isNativeAndroid() && !isMini && !isFullscreen && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleToggleWebPip();
                   }}
-                  className="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white border-none transition outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm"
+                  className="w-8 h-8 rounded-full bg-transparent hover:bg-white/15 text-white border-none transition outline-none cursor-pointer flex items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                   title="Floating Picture-in-Picture"
                   aria-label="Floating Picture-in-Picture"
                 >
@@ -2819,17 +2892,17 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                 </button>
               )}
 
-              {isFullscreen && onToggleChat && (
+              {isLive && isFullscreen && onToggleChat && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onToggleChat();
                   }}
-                  className={`w-9 h-9 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm ${
+                  className={`w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
                     isChatOpen
-                      ? 'bg-white/25 text-white'
-                      : 'bg-black/45 hover:bg-black/70 text-white'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-transparent hover:bg-white/15 text-white'
                   }`}
                   title={isChatOpen ? 'Hide Live Chat' : 'Show Live Chat'}
                   aria-label={isChatOpen ? 'Hide Live Chat' : 'Show Live Chat'}
@@ -2896,16 +2969,20 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               }}
               className={`${
                 isMobilePlayerUi
-                  ? 'w-14 h-14 bg-black/50 hover:bg-black/65 backdrop-blur-sm'
-                  : 'w-16 h-16 sm:w-20 sm:h-20 bg-zinc-950/90 hover:bg-zinc-950'
-              } rounded-full text-white flex items-center justify-center border-none outline-none hover:scale-105 active:scale-95 transition-all duration-150 cursor-pointer pointer-events-auto shadow-none select-none`}
+                  ? 'w-[60px] h-[60px]'
+                  : 'w-[60px] h-[60px] sm:w-[64px] sm:h-[64px]'
+              } bg-black/60 hover:bg-black/75 backdrop-blur-md rounded-full text-white flex items-center justify-center border-none outline-none active:scale-95 transition-all duration-150 cursor-pointer pointer-events-auto shadow-none select-none`}
               title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
               aria-label={isPlaying ? 'Pause video' : 'Play video'}
             >
               {isPlaying ? (
-                <Pause className={`${isMobilePlayerUi ? 'w-6 h-6' : 'w-7 h-7 sm:w-8 sm:h-8'} fill-current`} aria-hidden="true" />
+                <svg className={`${isMobilePlayerUi ? 'w-11 h-11' : 'w-11 h-11 sm:w-12 sm:h-12'} fill-current`} viewBox="0 0 36 36" aria-hidden="true">
+                  <path d="M 12,26 16,26 16,10 12,10 z M 20,26 24,26 24,10 20,10 z" />
+                </svg>
               ) : (
-                <Play className={`${isMobilePlayerUi ? 'w-6 h-6 ml-0.5' : 'w-7 h-7 sm:w-8 sm:h-8 ml-1'} fill-current`} aria-hidden="true" />
+                <svg className={`${isMobilePlayerUi ? 'w-11 h-11' : 'w-11 h-11 sm:w-12 sm:h-12'} fill-current`} viewBox="0 0 36 36" aria-hidden="true">
+                  <path d="M 12,26 25,18 12,10 z" />
+                </svg>
               )}
             </button>
         </div>
@@ -3009,7 +3086,7 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
             </div>
           )}
 
-          {/* Mobile Bottom Row: Left Time Pill & Right Fullscreen Circle */}
+          {/* Mobile Bottom Row: Left Transparent Time Count & Right Fullscreen (CC & Settings are top-right in portrait) */}
           <div
             className={`relative z-20 px-3 ${isLive ? 'pb-3' : 'pb-3.5'} flex items-center justify-between gap-2 text-white`}
           >
@@ -3019,25 +3096,25 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
               <div
                 onClick={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
-                className={`inline-flex items-center px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-sm border-none text-[11px] font-semibold tabular-nums text-white select-none cursor-default whitespace-nowrap ${
+                className={`inline-flex items-center px-1 py-0.5 bg-transparent border-none text-[11.5px] font-semibold tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] select-none cursor-default whitespace-nowrap ${
                   !isInNativePip && !is2xSpeedActive && !seekFeedback && (isControlsVisible || optionsMenuOpen) ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
                 <span>{formatDuration(currentTime)}</span>
-                <span className="mx-1 text-white/60">/</span>
+                <span className="mx-1 text-white/65">/</span>
                 <span className="text-white/85">{formatDuration(duration)}</span>
               </div>
             )}
 
-            {/* Mobile Bottom-Right Cluster: CC, Settings (to left of Fullscreen) & Fullscreen */}
+            {/* Mobile Bottom-Right Cluster: Only Fullscreen in Portrait; CC & Settings shown here only in Landscape/Fullscreen */}
             <div
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
-              className={`flex items-center gap-1.5 shrink-0 ${
+              className={`flex items-center gap-1 shrink-0 ${
                 !isInNativePip && !is2xSpeedActive && !seekFeedback && (isControlsVisible || optionsMenuOpen) ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
-              {!isLive && (
+              {!isLive && !useMobilePortraitUi && (
                 <button
                   type="button"
                   style={{ touchAction: 'manipulation' }}
@@ -3060,20 +3137,21 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     toggleCaptions();
                     showControlsForDuration(5000);
                   }}
-                  className={`w-9 h-9 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none backdrop-blur-sm ${
-                    captionsEnabled
-                      ? 'bg-white text-black'
-                      : 'bg-black/50 hover:bg-black/70 text-white'
+                  className={`relative w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none bg-transparent hover:bg-white/15 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
+                    captionsEnabled ? 'text-white' : 'text-white/90'
                   }`}
                   title={captionsEnabled ? 'Turn off captions (c)' : 'Turn on captions (c)'}
                   aria-label={captionsEnabled ? 'Turn off captions' : 'Turn on captions'}
                   aria-pressed={captionsEnabled}
                 >
                   <span className="tracking-tighter font-mono text-[11px] leading-none">CC</span>
+                  {captionsEnabled && (
+                    <span className="absolute bottom-1 left-2 right-2 h-[2px] rounded-full bg-red-500" />
+                  )}
                 </button>
               )}
 
-              {!isLive && (
+              {!isLive && !useMobilePortraitUi && (
                 <div className="relative" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
@@ -3097,16 +3175,16 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                       setOptionsMenuOpen((prev) => !prev);
                       setOptionsView('main');
                     }}
-                    className={`w-9 h-9 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center backdrop-blur-sm ${
+                    className={`w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
                       optionsMenuOpen
-                        ? 'bg-white/25 text-white'
-                        : 'bg-black/50 hover:bg-black/70 text-white'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-transparent hover:bg-white/15 text-white/95'
                     }`}
                     title="Options (Quality & Speed)"
                     aria-label="Player settings (Quality and Speed)"
                     aria-expanded={optionsMenuOpen}
                   >
-                    <Settings className="w-4 h-4" aria-hidden="true" />
+                    <Settings className="w-[18px] h-[18px]" aria-hidden="true" />
                   </button>
 
                   {renderOptionsMenuPopup('bottom-10 -right-10')}
@@ -3148,14 +3226,14 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   toggleFullscreen();
                   showControlsForDuration(5000);
                 }}
-                className="w-9 h-9 rounded-full bg-black/50 hover:bg-black/70 active:scale-95 text-white border-none backdrop-blur-sm transition outline-none cursor-pointer flex items-center justify-center select-none"
+                className="w-8 h-8 rounded-full bg-transparent hover:bg-white/15 active:scale-95 text-white border-none transition outline-none cursor-pointer flex items-center justify-center select-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                 title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
                 aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
               >
                 {isFullscreen ? (
-                  <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                  <Minimize2 className="w-[18px] h-[18px]" aria-hidden="true" />
                 ) : (
-                  <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                  <Maximize2 className="w-[18px] h-[18px]" aria-hidden="true" />
                 )}
               </button>
             </div>
@@ -3483,18 +3561,20 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     togglePlay();
                     showControlsForDuration(5000);
                   }}
-                  className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 active:scale-95 backdrop-blur-md border-none text-white flex items-center justify-center transition outline-none cursor-pointer select-none shadow-sm"
+                  className="w-10 h-10 rounded-full bg-transparent hover:bg-white/15 active:scale-95 border-none text-white flex items-center justify-center transition outline-none cursor-pointer select-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                   title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
                   aria-label={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
                 >
                   {isPlaying ? <Pause className="w-4.5 h-4.5 fill-current" /> : <Play className="w-4.5 h-4.5 fill-current ml-0.5" />}
                 </button>
 
-                {/* Volume Frosted Pill (Click to expand inline slider) */}
+                {/* Volume Transparent Pill (Click to expand inline slider) */}
                 <div
                   onClick={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="h-10 rounded-full bg-black/55 hover:bg-black/70 backdrop-blur-md border-none flex items-center transition px-1 shadow-sm"
+                  className={`h-10 rounded-full border-none flex items-center transition px-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
+                    isVolumeSliderOpen ? 'bg-transparent' : 'bg-transparent hover:bg-white/15'
+                  }`}
                 >
                   <button
                     type="button"
@@ -3544,23 +3624,23 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                   )}
                 </div>
 
-                {/* Timestamp Frosted Pill */}
+                {/* Timestamp Transparent Display */}
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="h-10 px-3.5 rounded-full bg-black/55 backdrop-blur-md border-none flex items-center text-xs font-semibold tabular-nums text-white select-none cursor-default whitespace-nowrap shadow-sm"
+                  className="h-10 px-2 rounded-full bg-transparent border-none flex items-center text-xs font-semibold tabular-nums text-white select-none cursor-default whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                 >
                   <span>{formatDuration(currentTime)}</span>
-                  <span className="mx-1 text-white/55">/</span>
+                  <span className="mx-1 text-white/65">/</span>
                   <span className="text-white/90">{formatDuration(duration)}</span>
                 </div>
               </div>
             )}
 
-            {/* Right Frosted Capsule Pill: CC, Settings (with HD badge), Live PiP/Chat & Fullscreen */}
+            {/* Right Transparent Controls Cluster: CC, Settings (with HD badge), Live PiP/Chat & Fullscreen */}
             <div
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
-              className="h-10 px-1.5 rounded-full bg-black/55 backdrop-blur-md border-none flex items-center gap-0.5 shadow-sm"
+              className="h-10 px-1 rounded-full bg-transparent border-none flex items-center gap-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
             >
               {!isLive && (
                 <button
@@ -3570,16 +3650,17 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                     e.stopPropagation();
                     toggleCaptions();
                   }}
-                  className={`w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none ${
-                    captionsEnabled
-                      ? 'bg-white text-black'
-                      : 'hover:bg-white/15 text-white/95 hover:text-white'
+                  className={`relative w-8 h-8 rounded-full transition border-none outline-none cursor-pointer flex items-center justify-center font-bold text-xs select-none bg-transparent hover:bg-white/15 ${
+                    captionsEnabled ? 'text-white' : 'text-white/95 hover:text-white'
                   }`}
                   title={captionsEnabled ? 'Turn off captions (c)' : 'Turn on captions (c)'}
                   aria-label={captionsEnabled ? 'Turn off captions' : 'Turn on captions'}
                   aria-pressed={captionsEnabled}
                 >
                   <span className="tracking-tighter font-mono text-[11px] leading-none">CC</span>
+                  {captionsEnabled && (
+                    <span className="absolute bottom-1 left-2 right-2 h-[2px] rounded-full bg-red-500" />
+                  )}
                 </button>
               )}
 

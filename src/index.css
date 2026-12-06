@@ -252,12 +252,12 @@
     }
 
     #global-persistent-player-host.is-expanded {
-      grid-template-rows: max-content minmax(0, 1fr) !important;
+      grid-template-rows: max-content minmax(max-content, 1fr) !important;
       overflow-y: auto !important;
       overscroll-behavior-y: contain !important;
       padding-left: max(1.5rem, calc((100% - 1720px) / 2)) !important;
       padding-right: max(1.5rem, calc((100% - 1720px) / 2)) !important;
-      padding-bottom: max(5rem, calc(3.5rem + env(safe-area-inset-bottom, 0px))) !important;
+      padding-bottom: 0 !important;
     }
   }
 

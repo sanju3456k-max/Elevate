@@ -15,12 +15,8 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
   const [isVisible, setIsVisible] = useState<boolean>(true);
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
-  const hasRunRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (hasRunRef.current) return;
-    hasRunRef.current = true;
-
     // Synchronize status bar theme-color directly with the app launch theme (#e5e9f0 light / #0b0c10 dark)
     const isDark = typeof document !== 'undefined' && (
       document.documentElement.classList.contains('dark') ||

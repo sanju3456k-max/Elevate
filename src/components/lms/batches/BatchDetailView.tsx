@@ -1984,7 +1984,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                     <div
                       key={lec.id}
                       onClick={() => goToLectureView(lec.id)}
-                      className={`group cursor-pointer bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors p-2.5 sm:p-3.5 rounded-2xl flex flex-row items-center justify-between gap-3 sm:gap-4 relative ${lecIdx >= 8 ? 'virtual-item-render' : ''}`}
+                      className={`group cursor-pointer bg-transparent hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] transition-colors p-2.5 sm:p-3.5 rounded-2xl flex flex-row items-center justify-between gap-3 sm:gap-4 relative ${lecIdx >= 8 ? 'virtual-item-render' : ''}`}
                     >
                       <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                         {/* 16:9 Thumbnail with Rounded-xl */}
@@ -2046,9 +2046,11 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                           <h4 className="text-sm sm:text-[14.5px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition break-words leading-snug">
                             {lec.title}
                           </h4>
-                          <p className="hidden sm:block text-[11px] text-slate-700 dark:text-zinc-300 font-medium line-clamp-1 mt-0.5">
-                            {lec.description || 'Watch concept masterclass with bookmarkable milestones.'}
-                          </p>
+                          {lec.description && (
+                            <p className="hidden sm:block text-[11px] text-slate-700 dark:text-zinc-300 font-medium line-clamp-1 mt-0.5">
+                              {lec.description}
+                            </p>
+                          )}
                           <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-700 dark:text-zinc-300 font-medium tabular-nums mt-1">
                             <span className="truncate">
                               {lec.pdfNotes?.length || 0} Attached Notes
@@ -2401,9 +2403,13 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
             setEditingLecture(null);
           }}
           onSave={({ title, description, videoUrl, durationMinutes, isFreePreview, pdfNoteTitle, pdfNoteUrl, thumbnailUrl }) => {
-            const rawYtId = extractYouTubeId(videoUrl) || videoUrl;
-            const obfuscated = obfuscateVideoKey(rawYtId);
-            const resolvedThumb = thumbnailUrl || (rawYtId ? `https://i.ytimg.com/vi/${rawYtId}/hqdefault.jpg` : '/assets/default-course-banner.png');
+            const parsedYtId = extractYouTubeId(videoUrl);
+            const obfuscated = parsedYtId
+              ? obfuscateVideoKey(parsedYtId)
+              : (editingLecture?.encryptedVideoId || obfuscateVideoKey(videoUrl));
+            const resolvedThumb = parsedYtId
+              ? (thumbnailUrl || `https://i.ytimg.com/vi/${parsedYtId}/hqdefault.jpg`)
+              : (editingLecture?.thumbnailUrl || thumbnailUrl || '/assets/default-course-banner.png');
             const notes: PdfNote[] = pdfNoteTitle && pdfNoteUrl ? [{
               id: `pdf_${Date.now()}`,
               title: pdfNoteTitle,
@@ -2589,7 +2595,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
               type="button"
               id="video-player-collapse-btn"
               onClick={handleExitLectureView}
-              className="absolute top-2.5 left-2.5 z-30 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 active:scale-95 text-white flex items-center justify-center backdrop-blur-md transition border-none cursor-pointer shadow-md select-none"
+              className="absolute top-2.5 left-2.5 z-30 w-8 h-8 rounded-full bg-transparent hover:bg-white/15 active:scale-95 text-white flex items-center justify-center transition border-none cursor-pointer shadow-none select-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
               title="Minimize to bottom strip"
               aria-label="Collapse video"
             >

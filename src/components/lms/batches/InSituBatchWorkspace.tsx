@@ -204,7 +204,7 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
       subjectId: 'sub_math_01',
       chapterId: newLectureChapterId || batchChapters[0]?.id || 'chap_default',
       title: newLectureTitle.trim(),
-      description: 'Comprehensive coaching lecture with problem solving and notes.',
+      description: '',
       durationMinutes: Number(newLectureDuration) || 45,
       videoSourceType: 'youtube',
       encryptedVideoId: encryptedKey,
@@ -864,9 +864,7 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
               subjectId: 'sub_math_01',
               chapterId: targetChap,
               title: item.title || `Lecture ${baseOrder}`,
-              description: item.channelTitle
-                ? `Cloaked coaching lecture from ${item.channelTitle}`
-                : 'Comprehensive coaching lecture with problem solving and notes.',
+              description: '',
               durationMinutes: item.durationSeconds > 0 ? Math.max(1, Math.round(item.durationSeconds / 60)) : 45,
               videoSourceType: 'youtube',
               encryptedVideoId: obfuscateVideoKey(item.videoId),

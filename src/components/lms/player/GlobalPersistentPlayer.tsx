@@ -468,7 +468,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
       {/* Mobile & Tablet Status Bar Background Guard (Ensures seamless plain top area) */}
       {!isMinimized && !isInNativePip && (
         <div
-          className={`fixed top-0 inset-x-0 h-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] bg-[#e5e9f0] dark:bg-[#0b0c10] z-50 pointer-events-none transition-colors ${
+          className={`fixed top-0 inset-x-0 h-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] bg-white dark:bg-[#0b0c10] z-50 pointer-events-none transition-colors ${
             isNativeAndroid() ? 'block' : 'md:hidden'
           }`}
         />
@@ -492,13 +492,8 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 isNativeAndroid()
                   ? 'top-0 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)]'
                   : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[3.875rem] md:h-[calc(100dvh-3.875rem)] pt-0 md:pt-4'
-              } z-[48] bg-[#e5e9f0] dark:bg-[#0b0c10] flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[max-content_minmax(0,1fr)] lg:gap-6 xl:gap-8 items-start overflow-hidden lg:overflow-y-auto px-0 lg:px-8 xl:px-10 pb-0 overscroll-contain select-text`
+              } z-[48] bg-white dark:bg-[#0b0c10] flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[max-content_minmax(max-content,1fr)] lg:gap-6 xl:gap-8 items-start overflow-hidden lg:overflow-y-auto px-0 lg:px-8 xl:px-10 pb-0 overscroll-contain select-text`
         }
-      style={
-        !isMinimized && !isInNativePip
-          ? { gridTemplateRows: 'max-content minmax(0, 1fr)' }
-          : undefined
-      }
       onClick={isMinimized && !isInNativePip ? handleExpand : undefined}
     >
       {/* 1. THE PERSISTENT VIDEO PLAYER FRAME (NEVER UNMOUNTS — GPU FLIP & SWIPE MORPH TARGET) */}
@@ -720,48 +715,35 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
       {/* 3. In Expanded View: Mobile Scrollable Body / Desktop Grid Placement */}
       {!isMinimized && !isInNativePip && (
         <div 
-          className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain lg:overflow-visible lg:contents space-y-4 lg:space-y-0 px-3.5 sm:px-6 lg:px-0 py-3 lg:py-0 pb-20 sm:pb-24 lg:pb-0"
+          className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain lg:overflow-visible lg:contents space-y-4 lg:space-y-0 px-3.5 sm:px-6 lg:px-0 pt-0 pb-[max(1rem,env(safe-area-inset-bottom,0px))] lg:py-0"
           style={{ overscrollBehavior: 'contain', overscrollBehaviorY: 'contain' }}
         >
           {/* Main/Left Column: Title, Badges & Overview */}
           <div
             ref={morph.sheetRef}
-            className="space-y-3.5 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-2 w-full min-w-0 pt-1 lg:pt-1.5 pb-0 lg:pb-20"
+            className="space-y-3.5 lg:col-span-7 xl:col-span-8 lg:col-start-1 lg:row-start-2 w-full min-w-0 lg:pr-1 pt-4 lg:pt-1.5 pb-0 lg:pb-8"
           >
-            {/* Title & Actions row */}
+            {/* Title row */}
             <div className="space-y-2.5 pt-1 sm:pt-2">
-              <div className="flex items-start justify-between gap-3">
-                <h1 className="text-lg sm:text-xl md:text-2xl font-bold text-slate-900 dark:text-zinc-100 leading-snug tracking-tight break-words flex-1 min-w-0">
-                  {activeLectureTitle}
-                </h1>
-                {/* Desktop Minimize to PiP button */}
-                <button
-                  type="button"
-                  id="desktop-minimize-pip-btn"
-                  onClick={handleMinimize}
-                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#1e2024] hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 text-xs font-semibold border-0 shadow-xs cursor-pointer transition active:scale-95 shrink-0"
-                  title="Minimize video to PiP miniplayer"
-                >
-                  <ChevronDown className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                  <span>Minimize</span>
-                </button>
-              </div>
+              <h1 className="text-lg sm:text-xl md:text-2xl font-bold text-slate-900 dark:text-zinc-100 leading-snug tracking-tight break-words min-w-0">
+                {activeLectureTitle}
+              </h1>
 
               {/* Badges: Chapter/Folder, Lecture Position (Out of), and Duration (Timeline) */}
               <div className="flex flex-wrap items-center justify-between gap-3 pb-1 border-0">
                 <div className="flex items-center flex-wrap gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#1e2024] text-[#0b57d0] dark:text-[#a8c7fa] text-xs font-bold border-0 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)]" title={activeChapter ? `Chapter: ${activeFolderTitle}` : `Batch: ${activeFolderTitle}`}>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100/90 dark:bg-[#1e2024] text-[#0b57d0] dark:text-[#a8c7fa] text-xs font-bold border-0" title={activeChapter ? `Chapter: ${activeFolderTitle}` : `Batch: ${activeFolderTitle}`}>
                     {activeChapter ? <Folder className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
                     <span className="truncate max-w-[240px]">{activeFolderTitle}</span>
                   </span>
                   {chapterLectures.length > 0 && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white dark:bg-[#1e2024] text-slate-600 dark:text-zinc-400 text-xs font-medium border-0 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)]">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-[#1e2024] text-slate-600 dark:text-zinc-400 text-xs font-medium border-0">
                       <ListVideo className="w-3.5 h-3.5" />
                       <span>Lecture {Math.max(1, chapterLectures.findIndex(l => l.id === playback.lectureId) + 1)} of {chapterLectures.length}</span>
                     </span>
                   )}
                   {(totalDuration > 0 || Boolean(playback.durationMinutes)) && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white dark:bg-[#1e2024] text-slate-700 dark:text-zinc-300 text-xs font-semibold border-0 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)]">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-[#1e2024] text-slate-700 dark:text-zinc-300 text-xs font-semibold border-0">
                       <Clock className="w-3.5 h-3.5" />
                       <span>
                         {totalDuration > 0
@@ -774,9 +756,9 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
               </div>
             </div>
 
-            {/* YouTube-style Description Card (Shown only when description or milestones exist) */}
+            {/* YouTube-style Description Section (Plain flat surface on white) */}
             {(Boolean(activeLectureDescription) || (playback.milestones && playback.milestones.length > 0)) && (
-            <div className="bg-white dark:bg-[#1e2024] rounded-2xl sm:rounded-3xl p-4 sm:p-5 space-y-3 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] w-full min-w-0">
+            <div className="bg-slate-50/90 dark:bg-[#1e2024] rounded-2xl p-4 sm:p-5 space-y-3 border-0 w-full min-w-0">
               <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-zinc-400">
                 <span className="uppercase tracking-wider text-[11px] font-bold">Lecture Overview</span>
                 <span className="text-[11px] font-medium opacity-80 truncate max-w-[220px]">{activeBatchTitle}</span>
@@ -811,15 +793,16 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             )}
           </div>
 
-          {/* Right/Secondary Column (More in this Chapter + Lecture Notes) */}
+          {/* Right/Secondary Column (More in this Chapter) */}
           <div
             ref={morph.secondarySheetRef}
-            className="space-y-4 sm:space-y-5 lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9 lg:row-start-1 lg:row-span-2 w-full min-w-0 pb-0 lg:pb-20"
+            className="lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9 lg:row-start-1 lg:row-span-2 w-full min-w-0 lg:relative lg:h-full lg:min-h-0"
           >
-          {/* YouTube-style Chapter Playlist Queue (Strictly scoped to current chapter folder within the same batch) */}
+            <div className="w-full min-w-0 lg:absolute lg:inset-0 lg:flex lg:flex-col lg:overflow-hidden">
+          {/* Plain White Chapter Playlist Queue (Batches folder video list style, scoped to current chapter folder) */}
           {chapterLectures.length > 0 && (
-            <div className="bg-white dark:bg-[#1e2024] rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 border-0 w-full min-w-0">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-zinc-800">
+            <div className="max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent pt-2 sm:pt-1 lg:pt-0 flex flex-col lg:flex-1 lg:min-h-0 w-full min-w-0">
+              <div className="max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent flex items-center justify-between -mx-3.5 px-3.5 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-2.5 py-2.5 lg:py-1 lg:pb-2.5 shrink-0">
                 <div className="flex items-center space-x-2 min-w-0">
                   <ListVideo className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                   <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
@@ -831,8 +814,8 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 </span>
               </div>
 
-              <div className="space-y-2 max-h-[380px] xl:max-h-[440px] overflow-y-auto pr-1">
-                {chapterLectures.map((lec) => {
+              <div className="space-y-1 bg-transparent pr-0.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1 pb-0 lg:pb-8">
+                {chapterLectures.map((lec, lecIdx) => {
                   const isCurrent = lec.id === playback.lectureId;
                   return (
                     <div
@@ -840,160 +823,88 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                       onClick={() => {
                         if (!isCurrent) switchLecture(lec);
                       }}
-                      className={`rounded-2xl overflow-hidden flex flex-row items-stretch p-0 border-0 transition cursor-pointer group relative min-w-0 ${
+                      className={`group cursor-pointer transition-colors p-2.5 sm:p-3 rounded-2xl flex flex-row items-center justify-between gap-3 sm:gap-3.5 relative min-w-0 ${
                         isCurrent
-                          ? 'bg-blue-50 dark:bg-blue-950/40 shadow-xs ring-1 ring-[#0b57d0]/30'
-                          : 'bg-slate-50 dark:bg-[#141619] hover:bg-slate-100 dark:hover:bg-[#25272c]'
+                          ? 'bg-blue-50/70 dark:bg-blue-950/30'
+                          : 'bg-transparent hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
                       }`}
                     >
-                      {/* Left: Responsive edge-to-edge video preview thumbnail */}
-                      <div className="relative w-32 sm:w-36 xl:w-40 aspect-video shrink-0 self-stretch overflow-hidden bg-black">
-                        <img
-                          src={getLectureThumbnailUrl(lec)}
-                          alt={lec.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          onError={(e) => {
-                            const target = e.currentTarget as HTMLImageElement;
-                            if (target.src.includes('i.ytimg.com')) {
-                              target.src = target.src.replace('i.ytimg.com', 'img.youtube.com');
-                            } else if (!target.src.includes('default-course-banner.png')) {
-                              target.src = '/assets/default-course-banner.png';
-                            }
-                          }}
-                        />
-                        {isCurrent ? (
-                          <div className="absolute inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center">
-                            <div className="w-6 h-6 rounded-full bg-[#0b57d0] text-white flex items-center justify-center shadow-md">
-                              <Play className="w-3 h-3 fill-current ml-0.5" />
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {/* 16:9 Thumbnail matching Batches folder style */}
+                        <div className="relative w-36 sm:w-40 aspect-video shrink-0 rounded-xl sm:rounded-2xl overflow-hidden bg-slate-900/10 dark:bg-black/30 shadow-xs">
+                          <img
+                            src={getLectureThumbnailUrl(lec)}
+                            alt={lec.title}
+                            loading={lecIdx >= 4 ? 'lazy' : 'eager'}
+                            decoding="async"
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              const target = e.currentTarget as HTMLImageElement;
+                              if (target.src.includes('i.ytimg.com')) {
+                                target.src = target.src.replace('i.ytimg.com', 'img.youtube.com');
+                              } else if (!target.src.includes('default-course-banner.png')) {
+                                target.src = '/assets/default-course-banner.png';
+                              }
+                            }}
+                          />
+                          {isCurrent ? (
+                            <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                              <div className="w-7 h-7 rounded-full bg-[#0b57d0] text-white flex items-center justify-center shadow-md">
+                                <Play className="w-3 h-3 fill-current ml-0.5" />
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-mono font-medium text-white">
-                            {(() => {
-                              const sec = lec.durationSeconds || watchProgress[lec.id]?.totalSeconds || 0;
-                              if (sec > 0) return formatDuration(sec);
-                              return lec.durationMinutes ? `${lec.durationMinutes}m` : '15m';
-                            })()}
-                          </span>
-                        )}
-                      </div>
+                          ) : (
+                            <>
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/80 tabular-nums text-[8.5px] sm:text-[9.5px] text-white font-bold shadow-xs">
+                                {(() => {
+                                  const sec = lec.durationSeconds || watchProgress[lec.id]?.totalSeconds || 0;
+                                  if (sec > 0) return formatDuration(sec);
+                                  return lec.durationMinutes ? `${lec.durationMinutes}:00` : '15:00';
+                                })()}
+                              </span>
+                              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition duration-200 bg-black/30">
+                                <div className="w-7 h-7 rounded-full bg-[#0b57d0] text-white flex items-center justify-center shadow-md">
+                                  <Play className="w-3 h-3 fill-current ml-0.5" />
+                                </div>
+                              </div>
+                            </>
+                          )}
+                        </div>
 
-                      {/* Right: Content & Metadata */}
-                      <div className="flex-1 min-w-0 p-2.5 sm:p-3 flex items-center justify-between gap-2">
-                        <div className="min-w-0 flex-1 space-y-0.5">
+                        {/* Lecture Meta & Title matching Batches folder style */}
+                        <div className="min-w-0 flex-1 py-0.5">
                           {isCurrent && (
-                            <span className="text-[10px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] tracking-wider uppercase block">
+                            <span className="text-[10px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] tracking-wider uppercase block mb-0.5">
                               Playing
                             </span>
                           )}
-                          <p
-                            className={`text-xs sm:text-[13px] font-bold truncate leading-snug ${
+                          <h4
+                            className={`text-sm sm:text-[14.5px] font-semibold transition break-words line-clamp-2 leading-snug ${
                               isCurrent
                                 ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
-                                : 'text-slate-900 dark:text-zinc-100 group-hover:text-[#0b57d0]'
+                                : 'text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa]'
                             }`}
                             title={lec.title}
                           >
                             {lec.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate leading-normal">
+                          </h4>
+                          <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium line-clamp-1 mt-0.5">
                             {lec.description || playback.batchTitle}
                           </p>
                         </div>
-                        {!isCurrent && (
-                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0b57d0] group-hover:translate-x-0.5 transition shrink-0" />
-                        )}
                       </div>
+
+                      {!isCurrent && (
+                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0b57d0] group-hover:translate-x-0.5 transition shrink-0" />
+                      )}
                     </div>
                   );
                 })}
               </div>
             </div>
           )}
-
-          {/* Lecture Notes Card (Bottom on Desktop) */}
-          <div className="bg-white dark:bg-[#1e2024] rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-4 border-0 w-full min-w-0">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-zinc-800">
-              <div className="flex items-center space-x-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-950/60 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 leading-tight truncate">
-                    Lecture Notes
-                  </h2>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
-                    Personal study notes & key takeaways
-                  </p>
-                </div>
-              </div>
-              {currentLectureNotes.length > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-[10px] font-bold text-slate-600 dark:text-zinc-400 shrink-0">
-                  {currentLectureNotes.length} saved
-                </span>
-              )}
             </div>
-
-            {/* Note input form */}
-            <form onSubmit={handleCreateNote} className="space-y-2">
-              <textarea
-                rows={3}
-                value={noteInputText}
-                onChange={(e) => setNoteInputText(e.target.value)}
-                placeholder="Write your study notes, formulas, or key concepts freely..."
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-zinc-800/60 border-0 text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 resize-none focus:outline-hidden focus:ring-1 focus:ring-[#0b57d0] transition"
-              />
-              <div className="flex items-center justify-end">
-                <button
-                  type="submit"
-                  disabled={!noteInputText.trim()}
-                  className="px-4 py-2 rounded-full bg-[#0b57d0] text-white text-xs font-bold border-none cursor-pointer disabled:opacity-50 flex items-center space-x-1.5 hover:bg-[#0842a0] active:scale-95 transition shrink-0 shadow-2xs"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Save Note</span>
-                </button>
-              </div>
-            </form>
-
-            {/* Saved Notes List */}
-            <div className="space-y-2 max-h-56 sm:max-h-64 overflow-y-auto pr-1">
-              {currentLectureNotes.length === 0 ? (
-                <div className="p-4 text-center rounded-2xl bg-slate-50 dark:bg-zinc-800/40 border-0 space-y-1">
-                  <p className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                    No notes saved yet
-                  </p>
-                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
-                    Write key concepts or formulas above to review them anytime.
-                  </p>
-                </div>
-              ) : (
-                currentLectureNotes.map((note) => (
-                  <div
-                    key={note.id}
-                    className="p-3 rounded-2xl bg-slate-50 dark:bg-zinc-800/60 border-0 flex items-start justify-between gap-2.5 transition hover:shadow-xs group"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs sm:text-[13px] text-[var(--md-sys-color-on-surface)] break-words leading-relaxed whitespace-pre-wrap">
-                        {note.text}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => deletePersonalNote(note.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/20 border-none bg-transparent cursor-pointer shrink-0 transition opacity-80 group-hover:opacity-100"
-                      title="Delete Note"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
         </div>
-
-        {/* Mobile/Tablet Bottom Scroll Clearance Buffer */}
-        <div className="h-6 sm:h-8 lg:hidden w-full shrink-0 pointer-events-none select-none" aria-hidden="true" />
       </div>
       )}
     </div>

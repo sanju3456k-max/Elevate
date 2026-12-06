@@ -262,7 +262,7 @@ export const BatchAdminStudio: React.FC = () => {
       subjectId: selectedSubjectId,
       chapterId: selectedChapterId,
       title: lectureTitle.trim(),
-      description: lectureDesc.trim() || 'Comprehensive coaching session with problem solving.',
+      description: lectureDesc.trim(),
       durationMinutes: Number(durationMinutes) || 45,
       videoSourceType: 'youtube',
       encryptedVideoId: encryptedKey,
@@ -1966,9 +1966,7 @@ export const BatchAdminStudio: React.FC = () => {
               subjectId: selectedSubjectId,
               chapterId: selectedChapterId,
               title: item.title || `Lecture ${baseOrder}`,
-              description: item.channelTitle
-                ? `Cloaked coaching lecture from ${item.channelTitle}`
-                : 'Comprehensive coaching session with problem solving.',
+              description: '',
               durationMinutes: item.durationSeconds > 0 ? Math.max(1, Math.round(item.durationSeconds / 60)) : 45,
               videoSourceType: 'youtube',
               encryptedVideoId: obfuscateVideoKey(item.videoId),

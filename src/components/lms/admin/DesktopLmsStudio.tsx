@@ -2913,9 +2913,10 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
                 type="button"
                 onClick={() => {
                   if (!lecTitle.trim() || !lecVideoUrl.trim()) return;
-                  const ytId = extractYouTubeId(lecVideoUrl.trim()) || 'WUvTyaaNkzM';
-                  const encKey = obfuscateVideoKey(ytId);
-                  const generatedThumb = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+                  const parsedYtId = extractYouTubeId(lecVideoUrl.trim());
+                  const fallbackYtId = parsedYtId || 'WUvTyaaNkzM';
+                  const encKey = obfuscateVideoKey(fallbackYtId);
+                  const generatedThumb = `https://i.ytimg.com/vi/${fallbackYtId}/hqdefault.jpg`;
 
                   if (entity.type === 'new_lecture') {
                     onAddLecture({
@@ -2929,16 +2930,19 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
                       milestones: lecMilestones,
                     });
                   } else if (entity.id) {
-                    onUpdateLecture(entity.id, {
+                    const updatePayload: Partial<Lecture> = {
                       title: lecTitle.trim(),
                       description: lecDesc.trim(),
-                      encryptedVideoId: encKey,
-                      thumbnailUrl: generatedThumb,
                       durationMinutes: lecDuration || 45,
                       chapterId: lecChapterId,
                       isFreePreview: lecIsFreePreview,
                       milestones: lecMilestones,
-                    });
+                    };
+                    if (parsedYtId) {
+                      updatePayload.encryptedVideoId = obfuscateVideoKey(parsedYtId);
+                      updatePayload.thumbnailUrl = `https://i.ytimg.com/vi/${parsedYtId}/hqdefault.jpg`;
+                    }
+                    onUpdateLecture(entity.id, updatePayload);
                   }
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs border-none cursor-pointer"

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import type { Lecture, PdfNote } from '../../../lms/types';
 import type { MathTest } from '../../../types';
-import { extractYouTubeId, obfuscateVideoKey, deobfuscateDocumentSource } from '../../../lms/security';
+import { extractYouTubeId, obfuscateVideoKey, deobfuscateVideoKey, deobfuscateDocumentSource } from '../../../lms/security';
 import { fetchVideoMetadata, extractYouTubeVideoId, type VideoMetadata } from '../../../lms/videoMetadataService';
 import { fetchDocumentMetadata } from '../../../lms/documentMetadataService';
 import { SyncedVideoPreviewCard } from './SyncedVideoPreviewCard';
@@ -274,14 +274,18 @@ export const AddOrEditVideoModal: React.FC<AddOrEditVideoModalProps> = ({
         if (initialData) {
           setTitle(initialData.title || '');
           setDescription(initialData.description || '');
-          setVideoUrl(initialData.encryptedVideoId || '');
+          const rawStoredKey = (initialData.encryptedVideoId || '').trim();
+          const isServerEncrypted = rawStoredKey.startsWith('enc_v2:');
+          const decodedVideoId = !isServerEncrypted && rawStoredKey ? deobfuscateVideoKey(rawStoredKey) : '';
+          const existingYtId = extractYouTubeVideoId(decodedVideoId || rawStoredKey);
+          setVideoUrl(existingYtId ? `https://youtu.be/${existingYtId}` : rawStoredKey);
           setDurationMinutes(initialData.durationMinutes || 30);
           setIsFreePreview(Boolean(initialData.isFreePreview));
           const firstNote = initialData.pdfNotes?.[0];
           setPdfNoteTitle(firstNote?.title || '');
           setPdfNoteUrl(deobfuscateDocumentSource(firstNote?.fileUrl || firstNote?.url || ''));
-          const existingYtId = extractYouTubeVideoId(initialData.encryptedVideoId || '');
           if (existingYtId) {
+            lastFetchedIdRef.current = existingYtId;
             fetchVideoMetadata(existingYtId).then((meta) => {
               if (meta) setVideoMeta(meta);
             }).catch(() => {});
