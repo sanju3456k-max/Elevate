@@ -1060,6 +1060,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         batch={b}
                         onSelect={() => handleSelectBatchItem(b.id)}
                         isEnrolled={isEnrolled(b.id)}
+                        isGuestAllowed={isGuestAllowedForBatch(b.id)}
                         belowFold={bIdx >= 4}
                       />
                     </div>
@@ -1341,10 +1342,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 };
 
 // Authentic Batch Card Component (Matches Activity & Performance / Test Card UI: rounded-3xl, border-0, default app buttons)
-const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: boolean; belowFold?: boolean }> = ({
+const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: boolean; isGuestAllowed?: boolean; belowFold?: boolean }> = ({
   batch,
   onSelect,
   isEnrolled,
+  isGuestAllowed = false,
   belowFold = false,
 }) => {
   return (
@@ -1379,7 +1381,7 @@ const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: bo
             <Lock className="w-3 h-3" />
             <span>Roster Only</span>
           </span>
-        ) : isGuestAllowedForBatch(batch.id) ? (
+        ) : isGuestAllowed ? (
           <span className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 px-2.5 py-1 rounded-full bg-emerald-600/95 text-white font-bold text-[9px] sm:text-[10px] uppercase tracking-wider flex items-center space-x-1 border-0 shadow-xs">
             <Sparkles className="w-3 h-3" />
             <span>Guest Pass</span>
