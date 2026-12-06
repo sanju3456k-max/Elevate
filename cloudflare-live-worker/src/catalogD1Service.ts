@@ -472,17 +472,70 @@ export async function getBatchCurriculumFromD1(
       }>();
 
     if (!row) return null;
-    const chapters = safeJsonParse<Record<string, unknown>[]>(row.chapters_json, []);
+    const rawChapters = safeJsonParse<Record<string, unknown>[]>(row.chapters_json, []);
     const rawLectures = safeJsonParse<Record<string, unknown>[]>(row.lectures_json, []);
+
+    const chapters = guestOnly
+      ? (Array.isArray(rawChapters) ? rawChapters : []).map((ch) => {
+          const notes = Array.isArray(ch?.pdfNotes) ? ch.pdfNotes : [];
+          return {
+            ...ch,
+            pdfNotes: notes.map((n: any) =>
+              n?.isFreePreview
+                ? n
+                : {
+                    id: n?.id,
+                    title: n?.title || "Study Notes",
+                    order: n?.order,
+                    isFreePreview: false,
+                    isLockedPreview: true,
+                    pdfUrl: "",
+                    driveFileId: "",
+                  }
+            ),
+          };
+        })
+      : Array.isArray(rawChapters)
+      ? rawChapters
+      : [];
+
     const lectures = guestOnly
-      ? (Array.isArray(rawLectures) ? rawLectures : []).filter((l) => Boolean(l && l.isFreePreview))
-      : Array.isArray(rawLectures) ? rawLectures : [];
+      ? (Array.isArray(rawLectures) ? rawLectures : []).map((l: any) =>
+          l?.isFreePreview
+            ? l
+            : {
+                id: l?.id,
+                batchId: l?.batchId,
+                chapterId: l?.chapterId,
+                title: l?.title || "Video Lecture",
+                durationMinutes: l?.durationMinutes,
+                durationSeconds: l?.durationSeconds,
+                order: l?.order,
+                isFreePreview: false,
+                isLockedPreview: true,
+                encryptedVideoId: "",
+                rawVideoId: "",
+                videoUrl: "",
+                pdfNotes: Array.isArray(l?.pdfNotes)
+                  ? l.pdfNotes.map((n: any) => ({
+                      id: n?.id,
+                      title: n?.title || "Notes",
+                      isFreePreview: false,
+                      isLockedPreview: true,
+                      pdfUrl: "",
+                    }))
+                  : [],
+              }
+        )
+      : Array.isArray(rawLectures)
+      ? rawLectures
+      : [];
 
     return {
       batchId: row.batch_id,
       workspaceId: row.workspace_id,
       curriculumRevision: Number(row.curriculum_revision || 1),
-      chapters: Array.isArray(chapters) ? chapters : [],
+      chapters,
       lectures,
       updatedAt: row.updated_at,
     };

@@ -420,9 +420,8 @@ export async function enrollStudentInFirestore(params: {
     });
 
     // Phase 2: Cloudflare D1 enrollment ledger (primary unlimited SQL ledger)
-    let syncedToD1 = false;
     if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
-      syncedToD1 = await cfUpsertEnrollment({
+      await cfUpsertEnrollment({
         ...enrollmentRecord,
         batchTitle,
         workspaceId: getActiveAppInstituteIdOrPrimary(),
@@ -430,7 +429,7 @@ export async function enrollStudentInFirestore(params: {
       }).catch(() => false);
     }
 
-    if (!syncedToD1) {
+    // Always dual-write to Firestore so firestore.rules (isEnrolledInBatch) & roster stay in sync
     // 1. Fast Global Index: /batch_enrollments/{batchId}__{studentEmailSafe}
     await setDoc(doc(db, 'batch_enrollments', enrollmentKey), firestoreData, { merge: true });
 
@@ -493,7 +492,6 @@ export async function enrollStudentInFirestore(params: {
       await setDoc(rosterRef, updatedRoster, { merge: true });
     } catch (rosterErr) {
       console.warn('Batch access roster update notice:', rosterErr);
-    }
     }
 
     // 3. Atomically increment batch student count in Firestore (Zero-Read atomic mutation)
@@ -701,13 +699,16 @@ export async function fetchStudentEnrollmentsFromFirestore(
   const cacheTimeKey = `${cacheKey}_time`;
   const now = Date.now();
 
-  // Tier 1: Fresh in-memory / Encrypted IndexedDB cache check (< 30 mins)
+  // Tier 1: Short-lived non-empty cache check (< 2 mins); never cache empty enrollments
   if (!options?.forceRefresh) {
     try {
       const cachedStr = secureStorage.getItem(cacheKey);
       const cacheTimeStr = secureStorage.getItem(cacheTimeKey);
-      if (cachedStr && cacheTimeStr && (now - Number(cacheTimeStr) < 30 * 60 * 1000)) {
-        return JSON.parse(cachedStr);
+      if (cachedStr && cacheTimeStr && (now - Number(cacheTimeStr) < 2 * 60 * 1000)) {
+        const parsed = JSON.parse(cachedStr);
+        if (Array.isArray(parsed?.batchIds) && parsed.batchIds.length > 0) {
+          return parsed;
+        }
       }
     } catch {}
   }

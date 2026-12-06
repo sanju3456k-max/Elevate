@@ -2114,7 +2114,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         status: 200,
         headers: {
           "Content-Type": "application/json",
-          "Cache-Control": "private, max-age=300",
+          "Cache-Control": "private, no-store",
           ...corsHeaders,
         },
       });
@@ -2583,17 +2583,42 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     if (batchCurriculumMatch && request.method === "GET") {
       const batchId = decodeURIComponent(batchCurriculumMatch[1]).trim().slice(0, 128);
       if (!batchId) return jsonResponse({ error: "Invalid batchId." }, 400, corsHeaders);
-      const guestOnly = url.searchParams.get("guestOnly") === "1";
+      const requestedGuestOnly = url.searchParams.get("guestOnly") === "1";
+      let effectiveGuestOnly = requestedGuestOnly;
+      if (!requestedGuestOnly) {
+        const auth = await authenticateRequest();
+        if (!auth) {
+          effectiveGuestOnly = true;
+        } else {
+          const isAdmin = await isAuthorizedWorkspaceAdmin({
+            user: auth.user,
+            role: auth.role,
+            token: auth.token,
+            projectId,
+            db: env.ELEVATE_DB,
+          });
+          if (!isAdmin) {
+            const enr = await getEnrollmentsForUser(env.ELEVATE_DB, {
+              email: auth.user.email || "",
+              phone: "",
+            });
+            const isEnrolledInBatch = (enr.batchIds || []).includes(batchId);
+            if (!isEnrolledInBatch) {
+              effectiveGuestOnly = true;
+            }
+          }
+        }
+      }
       return serveKvBackedJson({
-        cacheKeyUrl: `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${guestOnly ? "1" : "0"}`,
+        cacheKeyUrl: `${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=${effectiveGuestOnly ? "1" : "0"}`,
         kv: env.ELEVATE_CATALOG_KV,
-        kvKey: CATALOG_KV_KEYS.curriculum(batchId, guestOnly),
+        kvKey: CATALOG_KV_KEYS.curriculum(batchId, effectiveGuestOnly),
         edgeMaxAgeSeconds: 300,
         kvCacheTtlSeconds: 600,
         corsHeaders,
         ctx,
         bypassCache: url.searchParams.get("fresh") === "1",
-        originLoader: () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, guestOnly),
+        originLoader: () => getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, effectiveGuestOnly),
       });
     }
 

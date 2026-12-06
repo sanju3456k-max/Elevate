@@ -293,13 +293,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
-          const batchIds = Array.isArray(parsed.enrolledBatchIds) && parsed.enrolledBatchIds.length > 0
-            ? parsed.enrolledBatchIds
-            : INITIAL_USER.enrolledBatchIds;
           return {
             ...INITIAL_USER,
-            ...parsed,
-            enrolledBatchIds: batchIds,
+            id: typeof parsed.id === 'string' ? parsed.id : INITIAL_USER.id,
+            name: typeof parsed.name === 'string' ? parsed.name : INITIAL_USER.name,
+            email: typeof parsed.email === 'string' ? parsed.email : INITIAL_USER.email,
+            phone: typeof parsed.phone === 'string' ? parsed.phone : INITIAL_USER.phone,
+            role: 'student',
+            enrolledBatchIds: [],
           };
         }
       }
@@ -466,6 +467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   lecturesRef.current = lectures;
 
   const isEnrolledRef = useRef<(batchId: string) => boolean>(() => false);
+  const verifiedCloudBatchIdsRef = useRef<Set<string>>(new Set());
   const isGuestAllowedRef = useRef<(batchId: string) => boolean>(() => false);
   const d1SyncTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const d1HealedBatchesRef = useRef<Set<string>>(new Set());
@@ -868,7 +870,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const isEnrolledOrAccessible =
             user.role === 'admin' ||
             user.enrolledBatchIds.includes(b.id) ||
-            Boolean(b.allowGuestAccess);
+            Boolean(b.allowGuestAccess) ||
+            (b.isPublished !== false && b.isPrivateRosterOnly !== true);
           if (!isEnrolledOrAccessible) continue;
           try {
             const cloudTests = await fetchBatchTestsFromFirestore(b.id);
@@ -998,6 +1001,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             email,
             firebaseUser.phoneNumber
           );
+          verifiedCloudBatchIdsRef.current = new Set(cloudBatchIds || []);
           setUser({
             id: firebaseUser.uid,
             name: firebaseUser.displayName || email.split('@')[0] || 'Student',
@@ -1009,6 +1013,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setEnrollments(cloudEnrollments);
         }
       } else {
+        verifiedCloudBatchIdsRef.current = new Set();
         // User logged out or unauthenticated: Check if a local guest session exists
         let guestUser: User | null = null;
         try {
@@ -2265,18 +2270,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // 4. Multi-Factor Batch Enrollment Check (Supports Master Admin, Enrolled Students, and Active Guest Sessions)
   const isEnrolled = (batchId: string): boolean => {
-    // 1. Authenticated Master Admin or Faculty always has preview and authoring rights
-    if (isMasterUser(auth.currentUser) || user.role === 'admin' || (user as any)?.role === 'teacher') return true;
+    // 1. Authenticated Master Admin always has preview and authoring rights (verified against Firebase Auth)
+    if (isMasterUser(auth.currentUser)) return true;
 
-    // 2. Check if student is explicitly enrolled in the roster (by email, phone, uid, or user profile state)
-    // CRITICAL FIX: An officially enrolled student ALWAYS has full access to their enrolled course,
-    // EVEN IF the batch is in Draft mode (isPublished === false) or Secret mode (isPrivateRosterOnly === true)!
+    // 2. Check if student is explicitly enrolled in the cloud-verified roster
+    // (never trust client-side localStorage tampering or guest self-enroll for paid/private batches)
     const isRosterEnrolled = ((): boolean => {
-      // 2a. User profile state has active enrolled batch ID
-      if (Array.isArray(user.enrolledBatchIds) && user.enrolledBatchIds.includes(batchId)) return true;
-
-      // 2b. Authenticated students checked against Firestore enrollments roster
       if (!auth.currentUser) return false;
+      if (verifiedCloudBatchIdsRef.current.has(batchId)) return true;
+
       const uEmail = (auth.currentUser.email || '').toLowerCase().trim();
       const uPhone = (auth.currentUser.phoneNumber || '').trim();
       const uUid = auth.currentUser.uid;
@@ -2285,6 +2287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (e) =>
           e.batchId === batchId &&
           e.status === 'active' &&
+          !String(e.id || '').startsWith('enr_guest_') &&
           ((uEmail && e.studentEmail && e.studentEmail.toLowerCase().trim() === uEmail) ||
             (uPhone && e.studentPhone && e.studentPhone.trim() === uPhone) ||
             (uUid && e.userId === uUid))

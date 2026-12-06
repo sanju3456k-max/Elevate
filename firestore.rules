@@ -513,8 +513,11 @@ service cloud.firestore {
       }
 
       // 2. Bin-Packed Question Catalog Chunks (Lazy loaded on attempt)
+      // Restricted to workspace admins, enrolled students, or guest-accessible batches.
       match /question_catalogs/{chunkId} {
-        allow read: if true;
+        allow read: if isBatchWorkspaceAdmin(batchId) ||
+          isEnrolledInBatch(batchId) ||
+          isBatchGuestAccessible(batchId);
         allow write: if isBatchWorkspaceAdmin(batchId);
       }
 
