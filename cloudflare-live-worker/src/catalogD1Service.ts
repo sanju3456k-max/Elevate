@@ -500,6 +500,25 @@ export async function getBatchCurriculumFromD1(
       ? rawChapters
       : [];
 
+    const resolveGuestSafeThumbnailUrl = (lec: any): string => {
+      const rawThumb = String(lec?.thumbnailUrl || "").trim();
+      const isYtCdn = rawThumb.includes("i.ytimg.com") || rawThumb.includes("img.youtube.com");
+      const isWorkerProxy = rawThumb.includes("/api/live/") || rawThumb.includes("/api/catalog/");
+      if (
+        rawThumb &&
+        rawThumb !== "/assets/default-course-banner.png" &&
+        !isYtCdn &&
+        !isWorkerProxy
+      ) {
+        return rawThumb;
+      }
+      const lecId = String(lec?.id || "").trim();
+      if (lecId && (lec?.encryptedVideoId || isYtCdn || isWorkerProxy)) {
+        return `/api/catalog/batches/${encodeURIComponent(row.batch_id)}/lectures/${encodeURIComponent(lecId)}/thumb`;
+      }
+      return "";
+    };
+
     const lectures = guestOnly
       ? (Array.isArray(rawLectures) ? rawLectures : []).map((l: any) =>
           l?.isFreePreview
@@ -514,6 +533,7 @@ export async function getBatchCurriculumFromD1(
                 order: l?.order,
                 isFreePreview: false,
                 isLockedPreview: true,
+                thumbnailUrl: resolveGuestSafeThumbnailUrl(l),
                 encryptedVideoId: "",
                 rawVideoId: "",
                 videoUrl: "",

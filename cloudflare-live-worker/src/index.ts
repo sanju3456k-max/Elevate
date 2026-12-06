@@ -1037,6 +1037,63 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       return edgeRes;
     }
 
+    const lectureThumbMatch = pathname.match(/^\/api\/catalog\/batches\/([^/]+)\/lectures\/([^/]+)\/thumb$/);
+    if (lectureThumbMatch && request.method === "GET") {
+      const batchId = decodeURIComponent(lectureThumbMatch[1]).trim().slice(0, 128);
+      const lectureId = decodeURIComponent(lectureThumbMatch[2]).trim().slice(0, 128);
+      if (!batchId || !lectureId) return jsonResponse({ error: "Invalid lecture path." }, 400, corsHeaders);
+
+      const cache = (caches as unknown as { default: Cache }).default;
+      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cachedRes = await cache.match(cacheKey);
+      if (cachedRes) {
+        const hitHeaders = new Headers(cachedRes.headers);
+        Object.entries(corsHeaders).forEach(([k, v]) => hitHeaders.set(k, v));
+        return new Response(cachedRes.body, { status: cachedRes.status, headers: hitHeaders });
+      }
+
+      let curr = await getBatchCurriculumFromD1(env.ELEVATE_DB, batchId, false);
+      if (!curr) {
+        curr = await hydrateBatchCurriculumFromFirestoreToD1({
+          db: env.ELEVATE_DB,
+          batchId,
+          projectId,
+          emulatorOrigin: env.FIRESTORE_EMULATOR_ORIGIN,
+          serviceAccount: parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON),
+          guestOnly: false,
+        });
+      }
+      const lec = (curr?.lectures || []).find((item: any) => String(item?.id || "") === lectureId) as any;
+      if (!lec) return jsonResponse({ error: "Lecture not found." }, 404, corsHeaders);
+
+      const encId = String(lec.encryptedVideoId || "").trim();
+      let videoId = "";
+      if (encId) {
+        const raw = encId.startsWith("enc_v2:")
+          ? await decryptLiveVideoPayload(encId)
+          : deobfuscateVideoKey(encId);
+        videoId = extractYouTubeId(raw) || "";
+      }
+      if (!videoId) {
+        videoId = extractYouTubeId(String(lec.thumbnailUrl || "")) || "";
+      }
+      if (!videoId) return jsonResponse({ error: "Thumbnail unavailable." }, 404, corsHeaders);
+
+      const ytImg = await fetchYouTubeThumbnail(videoId);
+      if (!ytImg) return jsonResponse({ error: "Upstream thumbnail unavailable." }, 502, corsHeaders);
+
+      const edgeRes = new Response(ytImg.body, {
+        status: 200,
+        headers: {
+          "Content-Type": ytImg.headers.get("Content-Type") || "image/jpeg",
+          "Cache-Control": "public, max-age=604800, immutable",
+          ...corsHeaders,
+        },
+      });
+      await cache.put(cacheKey, edgeRes.clone());
+      return edgeRes;
+    }
+
     // Stateless YouTube metadata proxy (Edge Cached, offloads Vercel Serverless)
     if (pathname === "/api/video-metadata" && (request.method === "POST" || request.method === "GET")) {
       let rawInput = url.searchParams.get("id") || url.searchParams.get("token") || url.searchParams.get("url") || "";

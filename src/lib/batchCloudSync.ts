@@ -421,12 +421,15 @@ export async function enrollStudentInFirestore(params: {
 
     // Phase 2: Cloudflare D1 enrollment ledger (primary unlimited SQL ledger)
     if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
-      await cfUpsertEnrollment({
+      const cfOk = await cfUpsertEnrollment({
         ...enrollmentRecord,
         batchTitle,
         workspaceId: getActiveAppInstituteIdOrPrimary(),
         updatedAt: now,
       }).catch(() => false);
+      if (!cfOk) {
+        console.warn(`Cloudflare D1 enrollment upsert failed for ${enrollmentKey}; relying on Firestore dual-write.`);
+      }
     }
 
     // Always dual-write to Firestore so firestore.rules (isEnrolledInBatch) & roster stay in sync
@@ -530,12 +533,18 @@ export async function enrollStudentInFirestore(params: {
       } catch {}
     }
 
-    // Invalidate local enrollment caches
+    // Invalidate local enrollment & curriculum caches
     try {
       secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_KEY);
       secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_TIME_KEY);
       secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}`);
       secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}_time`);
+      secureStorage.removeItem(`math_mock_batch_curr_time_${batchId}`);
+      secureStorage.removeItem(`math_mock_batch_curr_access_${batchId}`);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`elevate_cf_curr_v1_${batchId}_0`);
+        localStorage.removeItem(`elevate_cf_curr_v1_${batchId}_1`);
+      }
     } catch {}
 
     return { success: true, enrollment: enrollmentRecord };
@@ -569,7 +578,8 @@ export async function revokeStudentInFirestore(batchId: string, contact: string)
     }
 
     let remainingCount = 0;
-    if (!revokedInD1) {
+    // Always dual-delete from Firestore so firestore.rules (isEnrolledInBatch),
+    // roster manifest, and Firestore fallback queries never resurrect a revoked enrollment.
     // 1. Delete from fast global index (/batch_enrollments)
     await deleteDoc(doc(db, 'batch_enrollments', enrollmentKey)).catch(() => {});
 
@@ -637,7 +647,6 @@ export async function revokeStudentInFirestore(batchId: string, contact: string)
     } catch (rErr) {
       console.warn('Roster revoke update notice:', rErr);
     }
-    }
 
     // 4. Atomically decrement batch student count in Firestore (Zero-Read atomic mutation)
     try {
@@ -667,12 +676,18 @@ export async function revokeStudentInFirestore(batchId: string, contact: string)
       console.warn('Student user doc batch revocation notice:', userErr);
     }
 
-    // Invalidate local enrollment caches
+    // Invalidate local enrollment & curriculum caches
     try {
       secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_KEY);
       secureStorage.removeItem(ALL_ENROLLMENTS_CACHE_TIME_KEY);
       secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}`);
       secureStorage.removeItem(`math_mock_student_enrollments_${cleanedContact}_time`);
+      secureStorage.removeItem(`math_mock_batch_curr_time_${batchId}`);
+      secureStorage.removeItem(`math_mock_batch_curr_access_${batchId}`);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(`elevate_cf_curr_v1_${batchId}_0`);
+        localStorage.removeItem(`elevate_cf_curr_v1_${batchId}_1`);
+      }
     } catch {}
   } catch (error) {
     console.warn('Failed to revoke enrollment in Firestore:', error);

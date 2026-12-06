@@ -288,8 +288,8 @@ export function getLectureThumbnailUrl(
     }
   }
 
-  // 2. Relative /api/live/... proxy URLs without encryptedVideoId resolve against the Cloudflare Live Worker base URL.
-  if (rawThumb.startsWith('/api/live/')) {
+  // 2. Relative /api/... proxy URLs without encryptedVideoId resolve against the Cloudflare Live Worker base URL.
+  if (rawThumb.startsWith('/api/')) {
     return `${getLiveApiBaseUrl()}${rawThumb}`;
   }
 

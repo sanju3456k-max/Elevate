@@ -44,7 +44,7 @@ import { listenerManager } from '../lib/listenerManager';
 import { triggerAdminPushBroadcast, triggerAdminPushRetract } from '../lib/pushNotificationBridge';
 import { DEFAULT_HIGH_RES_BANNER } from '../components/lms/batches/BatchThumbnailPicker';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, collection, onSnapshot, arrayUnion, query, where } from 'firebase/firestore';
 import {
   syncBatchToFirestore,
   deleteBatchFromFirestore,
@@ -666,7 +666,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const noop = () => {};
-    const unsubBatchCatalogBeacon = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
+    // Always attach lightweight 1-doc catalog beacon & guest policy listeners for all users
+    // so batch publication, free guest mode, and secret roster toggles propagate in real time.
+    const unsubBatchCatalogBeacon = listenerManager.subscribeDocument(
       'master_catalog/batch_catalog_meta',
       () => doc(db, 'master_catalog', 'batch_catalog_meta'),
       (snap) => {
@@ -694,11 +696,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .catch(() => {});
         }
       }
-    ) : noop;
+    );
 
     // Real-time live listener for global guest policy across Master and Guest browsers
     // Equipped with singleton deduplication & visibility-aware background pausing
-    const unsubPolicy = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
+    const unsubPolicy = listenerManager.subscribeDocument(
       'master_catalog/lms_guest_policy',
       () => doc(db, 'master_catalog', 'lms_guest_policy'),
       (snap) => {
@@ -715,7 +717,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (err) => {
         console.warn('LMS policy live listener notice:', err);
       }
-    ) : noop;
+    );
 
     // Live listener for Master Console security configuration
     const unsubSecurity = attachFirestoreBootListeners ? listenerManager.subscribeDocument(
@@ -1041,6 +1043,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubscribe();
   }, []);
 
+  // Real-time listener for signed-in student's own active enrollments so admin
+  // enroll/revoke updates reflect immediately on Web & Android without restart.
+  useEffect(() => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || user.role === 'admin' || isMasterUser(fbUser)) return;
+    const cleanEmail = (fbUser.email || user.email || '').trim().toLowerCase();
+    const cleanPhone = (fbUser.phoneNumber || user.phone || '').trim();
+    if (!cleanEmail && !cleanPhone) return;
+
+    const q = cleanEmail
+      ? query(
+          collection(db, 'batch_enrollments'),
+          where('studentEmail', '==', cleanEmail),
+          where('status', '==', 'active')
+        )
+      : query(
+          collection(db, 'batch_enrollments'),
+          where('studentPhone', '==', cleanPhone),
+          where('status', '==', 'active')
+        );
+
+    let isFirstSnapshot = true;
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const nextBatchIds: string[] = [];
+        const nextEnrollments: BatchEnrollment[] = [];
+        snap.forEach((d) => {
+          const data = d.data();
+          if (data?.batchId && data?.status === 'active') {
+            nextBatchIds.push(data.batchId);
+            nextEnrollments.push({
+              id: d.id,
+              batchId: data.batchId,
+              userId: data.userId || fbUser.uid,
+              studentName: data.studentName || user.name || 'Student',
+              studentEmail: data.studentEmail || cleanEmail || undefined,
+              studentPhone: data.studentPhone || cleanPhone || undefined,
+              enrolledAt: data.enrolledAt || new Date().toISOString(),
+              expiresAt: data.expiresAt,
+              status: 'active',
+            });
+          }
+        });
+
+        const uniqueBatchIds = Array.from(new Set(nextBatchIds));
+        const prevBatchSet = new Set(verifiedCloudBatchIdsRef.current);
+        const nextBatchSet = new Set(uniqueBatchIds);
+        const changedIds = Array.from(new Set([...prevBatchSet, ...nextBatchSet])).filter(
+          (id) => prevBatchSet.has(id) !== nextBatchSet.has(id)
+        );
+
+        verifiedCloudBatchIdsRef.current = nextBatchSet;
+        setEnrollments(nextEnrollments);
+        setUser((prev) => ({
+          ...prev,
+          enrolledBatchIds: uniqueBatchIds,
+        }));
+
+        try {
+          const cacheKey = `math_mock_student_enrollments_${cleanEmail || cleanPhone}`;
+          secureStorage.setItem(cacheKey, JSON.stringify({ batchIds: uniqueBatchIds, enrollments: nextEnrollments }));
+          secureStorage.setItem(`${cacheKey}_time`, String(Date.now()));
+        } catch {}
+
+        if (!isFirstSnapshot && changedIds.length > 0) {
+          changedIds.forEach((bId) => {
+            try {
+              secureStorage.removeItem(`math_mock_batch_curr_time_${bId}`);
+              secureStorage.removeItem(`math_mock_batch_curr_access_${bId}`);
+              if (typeof localStorage !== 'undefined') {
+                localStorage.removeItem(`elevate_cf_curr_v1_${bId}_0`);
+                localStorage.removeItem(`elevate_cf_curr_v1_${bId}_1`);
+              }
+            } catch {}
+          });
+        }
+        isFirstSnapshot = false;
+      },
+      (err) => {
+        console.warn('Student enrollment live listener notice:', err);
+      }
+    );
+
+    return () => unsub();
+  }, [user.id, user.email, user.phone, user.role]);
+
   // Sync state to SecureStorage Vault as zero-latency encrypted cache (enc_v2_...)
   useEffect(() => {
     secureStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(user));
@@ -1214,6 +1303,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         { merge: true }
       );
       touchBatchCatalogBeacon().catch(() => {});
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ catalogMetaUpdatedAt: nowIso }).catch(() => {});
+      }
       window.dispatchEvent(new CustomEvent('batch-catalog-updated', { detail: { batchId: id, updated } }));
     } catch {
       if (targetToSync) {
@@ -2189,6 +2281,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const b = batches.find((x) => x.id === batchId);
     if (!b) return false;
 
+    // Rule 0: STRICT ROSTER MODE - Global 'none' disables all guest access
+    if (globalGuestAccessMode === 'none') return false;
+
     // Rule 1: DRAFT LOCK - Unpublished (Draft) batches can NEVER be accessed by guests!
     if (b.isPublished === false) return false;
 
@@ -2231,6 +2326,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const batchRef = doc(db, 'batches', batchId);
       await setDoc(batchRef, { allowGuestAccess: nextState, updatedAt: nowIso }, { merge: true });
       touchBatchCatalogBeacon().catch(() => {});
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ catalogMetaUpdatedAt: nowIso }).catch(() => {});
+      }
       window.dispatchEvent(new CustomEvent('batch-catalog-updated', { detail: { batchId, updated: { allowGuestAccess: nextState } } }));
     } catch {
       await syncBatchToFirestore(updated).catch(() => {});
@@ -2262,6 +2360,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const batchRef = doc(db, 'batches', batchId);
       await setDoc(batchRef, { isPrivateRosterOnly: nextState, updatedAt: nowIso }, { merge: true });
       touchBatchCatalogBeacon().catch(() => {});
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ catalogMetaUpdatedAt: nowIso }).catch(() => {});
+      }
       window.dispatchEvent(new CustomEvent('batch-catalog-updated', { detail: { batchId, updated: { isPrivateRosterOnly: nextState } } }));
     } catch {
       await syncBatchToFirestore(updated).catch(() => {});
