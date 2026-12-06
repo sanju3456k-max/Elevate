@@ -691,6 +691,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 if (serverBeacon) {
                   setCachedBatchCatalogBeacon(serverBeacon);
                 }
+                // Bust active batch curriculum TTL so any allowGuestAccess/isPrivateRosterOnly change takes effect immediately
+                try {
+                  for (const cb of cloudBatches) {
+                    secureStorage.removeItem(`math_mock_batch_curr_time_${cb.id}`);
+                  }
+                } catch {}
               }
             })
             .catch(() => {});
@@ -710,6 +716,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setGlobalGuestAccessModeState(val);
             try {
               secureStorage.setItem(STORAGE_KEYS.GUEST_ACCESS_MODE, val);
+              for (const b of batchesRef.current) {
+                secureStorage.removeItem(`math_mock_batch_curr_time_${b.id}`);
+                secureStorage.removeItem(`math_mock_batch_curr_access_${b.id}`);
+              }
             } catch {}
           }
         }
@@ -3126,7 +3136,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               : 'student';
           const enrolledSet = new Set<string>(curUser.enrolledBatchIds || []);
           for (const b of curBatches) {
-            if (curIsEnrolled(b.id)) {
+            if (curIsEnrolled(b.id) || isGuestAllowedRef.current(b.id)) {
               enrolledSet.add(b.id);
             }
           }

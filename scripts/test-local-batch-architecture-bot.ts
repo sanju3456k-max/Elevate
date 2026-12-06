@@ -216,7 +216,7 @@ async function main() {
   const allBatches = [batchAlpha, batchBeta, batchGamma];
 
   const admin = await getOrCreateEmulatorUser('sanju3456k@gmail.com', 'Master Admin');
-  const student1 = await getOrCreateEmulatorUser(`bot.arch.s1.${runId}@example.com`, 'Multi-Batch Student 1');
+  const student1 = await getOrCreateEmulatorUser(`bot.arch-s1.${runId}@example.com`, 'Multi-Batch Student 1');
   const student2 = await getOrCreateEmulatorUser(`bot.arch.s2.${runId}@example.com`, 'Dynamic Student 2');
   const student3 = await getOrCreateEmulatorUser(`bot.arch.s3.${runId}@example.com`, 'Guest-Only Student 3');
 
@@ -351,14 +351,20 @@ async function main() {
         { id: testId, testId, batchId: b.id, chapterId: chapId, title: `Mock Test (${b.id})`, questionCount: 15, timeLimitMinutes: 30, updatedAt: nowIso },
         admin.idToken
       );
+      const qChunkRes = await fsWrite(
+        `batches/${b.id}/question_catalogs/chunk_0`,
+        { chunkId: 'chunk_0', batchId: b.id, questionsJson: '[]', updatedAt: nowIso },
+        admin.idToken
+      );
 
       createdDocs.push(
         `batches/${b.id}/chapters/${chapId}`,
         `batches/${b.id}/lectures/${lecPaidId}`,
         `batches/${b.id}/lectures/${lecFreeId}`,
-        `batches/${b.id}/tests/${testId}`
+        `batches/${b.id}/tests/${testId}`,
+        `batches/${b.id}/question_catalogs/chunk_0`
       );
-      if (!bRes.ok || !cRes.ok || !lpRes.ok || !lfRes.ok || !tRes.ok) {
+      if (!bRes.ok || !cRes.ok || !lpRes.ok || !lfRes.ok || !tRes.ok || !qChunkRes.ok) {
         allBatchDocsOk = false;
       }
     }
@@ -459,6 +465,7 @@ async function main() {
     // Publish batchGamma (allowGuestAccess: true) & test Guest Mode vs Private Roster Override in BOTH Firestore AND Worker
     await fsWrite(`batches/${batchGamma}`, { isPublished: true, allowGuestAccess: true, isPrivateRosterOnly: false }, admin.idToken, true);
     const fsGammaGuestOn = await fsRead(`batches/${batchGamma}/lectures/lec_paid_${batchGamma}`, student3.idToken);
+    const fsGammaQChunkGuestOn = await fsRead(`batches/${batchGamma}/question_catalogs/chunk_0`, student3.idToken);
     const workerGuestPassUnauth = await fetchWorkerCurriculum(batchGamma, 0);
     const workerGuestPassS3 = await fetchWorkerCurriculum(batchGamma, 0, student3.idToken);
     const workerGuestPassUnauthLec = (workerGuestPassUnauth.json?.lectures || []).find((l: any) => l.id === `lec_paid_${batchGamma}`);
@@ -476,17 +483,37 @@ async function main() {
 
     await fsWrite(`batches/${batchGamma}`, { isPrivateRosterOnly: false, allowGuestAccess: false }, admin.idToken, true);
     const fsGammaGuestOff = await fsRead(`batches/${batchGamma}/lectures/lec_paid_${batchGamma}`, student3.idToken);
+
+    // Also verify Global Guest Policy 'none' overrides allowGuestAccess=true in Worker
+    await fsWrite(`batches/${batchGamma}`, { isPublished: true, allowGuestAccess: true, isPrivateRosterOnly: false }, admin.idToken, true);
+    await fetch(`${WORKER_URL}/api/admin/bootstrap/public`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin.idToken}` },
+      body: JSON.stringify({ workspaceId: 'ws_primary', guestPolicy: { globalGuestAccessMode: 'none', updatedAt: new Date().toISOString() } }),
+    });
+    const workerPolicyNone = await fetchWorkerCurriculum(batchGamma, 0, student3.idToken);
+    const workerPolicyNoneLocked = (workerPolicyNone.json?.lectures || []).find((l: any) => l.id === `lec_paid_${batchGamma}`)?.isLockedPreview === true;
+    // Restore globalGuestAccessMode to 'specific_batches' and batchGamma allowGuestAccess to false
+    await fetch(`${WORKER_URL}/api/admin/bootstrap/public`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin.idToken}` },
+      body: JSON.stringify({ workspaceId: 'ws_primary', guestPolicy: { globalGuestAccessMode: 'specific_batches', updatedAt: new Date().toISOString() } }),
+    });
+    await fsWrite(`batches/${batchGamma}`, { allowGuestAccess: false }, admin.idToken, true);
+
     record(
       'Suite C',
-      'Batch Settings Transitions on Non-Enrolled Student 3 & Guest (Guest Pass ON -> Private Roster -> Guest OFF in FS + Worker)',
+      'Batch Settings Transitions on Non-Enrolled Student 3 & Guest (Guest Pass ON -> Private Roster -> Guest OFF -> Policy None)',
       fsGammaGuestOn.ok &&
+        fsGammaQChunkGuestOn.ok &&
         workerGuestUnlocked &&
         !fsGammaPrivate.ok &&
         fsGammaPrivate.status === 403 &&
         workerPrivateLocked &&
         !fsGammaGuestOff.ok &&
-        fsGammaGuestOff.status === 403,
-      `guestOn=${fsGammaGuestOn.status}/workerUnlocked=${workerGuestUnlocked}, privateRoster=${fsGammaPrivate.status}/workerLocked=${workerPrivateLocked}, guestOff=${fsGammaGuestOff.status}`
+        fsGammaGuestOff.status === 403 &&
+        workerPolicyNoneLocked,
+      `guestOn=${fsGammaGuestOn.status}/qChunk=${fsGammaQChunkGuestOn.status}/workerUnlocked=${workerGuestUnlocked}, privateRoster=${fsGammaPrivate.status}/workerLocked=${workerPrivateLocked}, guestOff=${fsGammaGuestOff.status}, policyNoneLocked=${workerPolicyNoneLocked}`
     );
 
     // =========================================================================

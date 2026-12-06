@@ -506,7 +506,7 @@ export async function revokeEnrollment(
       cleanBatch,
       cleanContact,
       cleanContact,
-      `${cleanBatch}__${cleanContact.replace(/[^a-zA-Z0-9_-]/g, "_")}`,
+      `${cleanBatch}__${cleanContact.replace(/[^a-z0-9]/g, "_")}`,
       cleanContact
     )
     .run();
