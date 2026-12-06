@@ -820,8 +820,8 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             <div className="w-full min-w-0 lg:absolute lg:inset-0 lg:flex lg:flex-col lg:overflow-hidden">
           {/* Plain White Chapter Playlist Queue / Admin Archived Live Chat */}
           {(chapterLectures.length > 0 || Boolean(archivedLiveClassId)) && (
-            <div className="max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent pt-2 sm:pt-1 lg:pt-0 flex flex-col lg:flex-1 lg:min-h-0 w-full min-w-0">
-              <div className="max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent flex items-center justify-between gap-2 -mx-3.5 px-3.5 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-2.5 py-2.5 lg:py-1 lg:pb-2.5 shrink-0">
+            <div className="bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#1e2028] rounded-none lg:rounded-3xl shadow-none lg:shadow-sm lg:overflow-hidden pt-2 sm:pt-1 lg:pt-3 lg:px-2.5 lg:pb-2 flex flex-col lg:flex-1 lg:min-h-0 w-full min-w-0">
+              <div className="max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent flex items-center justify-between gap-2 -mx-3.5 px-3.5 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-2 py-2.5 lg:py-1 lg:pb-2.5 shrink-0">
                 <div className="flex items-center space-x-2 min-w-0">
                   {showArchivedLiveChat && archivedLiveClassId ? (
                     <>
