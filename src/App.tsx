@@ -262,7 +262,6 @@ const HomeLiveBannerSection: React.FC<{
 import { APP_BRAND } from './config/appBrand';
 import { HomeDashboard } from './components/home/HomeDashboard';
 import { NotificationsView } from './components/notifications/NotificationsView';
-import { InAppNotificationBanner } from './components/notifications/InAppNotificationBanner';
 import { CreatePostModal } from './components/admin/CreatePostModal';
 import { useNotificationWatcher } from './hooks/useNotificationWatcher';
 import {
@@ -499,19 +498,7 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
     } catch {}
   }, [isAppLoaded, routeFromPushData]);
 
-  if (!isAppLoaded) return null;
-
-  return (
-    <InAppNotificationBanner
-      onNavigateTab={onNavigateTab}
-      onOpenLiveClass={(liveClassId, batchId) => {
-        void openLiveClass(liveClassId, batchId);
-      }}
-      onOpenBatchLecture={onOpenBatchLecture}
-      onOpenBatch={onOpenBatch}
-      onOpenTest={onOpenTest}
-    />
-  );
+  return null;
 };
 
 export default function App() {
