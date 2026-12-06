@@ -84,8 +84,11 @@ export async function verifyFirebaseToken(
     firebase?: { sign_in_provider?: string };
   }>(payloadB64);
 
+  const isEmulatorToken =
+    Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST) && header.alg === "none";
+
   if (!header || !payload) return null;
-  if (header.alg !== "RS256" || !header.kid) return null;
+  if (!isEmulatorToken && (header.alg !== "RS256" || !header.kid)) return null;
   if (payload.aud !== projectId) return null;
   if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
   if (!payload.sub || typeof payload.sub !== "string") return null;
@@ -97,17 +100,19 @@ export async function verifyFirebaseToken(
   const provider = payload.firebase?.sign_in_provider || null;
   if (provider === "anonymous") return null;
 
-  const publicKey = await getGooglePublicKey(header.kid);
-  if (!publicKey) return null;
+  if (!isEmulatorToken) {
+    const publicKey = await getGooglePublicKey(header.kid!);
+    if (!publicKey) return null;
 
-  const sigBuf = Buffer.from(sigB64, "base64url");
-  const isValid = crypto.verify(
-    "RSA-SHA256",
-    Buffer.from(`${headerB64}.${payloadB64}`),
-    publicKey,
-    sigBuf
-  );
-  if (!isValid) return null;
+    const sigBuf = Buffer.from(sigB64, "base64url");
+    const isValid = crypto.verify(
+      "RSA-SHA256",
+      Buffer.from(`${headerB64}.${payloadB64}`),
+      publicKey,
+      sigBuf
+    );
+    if (!isValid) return null;
+  }
 
   return {
     uid: payload.sub,

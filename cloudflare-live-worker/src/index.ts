@@ -8,7 +8,7 @@ import {
   type VerifiedFirebaseUser,
 } from "./auth";
 import { TestLeaderboardDO, type LeaderboardEntryRecord } from "./leaderboardDo";
-import { isAuthorizedWorkspaceAdmin } from "./workspaceAuth";
+import { isAuthorizedWorkspaceAdmin, setFirestoreEmulatorOrigin } from "./workspaceAuth";
 import {
   listMasterDirectives,
   listStudentDirectives,
@@ -87,6 +87,8 @@ export interface Env {
   APPS_SCRIPT_ENC_KEY?: string;
   APPS_SCRIPT_WEBHOOK_URL?: string;
   GEMINI_API_KEY?: string;
+  ALLOW_EMULATOR_AUTH?: string;
+  FIRESTORE_EMULATOR_ORIGIN?: string;
 }
 
 export interface LiveSessionRecord {
@@ -482,9 +484,99 @@ export class LiveRoomDO extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    await this.flushArchiveToD1(true);
     await this.ctx.storage.delete("messages");
+    await this.ctx.storage.delete("archiveBuffer");
+    await this.ctx.storage.delete("archiveState");
+    await this.ctx.storage.delete("roomMeta");
     await this.ctx.storage.delete("pinnedMessage");
     await this.ctx.storage.delete("isChatMuted");
+  }
+
+  private async ensureRoomMeta(
+    liveClassId?: string,
+    instituteId?: string,
+    startedAtMs?: number
+  ): Promise<{ liveClassId: string; instituteId: string; startedAtMs: number }> {
+    const existing = await this.ctx.storage.get<{
+      liveClassId: string;
+      instituteId: string;
+      startedAtMs: number;
+    }>("roomMeta");
+    const resolved = {
+      liveClassId: liveClassId || existing?.liveClassId || "",
+      instituteId: instituteId || existing?.instituteId || "elevate",
+      startedAtMs:
+        typeof startedAtMs === "number" && Number.isFinite(startedAtMs)
+          ? startedAtMs
+          : existing?.startedAtMs || Date.now(),
+    };
+    if (!existing || (liveClassId && existing.liveClassId !== liveClassId) || (startedAtMs && !existing.startedAtMs)) {
+      await this.ctx.storage.put("roomMeta", resolved);
+    }
+    return resolved;
+  }
+
+  private async flushArchiveToD1(
+    isFinal: boolean,
+    liveClassIdOverride?: string,
+    instituteIdOverride?: string
+  ): Promise<void> {
+    if (!this.env.ELEVATE_DB) return;
+    const meta = await this.ensureRoomMeta(liveClassIdOverride, instituteIdOverride);
+    if (!meta.liveClassId) return;
+
+    const buffer =
+      (await this.ctx.storage.get<(LiveChatMessageRecord & { offsetSeconds?: number })[]>("archiveBuffer")) || [];
+    const state =
+      (await this.ctx.storage.get<{ nextChunkIndex: number; totalCount: number }>("archiveState")) || {
+        nextChunkIndex: 0,
+        totalCount: 0,
+      };
+
+    if (buffer.length === 0 && (!isFinal || state.totalCount === 0)) {
+      return;
+    }
+
+    const now = Date.now();
+    let nextChunkIndex = state.nextChunkIndex;
+    let totalCount = state.totalCount;
+
+    try {
+      if (buffer.length > 0) {
+        // Chunk in 500-message rows (~80-120 KB each) so D1 never hits SQLite row-size limits even at 20k+ messages
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < buffer.length; i += CHUNK_SIZE) {
+          const slice = buffer.slice(i, i + CHUNK_SIZE);
+          await this.env.ELEVATE_DB.prepare(
+            `INSERT INTO live_chat_archive_chunks (live_class_id, chunk_index, messages_json)
+             VALUES (?, ?, ?)
+             ON CONFLICT(live_class_id, chunk_index) DO UPDATE SET messages_json = excluded.messages_json`
+          )
+            .bind(meta.liveClassId, nextChunkIndex, JSON.stringify(slice))
+            .run();
+          nextChunkIndex += 1;
+          totalCount += slice.length;
+        }
+        await this.ctx.storage.put("archiveBuffer", []);
+        await this.ctx.storage.put("archiveState", { nextChunkIndex, totalCount });
+      }
+
+      if (totalCount > 0) {
+        await this.env.ELEVATE_DB.prepare(
+          `INSERT INTO live_chat_archives (live_class_id, institute_id, started_at, ended_at, message_count, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(live_class_id) DO UPDATE SET
+             ended_at = excluded.ended_at,
+             message_count = excluded.message_count,
+             updated_at = excluded.updated_at`
+        )
+          .bind(meta.liveClassId, meta.instituteId, meta.startedAtMs, isFinal ? now : 0, totalCount, now)
+          .run();
+      }
+    } catch (err) {
+      console.error("[LiveRoomDO] Failed to flush chat archive to D1:", err);
+    }
   }
 
   async getMessages(): Promise<LiveChatMessageRecord[]> {
@@ -502,11 +594,31 @@ export class LiveRoomDO extends DurableObject<Env> {
   async appendMessage(msg: LiveChatMessageRecord): Promise<LiveChatMessageRecord> {
     const list = await this.getMessages();
     if (list.some((m) => m.id === msg.id)) return msg;
-    const next = [...list, msg].slice(-MAX_ROOM_MESSAGES);
+
+    const meta = await this.ensureRoomMeta(msg.liveClassId);
+    const msgMs = Date.parse(msg.timestamp) || Date.now();
+    const offsetSeconds = Math.max(0, Math.floor((msgMs - meta.startedAtMs) / 1000));
+    const enrichedMsg: LiveChatMessageRecord & { offsetSeconds: number } = {
+      ...msg,
+      offsetSeconds,
+    };
+
+    const next = [...list, enrichedMsg].slice(-MAX_ROOM_MESSAGES);
     await this.ctx.storage.put("messages", next);
     await this.ctx.storage.setAlarm(Date.now() + SIX_HOURS_MS);
-    this.broadcast({ type: "chat_message", message: msg });
-    return msg;
+    this.broadcast({ type: "chat_message", message: enrichedMsg });
+
+    if (!msg.id.startsWith("sys_")) {
+      const archiveBuffer =
+        (await this.ctx.storage.get<(LiveChatMessageRecord & { offsetSeconds: number })[]>("archiveBuffer")) || [];
+      archiveBuffer.push(enrichedMsg);
+      await this.ctx.storage.put("archiveBuffer", archiveBuffer);
+      if (archiveBuffer.length >= 500) {
+        await this.flushArchiveToD1(false);
+      }
+    }
+
+    return enrichedMsg;
   }
 
   async deleteMessage(messageId: string, requesterId?: string, requesterRole?: string): Promise<boolean> {
@@ -519,11 +631,20 @@ export class LiveRoomDO extends DurableObject<Env> {
 
     const next = list.filter((m) => m.id !== messageId);
     await this.ctx.storage.put("messages", next);
+    const archiveBuffer =
+      (await this.ctx.storage.get<(LiveChatMessageRecord & { offsetSeconds?: number })[]>("archiveBuffer")) || [];
+    if (archiveBuffer.some((m) => m.id === messageId)) {
+      await this.ctx.storage.put(
+        "archiveBuffer",
+        archiveBuffer.filter((m) => m.id !== messageId)
+      );
+    }
     this.broadcast({ type: "chat_message_deleted", messageId });
     return true;
   }
 
-  async endRoom(liveClassId: string): Promise<void> {
+  async endRoom(liveClassId: string, instituteId?: string): Promise<void> {
+    await this.flushArchiveToD1(true, liveClassId, instituteId);
     this.broadcast({ type: "live_class_ended", liveClassId });
     for (const ws of this.ctx.getWebSockets()) {
       try {
@@ -531,6 +652,9 @@ export class LiveRoomDO extends DurableObject<Env> {
       } catch {}
     }
     await this.ctx.storage.delete("messages");
+    await this.ctx.storage.delete("archiveBuffer");
+    await this.ctx.storage.delete("archiveState");
+    await this.ctx.storage.delete("roomMeta");
     await this.ctx.storage.delete("pinnedMessage");
     await this.ctx.storage.delete("isChatMuted");
   }
@@ -594,9 +718,21 @@ export class LiveRoomDO extends DurableObject<Env> {
       const deleted = await this.deleteMessage(messageId, senderId, senderRole);
       return jsonResponse({ ok: deleted, messageId }, deleted ? 200 : 403);
     }
+    if (url.pathname === "/init" && request.method === "POST") {
+      const { liveClassId, instituteId, startedAtMs } = (await request.json()) as {
+        liveClassId?: string;
+        instituteId?: string;
+        startedAtMs?: number;
+      };
+      await this.ensureRoomMeta(liveClassId, instituteId, startedAtMs);
+      return jsonResponse({ ok: true });
+    }
     if (url.pathname === "/end" && request.method === "POST") {
-      const { liveClassId } = (await request.json()) as { liveClassId: string };
-      await this.endRoom(liveClassId);
+      const { liveClassId, instituteId } = (await request.json()) as {
+        liveClassId: string;
+        instituteId?: string;
+      };
+      await this.endRoom(liveClassId, instituteId);
       return jsonResponse({ ok: true });
     }
     return jsonResponse({ ok: true });
@@ -717,6 +853,7 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
     try {
+    setFirestoreEmulatorOrigin(env.FIRESTORE_EMULATOR_ORIGIN);
 
     const url = new URL(request.url);
     const pathname = url.pathname;
@@ -730,7 +867,7 @@ export default {
     } | null> => {
       const token = extractBearerToken(request) || url.searchParams.get("token") || "";
       if (!token) return null;
-      const user = await verifyFirebaseToken(token, projectId);
+      const user = await verifyFirebaseToken(token, projectId, env.ALLOW_EMULATOR_AUTH === "true");
       if (!user) return null;
       return { user, role: resolveUserRole(user, env.ADMIN_EMAILS), token };
     };
@@ -1243,6 +1380,14 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       });
 
       const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
+      await roomStub.fetch("https://do/init", {
+        method: "POST",
+        body: JSON.stringify({
+          liveClassId,
+          instituteId: targetInstituteId,
+          startedAtMs: Date.parse(session.startedAt) || Date.now(),
+        }),
+      });
       await roomStub.fetch("https://do/append", {
         method: "POST",
         body: JSON.stringify({
@@ -1343,7 +1488,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const roomStub = env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(`${targetInstituteId}:${liveClassId}`));
       await roomStub.fetch("https://do/end", {
         method: "POST",
-        body: JSON.stringify({ liveClassId }),
+        body: JSON.stringify({ liveClassId, instituteId: targetInstituteId }),
       });
       const remainingRes = await dirStub.fetch("https://do/list?role=admin");
       const remainingData = remainingRes.ok
@@ -1367,6 +1512,73 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         ),
       ]).catch(() => {});
       return jsonResponse({ ok: true, liveClassId }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/live/chat-archive" && request.method === "GET") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      if (auth.role !== "admin") {
+        return jsonResponse({ error: "Admin privileges required to view archived live chat." }, 403, corsHeaders);
+      }
+      const liveClassId = (url.searchParams.get("liveClassId") || "").trim();
+      if (!liveClassId) {
+        return jsonResponse({ error: "liveClassId is required." }, 400, corsHeaders);
+      }
+      if (!env.ELEVATE_DB) {
+        return jsonResponse({ liveClassId, startedAt: 0, endedAt: 0, messageCount: 0, messages: [] }, 200, corsHeaders);
+      }
+
+      const metaRow = await env.ELEVATE_DB.prepare(
+        `SELECT live_class_id, institute_id, started_at, ended_at, message_count
+         FROM live_chat_archives
+         WHERE live_class_id = ?
+         LIMIT 1`
+      )
+        .bind(liveClassId)
+        .first<{
+          live_class_id: string;
+          institute_id: string;
+          started_at: number;
+          ended_at: number;
+          message_count: number;
+        }>();
+
+      if (!metaRow) {
+        return jsonResponse({ liveClassId, startedAt: 0, endedAt: 0, messageCount: 0, messages: [] }, 200, corsHeaders);
+      }
+
+      const chunksRes = await env.ELEVATE_DB.prepare(
+        `SELECT messages_json
+         FROM live_chat_archive_chunks
+         WHERE live_class_id = ?
+         ORDER BY chunk_index ASC`
+      )
+        .bind(liveClassId)
+        .all<{ messages_json: string }>();
+
+      const messages: Array<LiveChatMessageRecord & { offsetSeconds?: number }> = [];
+      for (const row of chunksRes.results || []) {
+        try {
+          const parsed = JSON.parse(row.messages_json);
+          if (Array.isArray(parsed)) {
+            messages.push(...parsed);
+          }
+        } catch {}
+      }
+
+      return jsonResponse(
+        {
+          liveClassId: metaRow.live_class_id,
+          startedAt: metaRow.started_at,
+          endedAt: metaRow.ended_at,
+          messageCount: messages.length || metaRow.message_count,
+          messages,
+        },
+        200,
+        corsHeaders
+      );
     }
 
     const chatMatch = pathname.match(/^\/api\/live\/([^/]+)\/chat$/);

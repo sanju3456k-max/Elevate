@@ -13,7 +13,7 @@ import {
   arrayUnion,
   type Firestore,
 } from 'firebase/firestore';
-import { db as defaultDb, auth as defaultAuth, sanitizeForFirestore } from './firebase';
+import { db as defaultDb, auth as defaultAuth, sanitizeForFirestore, attachLocalEmulatorsIfEnabled } from './firebase';
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
 import {
   getCachedMasterWorkspaces,
@@ -51,7 +51,9 @@ function getCentralDirectoryDb(): Firestore {
     const existing = getApps().find((a) => a.name === appName);
     const app = existing ?? initializeApp(defaultFirebaseConfig, appName);
     const rawDbId = (defaultFirebaseConfig as any)?.firestoreDatabaseId || (defaultFirebaseConfig as any)?.databaseId;
-    return rawDbId && rawDbId !== '(default)' ? getFirestore(app, rawDbId) : getFirestore(app);
+    const centralDb = rawDbId && rawDbId !== '(default)' ? getFirestore(app, rawDbId) : getFirestore(app);
+    attachLocalEmulatorsIfEnabled(centralDb);
+    return centralDb;
   } catch {
     return defaultDb;
   }
@@ -291,10 +293,12 @@ export function getInstituteFirebaseServices(workspace: MasterWorkspace): {
   const app = existing ?? initializeApp(workspace.firebaseWebConfig, appName);
   const rawDbId = workspace.firebaseWebConfig.firestoreDatabaseId;
   const db = rawDbId && rawDbId !== '(default)' ? getFirestore(app, rawDbId) : getFirestore(app);
+  const instAuth = getAuth(app);
+  attachLocalEmulatorsIfEnabled(db, instAuth);
   return {
     app,
     db,
-    auth: getAuth(app),
+    auth: instAuth,
     isIsolatedProject: true,
   };
 }

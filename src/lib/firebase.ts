@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
   getAuth, 
   initializeAuth,
+  connectAuthEmulator,
   browserLocalPersistence,
   browserSessionPersistence,
   indexedDBLocalPersistence,
@@ -15,11 +16,13 @@ import {
   deleteUser,
   reauthenticateWithPopup,
   onAuthStateChanged,
-  type User 
+  type User,
+  type Auth
 } from 'firebase/auth';
 import { 
   getFirestore,
   initializeFirestore,
+  connectFirestoreEmulator,
   memoryLocalCache,
   getDocFromServer,
   doc, 
@@ -40,7 +43,8 @@ import {
   orderBy,
   getCountFromServer,
   deleteField,
-  type Unsubscribe
+  type Unsubscribe,
+  type Firestore
 } from 'firebase/firestore';
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
 import { APP_BRAND } from '../config/appBrand';
@@ -330,6 +334,44 @@ export const auth = (() => {
     return getAuth(app);
   }
 })();
+
+let hasLoggedEmulatorBanner = false;
+
+/**
+ * Connects Firestore & Auth instances to local Firebase Emulators when
+ * `VITE_USE_EMULATORS=true` is explicitly enabled for zero-quota local testing.
+ */
+export function attachLocalEmulatorsIfEnabled(
+  targetDb?: Firestore | null,
+  targetAuth?: Auth | null
+): void {
+  if (typeof window === 'undefined') return;
+  const env = (import.meta as any).env;
+  if (env?.VITE_USE_EMULATORS !== 'true') return;
+
+  const fsHost = String(env?.VITE_FIRESTORE_EMULATOR_HOST || '127.0.0.1').trim();
+  const fsPort = Number(env?.VITE_FIRESTORE_EMULATOR_PORT || 8080);
+  const authUrl = String(env?.VITE_AUTH_EMULATOR_URL || 'http://127.0.0.1:9099').trim();
+
+  if (targetDb) {
+    try {
+      connectFirestoreEmulator(targetDb, fsHost, fsPort);
+    } catch {}
+  }
+  if (targetAuth) {
+    try {
+      connectAuthEmulator(targetAuth, authUrl, { disableWarnings: true });
+    } catch {}
+  }
+  if (!hasLoggedEmulatorBanner) {
+    hasLoggedEmulatorBanner = true;
+    console.info(
+      `[LOCAL EMULATOR MODE] Firestore=${fsHost}:${fsPort}, Auth=${authUrl} (Zero Cloud Quota)`
+    );
+  }
+}
+
+attachLocalEmulatorsIfEnabled(db, auth);
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "1.2.22",
+  "version": "1.2.23",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -12,6 +12,11 @@
     "clean": "rm -rf dist build",
     "lint": "tsc --noEmit --skipLibCheck",
     "test:load": "tsx scripts/load-tester.ts",
+    "local:stack": "node scripts/run-local-stack.mjs",
+    "local:seed": "node scripts/seed-local-emulators.mjs",
+    "local:seed:scale": "node scripts/seed-scale-batch.mjs --local",
+    "local:loadtest": "tsx scripts/load-tester.ts --local --users=50 --mode=live",
+    "local:sim:2000": "tsx scripts/scale-load-simulator.ts --local --students=2000 --concurrency=150",
     "test:bot": "tsx scripts/synthetic-tester/runAudit.ts",
     "test:bot:turbo": "tsx scripts/synthetic-tester/runAudit.ts --mode=turbo",
     "test:bot:purge": "tsx scripts/synthetic-tester/purge.ts",

@@ -84,7 +84,8 @@ async function getGooglePublicKey(kid: string): Promise<CryptoKey | null> {
  */
 export async function verifyFirebaseToken(
   token: string,
-  projectId = FIREBASE_PROJECT_ID_DEFAULT
+  projectId = FIREBASE_PROJECT_ID_DEFAULT,
+  allowEmulator = false
 ): Promise<VerifiedFirebaseUser | null> {
   const trimmed = String(token || "").trim();
   const parts = trimmed.split(".");
@@ -105,7 +106,8 @@ export async function verifyFirebaseToken(
   }>(payloadB64);
 
   if (!header || !payload) return null;
-  if (header.alg !== "RS256" || !header.kid) return null;
+  const isEmulatorToken = allowEmulator && header.alg === "none";
+  if (!isEmulatorToken && (header.alg !== "RS256" || !header.kid)) return null;
   if (payload.aud !== projectId) return null;
   if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
   if (!payload.sub || typeof payload.sub !== "string") return null;
@@ -118,18 +120,20 @@ export async function verifyFirebaseToken(
   const provider = payload.firebase?.sign_in_provider || null;
   if (provider === "anonymous") return null;
 
-  const publicKey = await getGooglePublicKey(header.kid);
-  if (!publicKey) return null;
+  if (!isEmulatorToken) {
+    const publicKey = await getGooglePublicKey(header.kid!);
+    if (!publicKey) return null;
 
-  const signedBytes = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
-  const sigBytes = base64UrlToUint8Array(sigB64);
-  const isValid = await crypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
-    publicKey,
-    sigBytes,
-    signedBytes
-  );
-  if (!isValid) return null;
+    const signedBytes = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+    const sigBytes = base64UrlToUint8Array(sigB64);
+    const isValid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      publicKey,
+      sigBytes,
+      signedBytes
+    );
+    if (!isValid) return null;
+  }
 
   return {
     uid: payload.sub,

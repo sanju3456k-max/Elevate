@@ -17,9 +17,13 @@ import {
   RotateCcw,
   RotateCw,
   PictureInPicture2,
+  MessageSquare,
 } from 'lucide-react';
 import { CloakedVideoPlayer } from './CloakedVideoPlayer';
+import { LiveChatReplayPanel } from '../live/LiveChatReplayPanel';
 import { useApp } from '../../../lms/LmsContext';
+import { auth } from '../../../lib/firebase';
+import { isMasterUser } from '../../../lib/masterAccount';
 import { formatDuration, getLectureThumbnailUrl } from '../../../lms/security';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
 import { usePlayerMorphTransition } from '../../../hooks/usePlayerMorphTransition';
@@ -76,6 +80,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
   const [totalDuration, setTotalDuration] = useState<number>(0);
   const [seekSeconds, setSeekSeconds] = useState<number | null>(null);
   const [noteInputText, setNoteInputText] = useState<string>('');
+  const [showArchivedLiveChat, setShowArchivedLiveChat] = useState<boolean>(false);
 
   // Determine authorization: student enrolled or guest mode enabled
   const isUserAllowed = useMemo(() => {
@@ -338,6 +343,12 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
   }, [lectures, playback?.lectureId]);
 
   const activeChapterId = playback?.chapterId || currentLecture?.chapterId || null;
+  const isAdminViewer = effectiveUser?.role === 'admin' || isMasterUser(auth.currentUser);
+  const archivedLiveClassId = isAdminViewer ? (currentLecture?.sourceLiveClassId || null) : null;
+
+  useEffect(() => {
+    setShowArchivedLiveChat(false);
+  }, [playback?.lectureId]);
 
   // Lectures strictly within the same chapter folder & same batch (never cross-chapter or cross-batch)
   const chapterLectures = useMemo(() => {
@@ -490,7 +501,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
               }`
             : `is-expanded fixed inset-x-0 bottom-0 w-full ${
                 isNativeAndroid()
-                  ? 'top-0 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.65rem)]'
+                  ? 'top-0 pt-[var(--android-status-bar-height,env(safe-area-inset-top,0px))]'
                   : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] md:top-[3.875rem] md:h-[calc(100dvh-3.875rem)] pt-0 md:pt-4'
               } z-[48] bg-white dark:bg-[#0b0c10] flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[max-content_minmax(max-content,1fr)] lg:gap-6 xl:gap-8 items-start overflow-hidden lg:overflow-y-auto px-0 lg:px-8 xl:px-10 pb-0 overscroll-contain select-text`
         }
@@ -799,21 +810,57 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
             className="lg:col-span-5 xl:col-span-4 lg:col-start-8 xl:col-start-9 lg:row-start-1 lg:row-span-2 w-full min-w-0 lg:relative lg:h-full lg:min-h-0"
           >
             <div className="w-full min-w-0 lg:absolute lg:inset-0 lg:flex lg:flex-col lg:overflow-hidden">
-          {/* Plain White Chapter Playlist Queue (Batches folder video list style, scoped to current chapter folder) */}
-          {chapterLectures.length > 0 && (
+          {/* Plain White Chapter Playlist Queue / Admin Archived Live Chat */}
+          {(chapterLectures.length > 0 || Boolean(archivedLiveClassId)) && (
             <div className="max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent pt-2 sm:pt-1 lg:pt-0 flex flex-col lg:flex-1 lg:min-h-0 w-full min-w-0">
-              <div className="max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent flex items-center justify-between -mx-3.5 px-3.5 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-2.5 py-2.5 lg:py-1 lg:pb-2.5 shrink-0">
+              <div className="max-lg:sticky max-lg:top-0 max-lg:z-10 max-lg:bg-white max-lg:dark:bg-[#0b0c10] lg:bg-transparent flex items-center justify-between gap-2 -mx-3.5 px-3.5 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-2.5 py-2.5 lg:py-1 lg:pb-2.5 shrink-0">
                 <div className="flex items-center space-x-2 min-w-0">
-                  <ListVideo className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
-                    More in this Chapter
-                  </h3>
+                  {showArchivedLiveChat && archivedLiveClassId ? (
+                    <>
+                      <MessageSquare className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
+                        Live Chat
+                      </h3>
+                    </>
+                  ) : (
+                    <>
+                      <ListVideo className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
+                        More in this Chapter
+                      </h3>
+                    </>
+                  )}
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0">
-                  {chapterLectures.length} {chapterLectures.length === 1 ? 'Lecture' : 'Lectures'}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {archivedLiveClassId && (
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedLiveChat((prev) => !prev)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border-none outline-none cursor-pointer transition ${
+                        showArchivedLiveChat
+                          ? 'bg-[#0b57d0] text-white'
+                          : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/15'
+                      }`}
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>{showArchivedLiveChat ? 'Videos' : 'Live Chat'}</span>
+                    </button>
+                  )}
+                  {!(showArchivedLiveChat && archivedLiveClassId) && chapterLectures.length > 0 && (
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0">
+                      {chapterLectures.length} {chapterLectures.length === 1 ? 'Lecture' : 'Lectures'}
+                    </span>
+                  )}
+                </div>
               </div>
 
+              {showArchivedLiveChat && archivedLiveClassId ? (
+                <LiveChatReplayPanel
+                  liveClassId={archivedLiveClassId}
+                  currentPlaybackSec={currentPlaybackSec}
+                  onSeekSeconds={(sec) => setSeekSeconds(sec)}
+                />
+              ) : (
               <div className="space-y-1 bg-transparent pr-0.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1 pb-0 lg:pb-8">
                 {chapterLectures.map((lec, lecIdx) => {
                   const isCurrent = lec.id === playback.lectureId;
@@ -901,6 +948,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                   );
                 })}
               </div>
+              )}
             </div>
           )}
             </div>

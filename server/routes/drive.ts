@@ -3,7 +3,7 @@ import crypto from "crypto";
 
 const router = Router();
 
-// In-memory LRU-style cache for streamed files to guarantee sub-5ms repeat access
+// In-memory byte-bounded LRU cache for streamed files to guarantee sub-5ms repeat access
 interface CachedFile {
   buffer: Buffer;
   contentType: string;
@@ -11,26 +11,47 @@ interface CachedFile {
   timestamp: number;
 }
 const fileCache = new Map<string, CachedFile>();
-const MAX_CACHE_ENTRIES = 40;
+const MAX_CACHE_ENTRIES = 350;
 const MAX_CACHED_FILE_SIZE = 25 * 1024 * 1024; // 25MB max per cached file
+const MAX_TOTAL_CACHE_BYTES = 250 * 1024 * 1024; // 250MB total RAM cap
+let totalCacheBytes = 0;
+
+// In-flight request coalescing so concurrent misses for the same fileId trigger only 1 upstream fetch
+const inFlightFetches = new Map<string, Promise<CachedFile | null>>();
+
+function deleteFromCache(key: string): void {
+  const existing = fileCache.get(key);
+  if (!existing) return;
+  fileCache.delete(key);
+  totalCacheBytes = Math.max(0, totalCacheBytes - existing.buffer.length);
+}
 
 function getFromCache(key: string): CachedFile | null {
   const item = fileCache.get(key);
   if (!item) return null;
   // Expire after 2 hours
   if (Date.now() - item.timestamp > 2 * 60 * 60 * 1000) {
-    fileCache.delete(key);
+    deleteFromCache(key);
     return null;
   }
+  // Refresh LRU recency
+  fileCache.delete(key);
+  fileCache.set(key, item);
   return item;
 }
 
 function setToCache(key: string, buffer: Buffer, contentType: string, etag: string) {
   if (buffer.length > MAX_CACHED_FILE_SIZE) return;
-  if (fileCache.size >= MAX_CACHE_ENTRIES) {
-    // Evict oldest
+  if (fileCache.has(key)) {
+    deleteFromCache(key);
+  }
+  while (
+    (fileCache.size >= MAX_CACHE_ENTRIES || totalCacheBytes + buffer.length > MAX_TOTAL_CACHE_BYTES) &&
+    fileCache.size > 0
+  ) {
     const oldestKey = fileCache.keys().next().value;
-    if (oldestKey) fileCache.delete(oldestKey);
+    if (!oldestKey) break;
+    deleteFromCache(oldestKey);
   }
   fileCache.set(key, {
     buffer,
@@ -38,6 +59,7 @@ function setToCache(key: string, buffer: Buffer, contentType: string, etag: stri
     etag,
     timestamp: Date.now(),
   });
+  totalCacheBytes += buffer.length;
 }
 
 /**
@@ -202,6 +224,7 @@ async function handleStream(req: any, res: any, fileId: string, externalUrl?: st
   // Check In-Memory Cache first
   const cached = getFromCache(cacheKey);
   if (cached) {
+    res.setHeader("X-Drive-Cache", "HIT");
     if (req.headers["if-none-match"] === cached.etag) {
       return res.status(304).end();
     }
@@ -212,87 +235,115 @@ async function handleStream(req: any, res: any, fileId: string, externalUrl?: st
     return res.send(cached.buffer);
   }
 
-  let fileBuffer: Buffer | null = null;
-  let mimeType = "application/octet-stream";
+  // Coalesce concurrent upstream fetches for the same cacheKey
+  let wasJoinedCoalesced = false;
+  let pending = inFlightFetches.get(cacheKey);
+  if (pending) {
+    wasJoinedCoalesced = true;
+  } else {
+    pending = (async (): Promise<CachedFile | null> => {
+      let fileBuffer: Buffer | null = null;
+      let mimeType = "application/octet-stream";
 
-  // Case 1: External URL (Firebase, AWS, direct PDF link)
-  if (externalUrl && !resolvedFileId) {
-    try {
-      const extRes = await fetch(externalUrl, { redirect: "follow" });
-      if (extRes.ok) {
-        const candidateBuf = Buffer.from(await extRes.arrayBuffer());
-        const detectedExt = detectMimeType(candidateBuf, extRes.headers.get("content-type") || "application/pdf");
-        if (detectedExt !== "text/html") {
-          fileBuffer = candidateBuf;
-          mimeType = detectedExt;
+      // Local load-test mock PDF generator (zero outbound Google Drive calls)
+      if (
+        process.env.LOCAL_MOCK_DRIVE === "true" &&
+        resolvedFileId.startsWith("local_drive_pdf_")
+      ) {
+        const mockPdfBody = `%PDF-1.4\n% Local Elevate Mock PDF for ${resolvedFileId}\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`;
+        fileBuffer = Buffer.from(mockPdfBody, "utf-8");
+        mimeType = "application/pdf";
+      }
+
+      // Case 1: External URL (Firebase, AWS, direct PDF link)
+      if (!fileBuffer && externalUrl && !resolvedFileId) {
+        try {
+          const extRes = await fetch(externalUrl, { redirect: "follow" });
+          if (extRes.ok) {
+            const candidateBuf = Buffer.from(await extRes.arrayBuffer());
+            const detectedExt = detectMimeType(candidateBuf, extRes.headers.get("content-type") || "application/pdf");
+            if (detectedExt !== "text/html") {
+              fileBuffer = candidateBuf;
+              mimeType = detectedExt;
+            }
+          }
+        } catch {
+          return null;
         }
       }
-    } catch (e: any) {
-      return res.status(502).json({ error: "Failed to fetch external document", details: e?.message });
-    }
-  }
 
-  // Case 2: Google Drive File
-  if (!fileBuffer && resolvedFileId) {
-    const authHeader = req.headers.authorization;
-    const queryToken = req.query.token as string | undefined;
-    const token = queryToken || (authHeader?.startsWith("Bearer ") ? authHeader.substring(7) : "");
+      // Case 2: Google Drive File
+      if (!fileBuffer && resolvedFileId) {
+        const authHeader = req.headers.authorization;
+        const queryToken = req.query.token as string | undefined;
+        const token = queryToken || (authHeader?.startsWith("Bearer ") ? authHeader.substring(7) : "");
 
-    if (token) {
-      // Authenticated fetch via Google Drive API
-      try {
-        let fetchUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(resolvedFileId)}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
-        const driveRes = await fetch(fetchUrl, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        if (token) {
+          try {
+            const fetchUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(resolvedFileId)}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
+            const driveRes = await fetch(fetchUrl, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
 
-        if (driveRes.ok) {
-          const authBuf = Buffer.from(await driveRes.arrayBuffer());
-          const authType = detectMimeType(authBuf, driveRes.headers.get("content-type") || "application/pdf");
-          if (authType !== "text/html") {
-            fileBuffer = authBuf;
-            mimeType = authType;
+            if (driveRes.ok) {
+              const authBuf = Buffer.from(await driveRes.arrayBuffer());
+              const authType = detectMimeType(authBuf, driveRes.headers.get("content-type") || "application/pdf");
+              if (authType !== "text/html") {
+                fileBuffer = authBuf;
+                mimeType = authType;
+              }
+            }
+          } catch {}
+        }
+
+        if (!fileBuffer) {
+          const publicResult = await fetchPublicDriveFile(resolvedFileId);
+          if (publicResult) {
+            fileBuffer = publicResult.buffer;
+            mimeType = publicResult.contentType;
           }
         }
-      } catch {}
-    }
-
-    // If no token or token fetch failed, try robust public streaming pipeline
-    if (!fileBuffer) {
-      const publicResult = await fetchPublicDriveFile(resolvedFileId);
-      if (publicResult) {
-        fileBuffer = publicResult.buffer;
-        mimeType = publicResult.contentType;
       }
+
+      if (!fileBuffer || fileBuffer.length === 0) return null;
+
+      const etag = `"${crypto.createHash("md5").update(fileBuffer).digest("hex")}"`;
+      setToCache(cacheKey, fileBuffer, mimeType, etag);
+      return { buffer: fileBuffer, contentType: mimeType, etag, timestamp: Date.now() };
+    })();
+    inFlightFetches.set(cacheKey, pending);
+  }
+
+  let resolved: CachedFile | null = null;
+  try {
+    resolved = await pending;
+  } finally {
+    if (!wasJoinedCoalesced) {
+      inFlightFetches.delete(cacheKey);
     }
   }
 
-  if (!fileBuffer || fileBuffer.length === 0) {
+  if (!resolved) {
     return res.status(404).json({
       error: "Unable to load document",
       message: "The document could not be retrieved from Google Drive or source URL.",
     });
   }
 
-  // Calculate ETag
-  const etag = `"${crypto.createHash("md5").update(fileBuffer).digest("hex")}"`;
-
-  // Store in cache
-  setToCache(cacheKey, fileBuffer, mimeType, etag);
-
-  if (req.headers["if-none-match"] === etag) {
+  if (req.headers["if-none-match"] === resolved.etag) {
     return res.status(304).end();
   }
 
-  res.setHeader("Content-Type", mimeType);
-  res.setHeader("ETag", etag);
-  res.setHeader("Content-Length", fileBuffer.length);
+  res.setHeader("X-Drive-Cache", wasJoinedCoalesced ? "HIT" : "MISS");
+  res.setHeader("Content-Type", resolved.contentType);
+  res.setHeader("ETag", resolved.etag);
+  res.setHeader("Content-Length", resolved.buffer.length);
   res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "*");
 
-  return res.send(fileBuffer);
+  return res.send(resolved.buffer);
 }
 
 // 1. Primary endpoint: /api/drive/stream?fileId=... or /api/drive/stream?url=...

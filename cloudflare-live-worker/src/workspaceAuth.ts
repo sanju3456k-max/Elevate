@@ -1,5 +1,12 @@
 import type { VerifiedFirebaseUser } from "./auth";
 
+let firestoreApiOrigin = "https://firestore.googleapis.com";
+
+export function setFirestoreEmulatorOrigin(origin?: string): void {
+  const clean = String(origin || "").trim().replace(/\/+$/, "");
+  firestoreApiOrigin = clean || "https://firestore.googleapis.com";
+}
+
 interface FirestoreValue {
   stringValue?: string;
   arrayValue?: { values?: FirestoreValue[] };
@@ -59,7 +66,7 @@ export async function isAuthorizedWorkspaceAdmin(options: {
 
   try {
     const res = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      `${firestoreApiOrigin}/v1/projects/${encodeURIComponent(
         options.projectId
       )}/databases/(default)/documents/master_workspaces/${encodeURIComponent(cleanWorkspaceId)}`,
       {

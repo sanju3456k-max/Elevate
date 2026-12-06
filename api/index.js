@@ -10,22 +10,37 @@ import { Router } from "express";
 import crypto from "crypto";
 var router = Router();
 var fileCache = /* @__PURE__ */ new Map();
-var MAX_CACHE_ENTRIES = 40;
+var MAX_CACHE_ENTRIES = 350;
 var MAX_CACHED_FILE_SIZE = 25 * 1024 * 1024;
+var MAX_TOTAL_CACHE_BYTES = 250 * 1024 * 1024;
+var totalCacheBytes = 0;
+var inFlightFetches = /* @__PURE__ */ new Map();
+function deleteFromCache(key) {
+  const existing = fileCache.get(key);
+  if (!existing) return;
+  fileCache.delete(key);
+  totalCacheBytes = Math.max(0, totalCacheBytes - existing.buffer.length);
+}
 function getFromCache(key) {
   const item = fileCache.get(key);
   if (!item) return null;
   if (Date.now() - item.timestamp > 2 * 60 * 60 * 1e3) {
-    fileCache.delete(key);
+    deleteFromCache(key);
     return null;
   }
+  fileCache.delete(key);
+  fileCache.set(key, item);
   return item;
 }
 function setToCache(key, buffer, contentType, etag) {
   if (buffer.length > MAX_CACHED_FILE_SIZE) return;
-  if (fileCache.size >= MAX_CACHE_ENTRIES) {
+  if (fileCache.has(key)) {
+    deleteFromCache(key);
+  }
+  while ((fileCache.size >= MAX_CACHE_ENTRIES || totalCacheBytes + buffer.length > MAX_TOTAL_CACHE_BYTES) && fileCache.size > 0) {
     const oldestKey = fileCache.keys().next().value;
-    if (oldestKey) fileCache.delete(oldestKey);
+    if (!oldestKey) break;
+    deleteFromCache(oldestKey);
   }
   fileCache.set(key, {
     buffer,
@@ -33,6 +48,7 @@ function setToCache(key, buffer, contentType, etag) {
     etag,
     timestamp: Date.now()
   });
+  totalCacheBytes += buffer.length;
 }
 function detectMimeType(buf, fallback = "application/octet-stream") {
   if (buf.length >= 4) {
@@ -154,6 +170,7 @@ async function handleStream(req, res, fileId, externalUrl) {
   const cacheKey = resolvedFileId ? `drive_${resolvedFileId}` : `url_${externalUrl}`;
   const cached = getFromCache(cacheKey);
   if (cached) {
+    res.setHeader("X-Drive-Cache", "HIT");
     if (req.headers["if-none-match"] === cached.etag) {
       return res.status(304).end();
     }
@@ -163,71 +180,103 @@ async function handleStream(req, res, fileId, externalUrl) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     return res.send(cached.buffer);
   }
-  let fileBuffer = null;
-  let mimeType = "application/octet-stream";
-  if (externalUrl && !resolvedFileId) {
-    try {
-      const extRes = await fetch(externalUrl, { redirect: "follow" });
-      if (extRes.ok) {
-        const candidateBuf = Buffer.from(await extRes.arrayBuffer());
-        const detectedExt = detectMimeType(candidateBuf, extRes.headers.get("content-type") || "application/pdf");
-        if (detectedExt !== "text/html") {
-          fileBuffer = candidateBuf;
-          mimeType = detectedExt;
+  let wasJoinedCoalesced = false;
+  let pending = inFlightFetches.get(cacheKey);
+  if (pending) {
+    wasJoinedCoalesced = true;
+  } else {
+    pending = (async () => {
+      let fileBuffer = null;
+      let mimeType = "application/octet-stream";
+      if (process.env.LOCAL_MOCK_DRIVE === "true" && resolvedFileId.startsWith("local_drive_pdf_")) {
+        const mockPdfBody = `%PDF-1.4
+% Local Elevate Mock PDF for ${resolvedFileId}
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj
+trailer << /Root 1 0 R >>
+%%EOF
+`;
+        fileBuffer = Buffer.from(mockPdfBody, "utf-8");
+        mimeType = "application/pdf";
+      }
+      if (!fileBuffer && externalUrl && !resolvedFileId) {
+        try {
+          const extRes = await fetch(externalUrl, { redirect: "follow" });
+          if (extRes.ok) {
+            const candidateBuf = Buffer.from(await extRes.arrayBuffer());
+            const detectedExt = detectMimeType(candidateBuf, extRes.headers.get("content-type") || "application/pdf");
+            if (detectedExt !== "text/html") {
+              fileBuffer = candidateBuf;
+              mimeType = detectedExt;
+            }
+          }
+        } catch {
+          return null;
         }
       }
-    } catch (e) {
-      return res.status(502).json({ error: "Failed to fetch external document", details: e?.message });
-    }
-  }
-  if (!fileBuffer && resolvedFileId) {
-    const authHeader = req.headers.authorization;
-    const queryToken = req.query.token;
-    const token = queryToken || (authHeader?.startsWith("Bearer ") ? authHeader.substring(7) : "");
-    if (token) {
-      try {
-        let fetchUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(resolvedFileId)}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
-        const driveRes = await fetch(fetchUrl, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (driveRes.ok) {
-          const authBuf = Buffer.from(await driveRes.arrayBuffer());
-          const authType = detectMimeType(authBuf, driveRes.headers.get("content-type") || "application/pdf");
-          if (authType !== "text/html") {
-            fileBuffer = authBuf;
-            mimeType = authType;
+      if (!fileBuffer && resolvedFileId) {
+        const authHeader = req.headers.authorization;
+        const queryToken = req.query.token;
+        const token = queryToken || (authHeader?.startsWith("Bearer ") ? authHeader.substring(7) : "");
+        if (token) {
+          try {
+            const fetchUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(resolvedFileId)}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
+            const driveRes = await fetch(fetchUrl, {
+              headers: { Authorization: `Bearer ${token}` }
+            });
+            if (driveRes.ok) {
+              const authBuf = Buffer.from(await driveRes.arrayBuffer());
+              const authType = detectMimeType(authBuf, driveRes.headers.get("content-type") || "application/pdf");
+              if (authType !== "text/html") {
+                fileBuffer = authBuf;
+                mimeType = authType;
+              }
+            }
+          } catch {
           }
         }
-      } catch {
+        if (!fileBuffer) {
+          const publicResult = await fetchPublicDriveFile(resolvedFileId);
+          if (publicResult) {
+            fileBuffer = publicResult.buffer;
+            mimeType = publicResult.contentType;
+          }
+        }
       }
-    }
-    if (!fileBuffer) {
-      const publicResult = await fetchPublicDriveFile(resolvedFileId);
-      if (publicResult) {
-        fileBuffer = publicResult.buffer;
-        mimeType = publicResult.contentType;
-      }
+      if (!fileBuffer || fileBuffer.length === 0) return null;
+      const etag = `"${crypto.createHash("md5").update(fileBuffer).digest("hex")}"`;
+      setToCache(cacheKey, fileBuffer, mimeType, etag);
+      return { buffer: fileBuffer, contentType: mimeType, etag, timestamp: Date.now() };
+    })();
+    inFlightFetches.set(cacheKey, pending);
+  }
+  let resolved = null;
+  try {
+    resolved = await pending;
+  } finally {
+    if (!wasJoinedCoalesced) {
+      inFlightFetches.delete(cacheKey);
     }
   }
-  if (!fileBuffer || fileBuffer.length === 0) {
+  if (!resolved) {
     return res.status(404).json({
       error: "Unable to load document",
       message: "The document could not be retrieved from Google Drive or source URL."
     });
   }
-  const etag = `"${crypto.createHash("md5").update(fileBuffer).digest("hex")}"`;
-  setToCache(cacheKey, fileBuffer, mimeType, etag);
-  if (req.headers["if-none-match"] === etag) {
+  if (req.headers["if-none-match"] === resolved.etag) {
     return res.status(304).end();
   }
-  res.setHeader("Content-Type", mimeType);
-  res.setHeader("ETag", etag);
-  res.setHeader("Content-Length", fileBuffer.length);
+  res.setHeader("X-Drive-Cache", wasJoinedCoalesced ? "HIT" : "MISS");
+  res.setHeader("Content-Type", resolved.contentType);
+  res.setHeader("ETag", resolved.etag);
+  res.setHeader("Content-Length", resolved.buffer.length);
   res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "*");
-  return res.send(fileBuffer);
+  return res.send(resolved.buffer);
 }
 router.get("/stream", async (req, res) => {
   const fileId = req.query.fileId || "";
@@ -4875,8 +4924,9 @@ async function verifyFirebaseToken(token, projectId = FIREBASE_PROJECT_ID_DEFAUL
   const [headerB64, payloadB64, sigB64] = parts;
   const header = decodeJwtPart(headerB64);
   const payload = decodeJwtPart(payloadB64);
+  const isEmulatorToken = Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST) && header.alg === "none";
   if (!header || !payload) return null;
-  if (header.alg !== "RS256" || !header.kid) return null;
+  if (!isEmulatorToken && (header.alg !== "RS256" || !header.kid)) return null;
   if (payload.aud !== projectId) return null;
   if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
   if (!payload.sub || typeof payload.sub !== "string") return null;
@@ -4885,16 +4935,18 @@ async function verifyFirebaseToken(token, projectId = FIREBASE_PROJECT_ID_DEFAUL
   if (typeof payload.iat !== "number" || payload.iat > nowSec + 300) return null;
   const provider = payload.firebase?.sign_in_provider || null;
   if (provider === "anonymous") return null;
-  const publicKey = await getGooglePublicKey(header.kid);
-  if (!publicKey) return null;
-  const sigBuf = Buffer.from(sigB64, "base64url");
-  const isValid = crypto2.verify(
-    "RSA-SHA256",
-    Buffer.from(`${headerB64}.${payloadB64}`),
-    publicKey,
-    sigBuf
-  );
-  if (!isValid) return null;
+  if (!isEmulatorToken) {
+    const publicKey = await getGooglePublicKey(header.kid);
+    if (!publicKey) return null;
+    const sigBuf = Buffer.from(sigB64, "base64url");
+    const isValid = crypto2.verify(
+      "RSA-SHA256",
+      Buffer.from(`${headerB64}.${payloadB64}`),
+      publicKey,
+      sigBuf
+    );
+    if (!isValid) return null;
+  }
   return {
     uid: payload.sub,
     email: typeof payload.email === "string" ? payload.email.toLowerCase().trim() : null,

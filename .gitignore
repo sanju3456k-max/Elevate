@@ -18,6 +18,7 @@ test_canvas.mjs
 *.ttf
 .leaderboards/
 loadtest-*-results.json
+local-consumption-report.json
 scripts/synthetic-tester/reports/
 scripts/synthetic-tester/last-run-manifest.json
 
@@ -27,6 +28,7 @@ dist-tenants/
 android/app/src/*/assets/public/
 .wrangler/
 .sim-cache/
+.emulator-data/
 
 # Single-file white-label client specs (contain API keys/signing/secrets)
 white-label-specs/*.institute.json

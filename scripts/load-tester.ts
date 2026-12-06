@@ -15,7 +15,7 @@
  */
 
 import { initializeApp } from 'firebase/app';
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, getDocs, collection, query, where, writeBatch } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, deleteDoc, getDocs, collection, query, where, writeBatch } from 'firebase/firestore';
 import fs from 'fs';
 import path from 'path';
 
@@ -30,6 +30,8 @@ const args = process.argv.slice(2).reduce<Record<string, string>>((acc, curr) =>
 
 const TARGET_USERS = parseInt(args.users || '25', 10);
 const TARGET_URL = (args.target || 'http://localhost:3000').replace(/\/+$/, '');
+const USE_LOCAL_EMULATOR = args.local === 'true' || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const WORKER_URL = (args.worker || (USE_LOCAL_EMULATOR ? 'http://127.0.0.1:8787' : '')).replace(/\/+$/, '');
 const MODE: 'virtual' | 'live' = (args.mode === 'live' ? 'live' : 'virtual');
 const AUTO_CLEANUP = args.cleanup !== 'false';
 const DURATION_SEC = parseInt(args.duration || '15', 10);
@@ -47,7 +49,15 @@ try {
     const fbConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     const app = initializeApp(fbConfig, `loadtest_${Date.now()}`);
     db = getFirestore(app);
-    console.log('🔥 Connected directly to Google Cloud Firestore:', fbConfig.projectId);
+    if (USE_LOCAL_EMULATOR) {
+      const rawHost = String(process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').trim();
+      const [emuHost, emuPortRaw] = rawHost.split(':');
+      const emuPort = Number(emuPortRaw || 8080);
+      connectFirestoreEmulator(db, emuHost || '127.0.0.1', emuPort);
+      console.log(`🧪 [LOCAL EMULATOR] Connected to Firestore Emulator (${emuHost}:${emuPort}) — Zero Cloud Quota`);
+    } else {
+      console.log('🔥 Connected directly to Google Cloud Firestore:', fbConfig.projectId);
+    }
   } else {
     console.warn('⚠️ firebase-applet-config.json not found, live firestore disabled');
   }
@@ -124,6 +134,12 @@ async function simulateStudent(botIndex: number): Promise<void> {
     await trackRequest('2. Standard Player Video Stream', () =>
       fetch(`${TARGET_URL}/api/video-metadata?id=WUvTyaaNkzM`, { headers: { 'x-forwarded-for': clientIp } })
     );
+
+    if (WORKER_URL) {
+      await trackRequest('2b. Local Cloudflare Worker Check', () =>
+        fetch(`${WORKER_URL}/api/live-classes?instituteId=elevate`, { headers: { 'x-forwarded-for': clientIp } })
+      );
+    }
 
     // 3. Mini Player Mode Video Switch (PIP Layout Transition & Stream Token Exchange)
     await trackRequest('3. Mini Player Mode Video Switch', async () => {
