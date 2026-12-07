@@ -203,11 +203,11 @@ public final class AppIntegrityGuard {
         try {
             String filesPath = context.getFilesDir().getAbsolutePath();
             String pkg = context.getPackageName();
-            if (!"com.elevatelabs.app".equals(pkg)) {
+            if (pkg == null || pkg.isEmpty()) {
                 return true;
             }
             // Normal Android multi-user paths are /data/user/<userId>/<pkg> or /data/data/<pkg>.
-            // Dual-space / virtual cloners nest inside another host app's data directory.
+            // Dual-space / virtual cloners nest inside another host app's data directory or user 999.
             String expectedUser0 = "/data/user/0/" + pkg;
             String expectedLegacy = "/data/data/" + pkg;
             if (!filesPath.startsWith(expectedUser0) && !filesPath.startsWith(expectedLegacy)) {
