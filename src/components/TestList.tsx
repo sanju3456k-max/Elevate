@@ -559,8 +559,8 @@ export const TestList: React.FC<TestListProps> = ({
     }
   };
 
-  // Lock body scroll strictly when full page modal is open
-  useScrollLock(!!detailedTest);
+  // Lock body scroll when full page modal or filter popover is open
+  useScrollLock(!!detailedTest || isTopicPopupOpen);
 
   // Synchronize status bar theme-color for Detailed Test overlay to match page body (#ffffff light / #0b0c10 dark)
   useEffect(() => {
@@ -791,10 +791,10 @@ export const TestList: React.FC<TestListProps> = ({
                           setActiveFilterTab(tab.id);
                           setFilterMenuSearch('');
                         }}
-                        className={`py-1.5 px-2 rounded-full text-[11px] font-bold transition-colors cursor-pointer border-0 outline-none ${
+                        className={`py-1.5 px-2 rounded-full text-[11px] font-bold transition-all cursor-pointer border-0 outline-none active:scale-95 ${
                           activeFilterTab === tab.id
                             ? 'bg-white dark:bg-[#282a30] text-[#0b57d0] dark:text-[#a8c7fa] shadow-xs'
-                            : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
+                            : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:bg-black/[0.08] dark:active:bg-white/[0.1]'
                         }`}
                       >
                         {tab.label}
@@ -830,7 +830,7 @@ export const TestList: React.FC<TestListProps> = ({
 
                   {/* Options List */}
                   {activeFilterTab !== 'title' ? (
-                    <div className="max-h-60 overflow-y-auto [scrollbar-width:thin] space-y-0.5">
+                    <div className="max-h-60 overflow-y-auto overscroll-contain [scrollbar-width:thin] space-y-0.5">
                       {(activeFilterTab === 'batch'
                         ? availableBatches
                         : activeFilterTab === 'folder'
@@ -880,10 +880,10 @@ export const TestList: React.FC<TestListProps> = ({
                                 }
                                 setIsTopicPopupOpen(false);
                               }}
-                              className={`w-full px-3 py-2 text-xs text-left rounded-[16px] flex items-center justify-between gap-2 transition-colors cursor-pointer border-0 outline-none select-none relative overflow-hidden ${
+                              className={`w-full px-3 py-2 text-xs text-left rounded-[16px] flex items-center justify-between gap-2 transition-all cursor-pointer border-0 outline-none select-none relative overflow-hidden active:scale-[0.985] ${
                                 isSelected
                                   ? 'bg-[#d3e3fd] dark:bg-[#004a77] text-[#041e49] dark:text-[#c2e7ff] font-bold'
-                                  : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] font-semibold'
+                                  : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:bg-[#e3e9f2] dark:active:bg-[#32353c] font-semibold'
                               }`}
                             >
                               <md-ripple />
@@ -910,7 +910,7 @@ export const TestList: React.FC<TestListProps> = ({
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="text-[#0b57d0] dark:text-[#a8c7fa] font-bold cursor-pointer border-0 bg-transparent"
+                          className="text-[#0b57d0] dark:text-[#a8c7fa] font-bold cursor-pointer border-0 bg-transparent px-2 py-0.5 rounded-full hover:bg-[#0b57d0]/10 dark:hover:bg-[#a8c7fa]/10 active:bg-[#0b57d0]/15 active:scale-95 transition-all"
                         >
                           Clear
                         </button>
@@ -934,7 +934,7 @@ export const TestList: React.FC<TestListProps> = ({
                           setFilterMenuSearch('');
                           setIsTopicPopupOpen(false);
                         }}
-                        className="text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] hover:underline cursor-pointer border-0 bg-transparent px-1"
+                        className="text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-[#0b57d0]/10 dark:hover:bg-[#a8c7fa]/10 active:bg-[#0b57d0]/15 active:scale-95 cursor-pointer border-0 bg-transparent px-2 py-0.5 rounded-full transition-all"
                       >
                         Reset all
                       </button>
@@ -980,7 +980,7 @@ export const TestList: React.FC<TestListProps> = ({
                       setIsSearchExpanded(false);
                     }}
                     title="Close Search"
-                    className="w-6 h-6 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center text-[#5e5e5e] dark:text-[#9aa0a6] cursor-pointer shrink-0 transition-colors border-0 outline-none"
+                    className="w-6 h-6 rounded-full hover:bg-black/8 dark:hover:bg-white/10 active:bg-black/15 dark:active:bg-white/15 active:scale-90 flex items-center justify-center text-[#5e5e5e] dark:text-[#9aa0a6] cursor-pointer shrink-0 transition-all border-0 outline-none"
                   >
                     <span className="material-symbols-outlined text-[15px]">close</span>
                   </button>
@@ -1056,7 +1056,7 @@ export const TestList: React.FC<TestListProps> = ({
       ) : (
         /* Unified Responsive Test Cards Grid (Title always in 1st row, Qs & Time always in bottom row) */
         <>
-          <div className="grid grid-cols-1 responsive-tablet-tests-grid test-library-grid gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-1 responsive-tablet-tests-grid test-library-grid gap-0.5 sm:gap-1.5">
             {visibleTests.map((test, index) => (
               <M3TestCard
                 key={test.id ? `test-card-${test.id}-${index}` : `test-card-index-${index}`}

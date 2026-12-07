@@ -650,7 +650,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                     className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                       modeFilter === 'all'
                         ? 'bg-[#0b57d0] text-white shadow-xs'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-95'
                     }`}
                   >
                     All
@@ -661,7 +661,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                     className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                       modeFilter === 'online'
                         ? 'bg-[#0b57d0] text-white shadow-xs'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-95'
                     }`}
                   >
                     Online
@@ -672,7 +672,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                     className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
                       modeFilter === 'omr'
                         ? 'bg-[#0b57d0] text-white shadow-xs'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-95'
                     }`}
                   >
                     OMR
@@ -880,7 +880,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                   type="button"
                   disabled={isPurgingGuests}
                   onClick={() => setShowPurgeConfirm(false)}
-                  className="px-4 py-2 rounded-full text-xs font-bold bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 border-0 cursor-pointer transition disabled:opacity-50"
+                  className="px-4 py-2 rounded-full text-xs font-bold bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 active:scale-95 text-slate-700 dark:text-zinc-200 border-0 cursor-pointer transition-all disabled:opacity-50"
                 >
                   Cancel
                 </button>

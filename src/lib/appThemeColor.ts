@@ -5,7 +5,37 @@
  * mutation drops that cause Android WebAPK status bars to flicker and fall back to black.
  */
 
+import { syncNativeStatusBarTheme } from './nativeHardwareBridge';
+
 let lastAppliedColor = '';
+
+function isColorDark(color: string): boolean {
+  const c = color.trim().toLowerCase();
+  if (c.startsWith('#')) {
+    let hex = c.slice(1);
+    if (hex.length === 3) {
+      hex = hex.split('').map((ch) => ch + ch).join('');
+    }
+    if (hex.length >= 6) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+        const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return luminance < 0.5;
+      }
+    }
+  }
+  const rgbMatch = c.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (rgbMatch) {
+    const r = Number(rgbMatch[1]);
+    const g = Number(rgbMatch[2]);
+    const b = Number(rgbMatch[3]);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance < 0.5;
+  }
+  return typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+}
 
 export function setAppThemeColor(color: string): void {
   if (typeof document === 'undefined') return;
@@ -49,6 +79,7 @@ export function setAppThemeColor(color: string): void {
     });
 
     lastAppliedColor = color;
+    syncNativeStatusBarTheme(isColorDark(color));
   } catch (err) {
     console.warn('Status bar theme color sync error:', err);
   }

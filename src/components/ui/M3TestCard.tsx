@@ -87,18 +87,24 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
       onClick={onClick}
       className={`m3-tap-card ${
         variant === 'flat'
-          ? `px-2.5 py-3 sm:px-3.5 sm:py-3.5 rounded-2xl bg-white dark:bg-[#0b0c10] hover:bg-slate-50/80 dark:hover:bg-white/[0.03] border-0 ${showPartitionLine ? 'md:border-b border-slate-100 dark:border-zinc-800/70' : ''} shadow-none ring-0`
-          : `px-2.5 py-3 sm:px-3.5 sm:py-3.5 rounded-2xl bg-white dark:bg-[#0b0c10] hover:bg-slate-50/80 dark:hover:bg-white/[0.03] border-0 ${showPartitionLine ? 'md:border-b border-slate-100 dark:border-zinc-800/70' : ''} shadow-none ring-0`
-      } relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-2.5 ${index >= 6 ? 'virtual-card-render' : ''}`}
+          ? `px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-2xl bg-white dark:bg-[#0b0c10] hover:bg-slate-50/80 dark:hover:bg-white/[0.03] border-0 ${showPartitionLine ? 'md:border-b border-slate-100 dark:border-zinc-800/70' : ''} shadow-none ring-0`
+          : `px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-2xl bg-white dark:bg-[#0b0c10] hover:bg-slate-50/80 dark:hover:bg-white/[0.03] border-0 ${showPartitionLine ? 'border-b border-slate-100/80 dark:border-zinc-800/60' : ''} shadow-none ring-0`
+      } relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-1 ${index >= 6 ? 'virtual-card-render' : ''}`}
     >
       <md-ripple />
 
       {/* Row 1: Topic tag & Batch Badge above title (hidden in flat batch mode), Title, and Master Delete Button */}
-      <div className="w-full space-y-1">
+      <div className="w-full space-y-0.5">
         {variant !== 'flat' ? (
           <>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                {displayBatchBadge && (
+                  <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold tracking-wide bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shrink-0">
+                    {displayBatchBadge}
+                  </span>
+                )}
+
                 {primaryLabel && (
                   <span
                     className={`text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider block truncate ${
@@ -110,12 +116,6 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
                     {primaryLabel}
                   </span>
                 )}
-
-                {displayBatchBadge && (
-                  <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold tracking-wide bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shrink-0">
-                    Batch: {displayBatchBadge}
-                  </span>
-                )}
               </div>
 
               {isMaster && onDelete && (
@@ -125,7 +125,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
                     e.stopPropagation();
                     onDelete();
                   }}
-                  className="p-1 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition border-0 bg-transparent cursor-pointer shrink-0"
+                  className="p-1 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:bg-rose-100 dark:active:bg-rose-950/60 active:scale-90 transition border-0 bg-transparent cursor-pointer shrink-0"
                   title="Delete / Unlink Test"
                   aria-label="Delete Test"
                 >
@@ -160,7 +160,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
                   e.stopPropagation();
                   onDelete();
                 }}
-                className="p-1 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition border-0 bg-transparent cursor-pointer shrink-0"
+                className="p-1 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:bg-rose-100 dark:active:bg-rose-950/60 active:scale-90 transition border-0 bg-transparent cursor-pointer shrink-0"
                 title="Delete / Unlink Test"
                 aria-label="Delete Test"
               >
@@ -172,7 +172,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
       </div>
 
       {/* Row 2: Question count & time (Left), Minimal Badge & Chevron (Bottom Right) */}
-      <div className="flex items-center justify-between w-full pt-0.5 pointer-events-none">
+      <div className="flex items-center justify-between w-full pointer-events-none">
         <div className="flex items-center gap-1.5 text-[11px] text-[#5e5e5e] dark:text-[#9aa0a6] font-medium leading-none">
           <span className="inline-flex items-center gap-1 text-[11px] text-[#444746] dark:text-[#c4c7c5] px-1 py-0.5 leading-none">
             <Package className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6] shrink-0" strokeWidth={2.2} />

@@ -13,7 +13,7 @@ export const APP_STYLES = {
   // Cards (Soft Tonal M3 Container Cards with 24px Radii and hairline tonal rim, zero heavy shadows)
   card: {
     base: 'bg-[#f6f8fc] dark:bg-[#16181d] rounded-[24px] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none transition-[transform,opacity,background-color] duration-200',
-    interactive: 'bg-[#f6f8fc] hover:bg-[#edf1f7] dark:bg-[#16181d] dark:hover:bg-[#1e2026] rounded-[24px] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none transition-[transform,opacity,background-color] duration-200 cursor-pointer',
+    interactive: 'bg-[#f6f8fc] hover:bg-[#edf1f7] active:bg-[#e5ebf5] dark:bg-[#16181d] dark:hover:bg-[#1e2026] dark:active:bg-[#252830] active:scale-[0.99] rounded-[24px] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none transition-[transform,opacity,background-color] duration-200 cursor-pointer',
     compact: 'bg-[#f6f8fc] dark:bg-[#16181d] rounded-[24px] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none transition-[transform,opacity,background-color] duration-200',
     activeRing: 'border-0 ring-2 ring-[#0b57d0]',
   },
@@ -57,7 +57,7 @@ export const APP_STYLES = {
     container: 'relative shrink-0 z-30',
     trigger: 'flex items-center gap-2 px-5 py-2.5 rounded-[28px] bg-[#f0f4f9] dark:bg-[#1e2024] hover:bg-[#e6ecf5] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-semibold shadow-none border-0 cursor-pointer active:scale-95 transition-[transform,opacity,background-color,box-shadow] duration-150 outline-none',
     menu: 'absolute left-0 mt-2 w-72 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto bg-white dark:bg-[#1e2024] shadow-[0_4px_16px_rgba(0,0,0,0.12)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.6)] rounded-[28px] p-2 z-50 border-0 [scrollbar-width:thin]',
-    item: 'w-full px-4 py-2.5 text-xs text-left rounded-[20px] flex items-center justify-between transition-[transform,opacity,background-color,box-shadow] duration-150 cursor-pointer border-0 text-[#1f1f1f] dark:text-[#e3e3e3] font-medium hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]',
+    item: 'w-full px-4 py-2.5 text-xs text-left rounded-[20px] flex items-center justify-between transition-[transform,opacity,background-color,box-shadow] duration-150 cursor-pointer border-0 text-[#1f1f1f] dark:text-[#e3e3e3] font-medium hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:bg-[#e3e9f2] dark:active:bg-[#32353c] active:scale-[0.985]',
     itemActive: 'w-full px-4 py-2.5 text-xs text-left rounded-[20px] flex items-center justify-between transition-[transform,opacity,background-color,box-shadow] duration-150 cursor-pointer border-0 bg-[#0084ff]/15 dark:bg-[#0084ff]/25 text-[#0084ff] dark:text-[#66b5ff] font-semibold',
   },
 
@@ -72,7 +72,7 @@ export const APP_STYLES = {
 
   // Navigation Items (M3 Drawer Item with Pill Selection Indicator)
   nav: {
-    item: 'w-full flex items-center justify-between p-3.5 rounded-[28px] text-[17px] font-semibold transition-[transform,opacity,background-color,box-shadow] duration-150 cursor-pointer border-0 bg-transparent text-[#444746] dark:text-[#c4c7c5] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8',
+    item: 'w-full flex items-center justify-between p-3.5 rounded-[28px] text-[17px] font-semibold transition-[transform,opacity,background-color,box-shadow] duration-150 cursor-pointer border-0 bg-transparent text-[#444746] dark:text-[#c4c7c5] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 active:bg-[#1f1f1f]/12 dark:active:bg-[#e3e3e3]/12 active:scale-[0.985]',
     itemActive: 'w-full flex items-center justify-between p-3.5 rounded-[28px] text-[17px] font-semibold transition-[transform,opacity,background-color,box-shadow] duration-150 cursor-pointer border-0 bg-[#0084ff]/15 dark:bg-[#0084ff]/25 text-[#0084ff] dark:text-[#66b5ff]',
   },
 
@@ -92,7 +92,7 @@ export const APP_STYLES = {
     topicButton: 'flex items-center gap-2 px-5 py-2.5 rounded-[28px] bg-[#f0f4f9] dark:bg-[#1e2024] hover:bg-[#e6ecf5] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-semibold shadow-none border-0 cursor-pointer active:scale-95 transition-[transform,opacity,background-color,box-shadow] duration-150 outline-none',
     countPill: 'text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] whitespace-nowrap px-4 py-2 rounded-[28px] bg-[#f0f4f9] dark:bg-[#1e2024] border-0 shadow-none shrink-0 ml-auto',
     grid: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-3',
-    card: 'bg-[#f6f8fc] hover:bg-[#edf1f7] dark:bg-[#16181d] dark:hover:bg-[#1e2026] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none rounded-[28px] transition-[transform,opacity,background-color] duration-200 cursor-pointer flex flex-col justify-between overflow-hidden group p-3.5 sm:p-4 space-y-2.5',
+    card: 'bg-[#f6f8fc] hover:bg-[#edf1f7] active:bg-[#e5ebf5] dark:bg-[#16181d] dark:hover:bg-[#1e2026] dark:active:bg-[#252830] active:scale-[0.985] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none rounded-[28px] transition-[transform,opacity,background-color] duration-200 cursor-pointer flex flex-col justify-between overflow-hidden group p-3.5 sm:p-4 space-y-2.5',
     cardTopic: 'text-[11px] font-bold text-[#0084ff] dark:text-[#66b5ff] uppercase tracking-wider truncate',
     cardTitle: 'text-[15px] sm:text-base font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0084ff] dark:group-hover:text-[#66b5ff] transition-colors line-clamp-2 leading-snug tracking-tight',
     cardMeta: 'flex items-center gap-2.5 text-xs text-[#5e5e5e] dark:text-[#c4c7c5] font-medium',

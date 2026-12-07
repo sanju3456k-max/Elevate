@@ -24,6 +24,11 @@ export const isNativeAndroid = (): boolean => {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 };
 
+export const isDocumentDarkTheme = (): boolean => {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.classList.contains('dark');
+};
+
 /**
  * Initializes native Android hardware controls when running inside the APK.
  */
@@ -38,11 +43,9 @@ export function initNativeHardwareIntegration(callbacks?: {
     warmUpDeviceNotificationPermission();
   } catch {}
 
-  // 1. Configure Immersive Edge-to-Edge Status Bar
+  // 1. Configure Immersive Edge-to-Edge Status Bar matching active document theme
   try {
-    StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
-    StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: '#00000000' }).catch(() => {});
+    syncNativeStatusBarTheme(isDocumentDarkTheme());
 
     // Fetch and dynamically apply exact native status bar height to CSS variable
     try {
@@ -122,10 +125,35 @@ export function initNativeHardwareIntegration(callbacks?: {
     console.warn('CapApp addListener notice:', e);
   }
 
+  let appStateListenerRemove: (() => void) | null = null;
+  const handleVisibilityOrFocusSync = () => {
+    if (document.visibilityState === 'visible') {
+      syncNativeStatusBarTheme(isDocumentDarkTheme());
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibilityOrFocusSync);
+
+  try {
+    const stateRes = CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        syncNativeStatusBarTheme(isDocumentDarkTheme());
+      }
+    });
+    if (stateRes && typeof (stateRes as any).then === 'function') {
+      (stateRes as any).then((handle: any) => {
+        appStateListenerRemove = () => handle?.remove?.();
+      }).catch(() => {});
+    } else if (stateRes && typeof (stateRes as any).remove === 'function') {
+      appStateListenerRemove = () => (stateRes as any).remove();
+    }
+  } catch {}
+
   return () => {
     window.removeEventListener('nativeHardwareBack', handleHardwareBack);
+    document.removeEventListener('visibilitychange', handleVisibilityOrFocusSync);
     if (backListenerRemove) backListenerRemove();
     if (pipBackListenerRemove) pipBackListenerRemove();
+    if (appStateListenerRemove) appStateListenerRemove();
   };
 }
 
@@ -342,12 +370,11 @@ export function hideNativeStatusBar(): void {
 /**
  * Restores status bar when exiting video fullscreen.
  */
-export function showNativeStatusBar(isDark: boolean = true): void {
+export function showNativeStatusBar(isDark?: boolean): void {
   if (!isNativeAndroid()) return;
   try {
+    const resolvedDark = typeof isDark === 'boolean' ? isDark : isDocumentDarkTheme();
     StatusBar.show().catch(() => {});
-    StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
-    StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: '#00000000' }).catch(() => {});
+    syncNativeStatusBarTheme(resolvedDark);
   } catch {}
 }

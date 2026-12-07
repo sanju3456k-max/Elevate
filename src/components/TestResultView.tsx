@@ -1064,7 +1064,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                       setIsFilterOpen(false);
                     }}
                     title="Close Palette"
-                    className="w-8 h-8 rounded-full bg-[#f0f4f9] hover:bg-[#e2e8f0] dark:bg-[#282a30] dark:hover:bg-[#343740] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-colors shadow-xs border-0 ring-0 cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-[#f0f4f9] hover:bg-[#e2e8f0] active:bg-[#d3dce8] dark:bg-[#282a30] dark:hover:bg-[#343740] dark:active:bg-[#3e424c] active:scale-90 text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-all shadow-xs border-0 ring-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1080,7 +1080,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsFilterOpen(!isFilterOpen)}
-                    className="w-full py-2 px-3.5 rounded-full bg-[#f0f4f9] hover:bg-[#e2e8f0] dark:bg-[#282a30] dark:hover:bg-[#343740] border-0 ring-0 text-xs font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-between shadow-xs cursor-pointer transition-colors"
+                    className="w-full py-2 px-3.5 rounded-full bg-[#f0f4f9] hover:bg-[#e2e8f0] active:bg-[#d3dce8] dark:bg-[#282a30] dark:hover:bg-[#343740] dark:active:bg-[#3e424c] active:scale-[0.98] border-0 ring-0 text-xs font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-between shadow-xs cursor-pointer transition-all"
                   >
                     <span>Filter: <strong className="capitalize text-[#0b57d0] dark:text-[#a8c7fa] font-extrabold">{panelFilter}</strong></span>
                     <ChevronDown className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6]" />
@@ -1105,10 +1105,10 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                               setPanelFilter(tab);
                               setIsFilterOpen(false);
                             }}
-                            className={`w-full px-3 py-1.5 text-xs text-left rounded-xl flex items-center justify-between font-medium capitalize transition-colors cursor-pointer border-0 ring-0 outline-none ${
+                            className={`w-full px-3 py-1.5 text-xs text-left rounded-xl flex items-center justify-between font-medium capitalize transition-all cursor-pointer border-0 ring-0 outline-none active:scale-[0.98] ${
                               panelFilter === tab 
                                 ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] font-extrabold shadow-xs' 
-                                : 'text-slate-700 dark:text-zinc-300 hover:bg-[#e2e5ec] dark:hover:bg-[#282a39]'
+                                : 'text-slate-700 dark:text-zinc-300 hover:bg-[#e2e5ec] dark:hover:bg-[#282a39] active:bg-[#d5dae6] dark:active:bg-[#323548]'
                             }`}
                           >
                             <span>{tab}</span>
@@ -1138,7 +1138,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                     </p>
                     <button
                       onClick={() => setPanelFilter('all')}
-                      className="px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] text-white dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] dark:text-[#062e6f] text-xs font-bold rounded-full shadow-xs border-0 ring-0 outline-none cursor-pointer"
+                      className="px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 text-white dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] dark:text-[#062e6f] text-xs font-bold rounded-full shadow-xs border-0 ring-0 outline-none transition-all cursor-pointer"
                     >
                       Show All Questions
                     </button>
@@ -1171,7 +1171,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                             setIsFilterOpen(false);
                           }}
                           title={`Question ${idx + 1}`}
-                          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full font-bold text-xs sm:text-sm flex items-center justify-center transition-all cursor-pointer border-0 ring-0 outline-none ${circleColor} ${
+                          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full font-bold text-xs sm:text-sm flex items-center justify-center transition-all cursor-pointer border-0 ring-0 outline-none active:scale-90 ${circleColor} ${
                             isCurrent 
                               ? 'shadow-md font-extrabold scale-110 ring-2 ring-[#0b57d0] dark:ring-[#a8c7fa] ring-offset-2 ring-offset-white dark:ring-offset-[#1e2024]' 
                               : 'hover:scale-105 shadow-xs'
@@ -2034,7 +2034,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                             type: attachedFile.type === 'image' ? 'image' : isPdf ? 'pdf' : 'file',
                           });
                         }}
-                        className="px-2.5 py-1 rounded-full bg-[#0084ff]/10 text-[#0084ff] text-[11px] font-bold hover:bg-[#0084ff]/20 transition-colors flex items-center gap-1 cursor-pointer border-0 ring-0 shadow-xs"
+                        className="px-2.5 py-1 rounded-full bg-[#0084ff]/10 text-[#0084ff] text-[11px] font-bold hover:bg-[#0084ff]/20 active:bg-[#0084ff]/25 active:scale-95 transition-all flex items-center gap-1 cursor-pointer border-0 ring-0 shadow-xs"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Preview</span>
@@ -2042,7 +2042,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setAttachedFile(null)}
-                        className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                        className="p-1 rounded-full text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-90 transition-all cursor-pointer"
                         title="Remove attachment"
                       >
                         <X className="w-4 h-4" />
@@ -2113,7 +2113,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAddNoteModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#252838] hover:bg-slate-200 dark:hover:bg-[#282a39] transition-colors cursor-pointer border-0 ring-0 shadow-xs"
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#252838] hover:bg-slate-200 dark:hover:bg-[#282a39] active:scale-95 transition-all cursor-pointer border-0 ring-0 shadow-xs"
                 >
                   Cancel
                 </button>

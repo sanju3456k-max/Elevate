@@ -72,10 +72,10 @@ export const M3NavigationBar: React.FC<M3NavigationBarProps> = ({
               >
                 {/* Active Indicator Pill (M3 Signature Pill) */}
                 <div
-                  className={`w-14 sm:w-16 h-8 rounded-full flex items-center justify-center transition-all duration-200 border-0 ring-0 ${
+                  className={`w-14 sm:w-16 h-8 rounded-full flex items-center justify-center transition-all duration-150 border-0 ring-0 ${
                     isActive
-                      ? 'bg-[#d3e3fd] dark:bg-[#0842a0] text-[#041e49] dark:text-[#d3e3fd] shadow-xs'
-                      : 'bg-transparent text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:bg-[#1a1b1f]/8 dark:group-hover:bg-[#e3e2e6]/8'
+                      ? 'bg-[#d3e3fd] dark:bg-[#0842a0] text-[#041e49] dark:text-[#d3e3fd] shadow-xs group-active:scale-95'
+                      : 'bg-transparent text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:bg-[#1a1b1f]/8 dark:group-hover:bg-[#e3e2e6]/8 group-active:bg-[#1a1b1f]/12 dark:group-active:bg-[#e3e2e6]/12 group-active:scale-95'
                   }`}
                 >
                   {item.icon}

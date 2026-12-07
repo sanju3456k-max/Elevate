@@ -679,6 +679,9 @@ public class PipPlugin extends Plugin {
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
                     MainActivity.applyAppNightMode(context, theme);
+                    if (getActivity() instanceof MainActivity) {
+                        ((MainActivity) getActivity()).applyStatusBarAppearance(!"dark".equals(theme));
+                    }
                 });
             }
         }

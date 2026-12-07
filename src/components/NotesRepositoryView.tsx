@@ -501,7 +501,7 @@ export const NotesRepositoryView: React.FC<NotesRepositoryViewProps> = ({
               <button
                 type="button"
                 onClick={handleSignOutDrive}
-                className="text-[10px] font-semibold text-slate-400 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 cursor-pointer border-0 ml-1.5 pl-2 opacity-80 hover:opacity-100 transition-colors"
+                className="text-[10px] font-semibold text-slate-400 hover:text-red-600 hover:bg-red-50 dark:text-zinc-400 dark:hover:text-red-400 dark:hover:bg-red-950/30 active:scale-95 cursor-pointer border-0 ml-1.5 px-2 py-0.5 rounded-full opacity-80 hover:opacity-100 transition-all"
                 title="Sign out of Google Drive"
               >
                 Sign Out

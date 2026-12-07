@@ -170,43 +170,21 @@ export const YouTubeStudioLaunchpadStrip: React.FC<YouTubeStudioLaunchpadStripPr
             </span>
           )}
         </div>
-
-        <div className="flex items-center gap-3">
-          {isYtConnected && (
-            <button
-              type="button"
-              onClick={() => void handleConnectYouTube(true)}
-              disabled={isConnectingYt}
-              className="text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-transparent border-none outline-none cursor-pointer p-0 flex items-center gap-1"
-            >
-              <RefreshCw className={`w-3 h-3 ${isConnectingYt ? 'animate-spin' : ''}`} />
-              <span>Switch YT</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowSetup((prev) => !prev)}
-            className="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white flex items-center gap-1 bg-transparent border-none outline-none cursor-pointer p-0"
-          >
-            <Settings2 className="w-3 h-3" />
-            <span>{profile.channelId ? 'Channel Setup' : 'Link Channel'}</span>
-          </button>
-        </div>
       </div>
 
-      {/* Borderless Action Pills */}
-      <div className="flex flex-wrap gap-2">
+      {/* Borderless Action Pills (Single Row on Mobile) */}
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap">
         <button
           type="button"
           onClick={() => void handleOpenStudio()}
-          className={`px-3.5 py-2 rounded-full text-[11px] font-bold flex items-center gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs ${
+          className={`flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-2 rounded-full text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs whitespace-nowrap min-w-0 ${
             mode === 'live'
               ? 'bg-red-600 hover:bg-red-700 text-white'
               : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white'
           }`}
         >
-          <ExternalLink className="w-3 h-3" />
-          <span>{mode === 'live' ? 'Open Studio (Go Live)' : 'Open Studio (Upload)'}</span>
+          <ExternalLink className="w-3 h-3 shrink-0" />
+          <span className="truncate">{mode === 'live' ? 'Open Studio (Go Live)' : 'Open Studio (Upload)'}</span>
         </button>
 
         {!isYtConnected && (
@@ -214,15 +192,15 @@ export const YouTubeStudioLaunchpadStrip: React.FC<YouTubeStudioLaunchpadStripPr
             type="button"
             onClick={() => void handleConnectYouTube(false)}
             disabled={isConnectingYt}
-            className="px-3.5 py-2 rounded-full bg-white dark:bg-[#1e2028] text-slate-800 dark:text-white hover:bg-white/80 dark:hover:bg-white/10 text-[11px] font-bold flex items-center gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs"
+            className="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-2 rounded-full bg-white dark:bg-[#1e2028] text-slate-800 dark:text-white hover:bg-white/80 dark:hover:bg-white/10 text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs whitespace-nowrap min-w-0"
           >
-            <Youtube className="w-3.5 h-3.5 text-red-600" />
-            <span>
+            <Youtube className="w-3.5 h-3.5 text-red-600 shrink-0" />
+            <span className="truncate">
               {isConnectingYt
                 ? 'Connecting Google...'
                 : mode === 'live'
-                  ? 'Connect YouTube & Pick Live'
-                  : 'Connect YouTube & Browse Playlists'}
+                  ? 'Connect & Pick Live'
+                  : 'Connect & Browse'}
             </span>
           </button>
         )}
@@ -230,10 +208,10 @@ export const YouTubeStudioLaunchpadStrip: React.FC<YouTubeStudioLaunchpadStripPr
         <button
           type="button"
           onClick={handleBrowseStudio}
-          className="px-3.5 py-2 rounded-full bg-white dark:bg-[#1e2028] text-slate-700 dark:text-slate-200 hover:bg-white/80 dark:hover:bg-white/10 text-[11px] font-bold flex items-center gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs"
+          className="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-2 rounded-full bg-white dark:bg-[#1e2028] text-slate-700 dark:text-slate-200 hover:bg-white/80 dark:hover:bg-white/10 text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs whitespace-nowrap min-w-0"
         >
-          <ListVideo className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
-          <span>{mode === 'live' ? 'Pick from Live Playlist' : 'All Playlists & Sync'}</span>
+          <ListVideo className="w-3 h-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
+          <span className="truncate">{mode === 'live' ? 'Pick from Live Playlist' : 'All Playlists & Sync'}</span>
         </button>
       </div>
 

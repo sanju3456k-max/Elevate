@@ -722,6 +722,29 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  const [stickyHeaderTop, setStickyHeaderTop] = useState<number>(57);
+
+  useEffect(() => {
+    const updateTop = () => {
+      const navEl = document.getElementById('app-navbar-wrapper');
+      if (navEl) {
+        const rect = navEl.getBoundingClientRect();
+        if (rect.height > 0) {
+          setStickyHeaderTop(Math.round(rect.height));
+        }
+      }
+    };
+    updateTop();
+    const navEl = document.getElementById('app-navbar-wrapper');
+    const ro = typeof ResizeObserver !== 'undefined' && navEl ? new ResizeObserver(updateTop) : null;
+    if (ro && navEl) ro.observe(navEl);
+    window.addEventListener('resize', updateTop);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateTop);
+    };
+  }, []);
+
   const {
     visibleItems: visibleHistoryGroups,
     hasMore: hasMoreHistoryGroups,
@@ -981,10 +1004,10 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                   key={pill.id}
                   type="button"
                   onClick={() => setProgressionRange(pill.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer border-0 ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer border-0 active:scale-95 ${
                     progressionRange === pill.id
                       ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                   }`}
                 >
                   {pill.label}
@@ -1233,9 +1256,12 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
         </div>
       </div>
 
-      {/* Attempt History List with Prominent Title & Clean Filter Row */}
+      {/* Attempt History List with Prominent Sticky Title & Clean Filter Row */}
       <div className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5">
+        <div
+          style={{ top: `${stickyHeaderTop}px` }}
+          className="sticky z-20 bg-white dark:bg-[#0b0c10] -mx-3 px-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 py-2.5 border-b border-slate-100/80 dark:border-zinc-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+        >
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-full bg-[#d3e3fd]/50 dark:bg-[#004a77]/30 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4" />
@@ -1404,9 +1430,9 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                     </div>
                   </div>
 
-                  {/* Row 4: Single combined strip for Rank, Time, and Score matching App UI */}
-                  <div className="flex items-center gap-2 pt-1">
-                    <div className="inline-flex items-center gap-2 sm:gap-2.5 px-3 py-1 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none shrink-0 text-[10.5px] sm:text-xs web-attempt-strip">
+                  {/* Row 4: Single combined strip for Rank, Time, Score + Icon-only Actions on Mobile */}
+                  <div className="flex items-center justify-between gap-2 pt-1 flex-nowrap">
+                    <div className="inline-flex items-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none min-w-0 shrink text-[10px] sm:text-xs web-attempt-strip overflow-hidden">
                       {/* Rank Section - Strictly rendered only for 1st ever attempt */}
                       {isLatestFirst && firstRank && (
                         <>
@@ -1437,20 +1463,52 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
 
                       {/* Score Section */}
                       <div 
-                        className="inline-flex items-center gap-1.5 font-extrabold shrink-0" 
+                        className="inline-flex items-center gap-1 sm:gap-1.5 font-extrabold shrink-0" 
                         title="Score"
                       >
-                        <Bookmark className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
-                        <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[10px] sm:text-[10.5px] web-attempt-score-label">Score:</span>
-                        <span className="text-xs sm:text-sm font-black font-mono tracking-tight text-[#0b57d0] dark:text-[#a8c7fa] web-attempt-score-value">{correctCount}/{totalQuestions}</span>
+                        <Bookmark className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
+                        <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-semibold text-[9.5px] sm:text-[10.5px] web-attempt-score-label">Score:</span>
+                        <span className="text-[11px] sm:text-sm font-black font-mono tracking-tight text-[#0b57d0] dark:text-[#a8c7fa] web-attempt-score-value">{correctCount}/{totalQuestions}</span>
                       </div>
+                    </div>
+
+                    {/* Action Buttons: Icon-only on mobile to stay on same row, labeled on sm+ */}
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedReportAttempt(latest);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-1 min-h-[28px] sm:min-h-[30px] bg-[#d3e3fd] hover:bg-[#c2e7ff] dark:bg-[#004a77] dark:hover:bg-[#005a92] active:scale-95 text-[#041e49] dark:text-[#c2e7ff] text-[10.5px] sm:text-xs font-bold rounded-full border-0 transition-all cursor-pointer whitespace-nowrap shrink-0 touch-manipulation"
+                        title="View detailed test report & analysis"
+                        aria-label="Analysis"
+                      >
+                        <BarChart2 className="w-3.5 h-3.5 stroke-[2.2] shrink-0 pointer-events-none" />
+                        <span className="hidden sm:inline pointer-events-none">Analysis</span>
+                      </button>
+
+                      <button
+                        id={`view-solution-btn-${latest.id}`}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onViewAttemptResult) onViewAttemptResult(latest);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-1 min-h-[28px] sm:min-h-[30px] bg-[#0b57d0] hover:bg-[#0842a0] text-white active:scale-95 text-[10.5px] sm:text-xs font-bold rounded-full border-0 shadow-none transition-all cursor-pointer whitespace-nowrap shrink-0 touch-manipulation"
+                        title="View detailed test solutions"
+                        aria-label="Solutions"
+                      >
+                        <Eye className="w-3.5 h-3.5 stroke-[2.2] shrink-0 pointer-events-none" />
+                        <span className="hidden sm:inline pointer-events-none">Solutions</span>
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                  {/* Row 5: View All Attempts button and Analysis & Solutions buttons strictly at the very bottom */}
-                  <div className="flex items-center justify-between gap-2 pt-2 mt-auto">
-                    {group.totalAttempts > 1 ? (
+                  {/* Row 5: View All Attempts button (only when multiple attempts exist) */}
+                  {group.totalAttempts > 1 && (
+                    <div className="flex items-center justify-start pt-2 mt-auto">
                       <button
                         type="button"
                         onClick={(e) => toggleExpandGroup(group.groupKey, e)}
@@ -1461,38 +1519,8 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                         <span>{isExpanded ? 'Hide attempts' : `View all ${group.totalAttempts} attempts`}</span>
                         <ChevronDown className={`w-3 h-3 sm:w-3.5 sm:h-3.5 transition-transform duration-200 shrink-0 ${isExpanded ? 'rotate-180' : ''}`} />
                       </button>
-                    ) : <div />}
-
-                    {/* Action Buttons: Report & Solutions */}
-                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedReportAttempt(latest);
-                        }}
-                        className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-[#d3e3fd] hover:bg-[#c2e7ff] dark:bg-[#004a77] dark:hover:bg-[#005a92] active:scale-95 text-[#041e49] dark:text-[#c2e7ff] text-[10.5px] sm:text-xs font-bold rounded-full border-0 transition-all cursor-pointer whitespace-nowrap"
-                        title="View detailed test report & analysis"
-                      >
-                        <BarChart2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.2]" />
-                        <span>Analysis</span>
-                      </button>
-
-                      <button
-                        id={`view-solution-btn-${latest.id}`}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onViewAttemptResult) onViewAttemptResult(latest);
-                        }}
-                        className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-[#0b57d0] hover:bg-[#0842a0] text-white active:scale-95 text-[10.5px] sm:text-xs font-bold rounded-full border-0 shadow-[0_2px_6px_rgba(11,87,208,0.25)] transition-all cursor-pointer whitespace-nowrap"
-                        title="View detailed test solutions"
-                      >
-                        <Eye className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.2]" />
-                        <span>Solutions</span>
-                      </button>
                     </div>
-                  </div>
+                  )}
 
                   {/* Nested Attempts List (Appears below the single unified row when expanded) */}
                   {group.totalAttempts > 1 && isExpanded && (
@@ -1585,8 +1613,8 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                                 </div>
 
                                 {/* Row 4: Single combined strip for Rank, Time, and Score matching App UI + Actions */}
-                                <div className="flex items-center justify-between text-[10.5px] pt-1 flex-wrap gap-2">
-                                  <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none shrink-0 text-[10px] sm:text-[10.5px] web-attempt-strip">
+                                <div className="flex items-center justify-between text-[10.5px] pt-1 flex-nowrap gap-2">
+                                  <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-0.5 rounded-full bg-[#edf2f9] dark:bg-[#26282e] border-0 ring-0 shadow-none min-w-0 shrink text-[10px] sm:text-[10.5px] web-attempt-strip overflow-hidden">
                                     {isFirst && firstRank ? (
                                       <>
                                         <div 
@@ -1617,16 +1645,19 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                                     </div>
                                   </div>
 
-                                  <div className="flex items-center gap-1.5 ml-auto flex-wrap">
+                                  <div className="flex items-center gap-1.5 ml-auto shrink-0">
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setSelectedReportAttempt(att);
                                       }}
-                                      className="px-2.5 py-1 rounded-full bg-[#d3e3fd] hover:bg-[#c2e7ff] dark:bg-[#004a77] text-[#041e49] dark:text-[#c2e7ff] text-[10px] font-bold border-0 transition-all cursor-pointer"
+                                      className="inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 min-h-[26px] rounded-full bg-[#d3e3fd] hover:bg-[#c2e7ff] dark:bg-[#004a77] dark:hover:bg-[#005a92] active:scale-95 text-[#041e49] dark:text-[#c2e7ff] text-[10px] font-bold border-0 transition-all cursor-pointer shrink-0 touch-manipulation"
+                                      title="View detailed test report & analysis"
+                                      aria-label="Analysis"
                                     >
-                                      Analysis
+                                      <BarChart2 className="w-3 h-3 stroke-[2.2] shrink-0 pointer-events-none" />
+                                      <span className="hidden sm:inline pointer-events-none">Analysis</span>
                                     </button>
                                     <button
                                       type="button"
@@ -1634,9 +1665,12 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                                         e.stopPropagation();
                                         if (onViewAttemptResult) onViewAttemptResult(att);
                                       }}
-                                      className="px-2.5 py-1 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white text-[10px] font-bold border-0 transition-all cursor-pointer"
+                                      className="inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 min-h-[26px] rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 text-white text-[10px] font-bold border-0 transition-all cursor-pointer shrink-0 touch-manipulation"
+                                      title="View detailed test solutions"
+                                      aria-label="Solutions"
                                     >
-                                      Solutions
+                                      <Eye className="w-3 h-3 stroke-[2.2] shrink-0 pointer-events-none" />
+                                      <span className="hidden sm:inline pointer-events-none">Solutions</span>
                                     </button>
                                   </div>
                                 </div>

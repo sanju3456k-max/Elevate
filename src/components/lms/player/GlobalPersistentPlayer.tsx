@@ -21,10 +21,12 @@ import {
 } from 'lucide-react';
 import { CloakedVideoPlayer } from './CloakedVideoPlayer';
 import { LiveChatReplayPanel } from '../live/LiveChatReplayPanel';
+import { GoogleDriveFileViewerModal, type DriveViewerItem } from '../viewer/GoogleDriveFileViewerModal';
 import { useApp } from '../../../lms/LmsContext';
 import { auth } from '../../../lib/firebase';
 import { isMasterUser } from '../../../lib/masterAccount';
-import { formatDuration, getLectureThumbnailUrl } from '../../../lms/security';
+import { isImageFile } from '../../../lib/filePreviewUtils';
+import { formatDuration, getLectureThumbnailUrl, deobfuscateDocumentSource } from '../../../lms/security';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
 import { usePlayerMorphTransition } from '../../../hooks/usePlayerMorphTransition';
 import { useLazyList } from '../../../hooks/useLazyList';
@@ -346,9 +348,12 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
   const activeChapterId = playback?.chapterId || currentLecture?.chapterId || null;
   const isAdminViewer = effectiveUser?.role === 'admin' || isMasterUser(auth.currentUser);
   const archivedLiveClassId = isAdminViewer ? (currentLecture?.sourceLiveClassId || null) : null;
+  const attachedNotes = useMemo(() => currentLecture?.pdfNotes || [], [currentLecture]);
+  const [isAttachedNoteOpen, setIsAttachedNoteOpen] = useState(false);
 
   useEffect(() => {
     setShowArchivedLiveChat(false);
+    setIsAttachedNoteOpen(false);
   }, [playback?.lectureId]);
 
   // Lectures strictly within the same chapter folder & same batch (never cross-chapter or cross-batch)
@@ -774,7 +779,17 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                       <span>Lecture {Math.max(1, chapterLectures.findIndex(l => l.id === playback.lectureId) + 1)} of {chapterLectures.length}</span>
                     </span>
                   )}
-                  {(totalDuration > 0 || Boolean(playback.durationMinutes)) && (
+                  {attachedNotes.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsAttachedNoteOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#d3e3fd]/80 hover:bg-[#d3e3fd] active:scale-95 dark:bg-[#004a77]/60 dark:hover:bg-[#004a77] text-[#041e49] dark:text-[#c2e7ff] text-xs font-bold border-0 cursor-pointer transition-all"
+                      title={attachedNotes.length === 1 ? `Open ${attachedNotes[0].title}` : `Open ${attachedNotes.length} attached notes`}
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>Notes</span>
+                    </button>
+                  ) : (totalDuration > 0 || Boolean(playback.durationMinutes)) ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-[#1e2024] text-slate-700 dark:text-zinc-300 text-xs font-semibold border-0">
                       <Clock className="w-3.5 h-3.5" />
                       <span>
@@ -783,7 +798,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                           : `${playback.durationMinutes} mins`}
                       </span>
                     </span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -990,6 +1005,25 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
       </div>
       )}
     </div>
+
+    {attachedNotes.length > 0 && (
+      <GoogleDriveFileViewerModal
+        isOpen={isAttachedNoteOpen}
+        items={attachedNotes.map((n): DriveViewerItem => ({
+          id: n.id,
+          title: n.title || 'Attached Notes',
+          url: n.fileUrl || n.url || '',
+          fileUrl: n.fileUrl || n.url || '',
+          previewImageUrl: n.previewImageUrl,
+          type: isImageFile({ fileName: n.title, fileUrl: deobfuscateDocumentSource(n.fileUrl || n.url || '') }) ? 'image' : 'pdf',
+          subtitle: activeFolderTitle || activeBatchTitle || 'Lecture Notes',
+          uploadedAt: n.createdAt,
+        }))}
+        initialIndex={0}
+        onClose={() => setIsAttachedNoteOpen(false)}
+        publicOnly={true}
+      />
+    )}
     </>
   );
 };

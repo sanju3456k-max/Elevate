@@ -1264,7 +1264,7 @@ export const NativeDocumentViewer: React.FC<NativeDocumentViewerProps> = ({
               ? { duration: 0.12 }
               : { type: 'spring', stiffness: 440, damping: 34, mass: 0.8 }
           }
-          className={`fixed inset-0 z-50 flex flex-col select-none overflow-hidden ${themeClasses.wrapper}`}
+          className={`fixed inset-0 z-[60] flex flex-col select-none overflow-hidden ${themeClasses.wrapper}`}
           onPointerDown={revealControls}
           onTouchStart={revealControls}
           onMouseMove={revealControls}

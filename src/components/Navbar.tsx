@@ -600,7 +600,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                               setIsProfileMenuOpen(false);
                               onOpenSettings();
                             }}
-                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 rounded-full transition-colors cursor-pointer"
+                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 active:bg-[#1f1f1f]/12 dark:active:bg-[#e3e3e3]/12 active:scale-[0.98] rounded-full transition-all cursor-pointer"
                           >
                             <div className="flex items-center gap-2">
                               <Sliders className="w-4 h-4 text-[#5e5e5e] dark:text-[#9aa0a6]" />
@@ -621,7 +621,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             setIsProfileMenuOpen(false);
                             onSignOut();
                           }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-full transition-colors cursor-pointer"
+                          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:bg-rose-100 dark:active:bg-rose-950/60 active:scale-[0.98] rounded-full transition-all cursor-pointer"
                         >
                           <LogOut className="w-4 h-4 shrink-0" />
                           <span>Sign Out</span>
@@ -712,7 +712,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   />
                                   <button
                                     type="submit"
-                                    className="px-2 py-1 rounded-lg bg-[#0b57d0] text-white text-[10px] font-bold border-0 cursor-pointer shrink-0"
+                                    className="px-2.5 py-1 rounded-lg bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 text-white text-[10px] font-bold border-0 cursor-pointer transition-all shrink-0"
                                   >
                                     Save
                                   </button>
@@ -729,7 +729,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                                       setIsEditingGuestName(true);
                                     }}
                                     title="Edit Guest Name"
-                                    className="p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-slate-500 dark:text-zinc-400 border-0 bg-transparent cursor-pointer shrink-0"
+                                    className="p-1 rounded-full hover:bg-black/10 dark:hover:bg-white/10 active:bg-black/15 dark:active:bg-white/15 active:scale-95 text-slate-500 dark:text-zinc-400 border-0 bg-transparent cursor-pointer transition-all shrink-0"
                                   >
                                     <Pencil className="w-3 h-3" />
                                   </button>
@@ -766,7 +766,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   setIsProfileMenuOpen(false);
                                   onOpenSettings();
                                 }}
-                                className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 rounded-full transition-colors cursor-pointer bg-transparent border-0"
+                                className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 active:bg-[#1f1f1f]/12 dark:active:bg-[#e3e3e3]/12 active:scale-[0.98] rounded-full transition-all cursor-pointer bg-transparent border-0"
                               >
                                 <div className="flex items-center gap-2">
                                   <Sliders className="w-4 h-4 text-[#5e5e5e] dark:text-[#9aa0a6]" />

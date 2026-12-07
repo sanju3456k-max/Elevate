@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.util.Rational;
 import android.view.DisplayCutout;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
@@ -21,7 +22,9 @@ import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.DisplayCutoutCompat;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import android.os.Handler;
 import android.os.Looper;
@@ -65,6 +68,27 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {}
     }
 
+    public void applyStatusBarAppearance(boolean isLight) {
+        try {
+            Window window = getWindow();
+            if (window == null) return;
+            View decorView = window.getDecorView();
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(isLight);
+                controller.setAppearanceLightNavigationBars(isLight);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public void syncStatusBarFromPrefs() {
+        try {
+            android.content.SharedPreferences prefs = getSharedPreferences("ElevateAppPrefs", MODE_PRIVATE);
+            String appTheme = prefs.getString("app_theme", "light");
+            applyStatusBarAppearance(!"dark".equals(appTheme));
+        } catch (Exception ignored) {}
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // Read app's stored theme condition (light vs dark) before installing splash
@@ -75,6 +99,10 @@ public class MainActivity extends BridgeActivity {
         androidx.core.splashscreen.SplashScreen.installSplashScreen(this);
         registerPlugin(PipPlugin.class);
         super.onCreate(savedInstanceState);
+        syncStatusBarFromPrefs();
+        try {
+            getWindow().getDecorView().post(this::syncStatusBarFromPrefs);
+        } catch (Exception ignored) {}
 
         try {
             if (this.bridge != null && this.bridge.getWebView() != null) {
@@ -231,6 +259,7 @@ public class MainActivity extends BridgeActivity {
             View decorView = getWindow().getDecorView();
             decorView.post(() -> {
                 ViewCompat.requestApplyInsets(decorView);
+                syncStatusBarFromPrefs();
             });
         } catch (Exception ignored) {}
     }
@@ -238,7 +267,16 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        syncStatusBarFromPrefs();
         startNetworkSecurityMonitoring();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            syncStatusBarFromPrefs();
+        }
     }
 
     @Override

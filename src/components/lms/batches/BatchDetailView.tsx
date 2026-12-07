@@ -2428,7 +2428,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                 )
               ) : (
                 <>
-                <div className="grid grid-cols-1 responsive-tablet-tests-grid gap-2.5 sm:gap-3">
+                <div className="grid grid-cols-1 responsive-tablet-tests-grid gap-0.5 sm:gap-1.5">
                   {visibleFolderTestsList.map((t, idx) => (
                     <M3TestCard
                       key={t.id || `folder-test-${idx}`}
