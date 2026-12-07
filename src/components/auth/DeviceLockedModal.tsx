@@ -39,6 +39,30 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
       })
     : 'Previously registered';
 
+  const blockedReason = status.blockedReason || 'device_mismatch';
+  const isSecurityEnvironmentBlock =
+    blockedReason === 'emulator_blocked' ||
+    blockedReason === 'cloned_blocked' ||
+    blockedReason === 'tamper_blocked';
+
+  const bannerTitle =
+    blockedReason === 'emulator_blocked'
+      ? 'Emulator Environment Blocked'
+      : blockedReason === 'cloned_blocked'
+      ? 'Cloned / Virtual App Blocked'
+      : blockedReason === 'tamper_blocked'
+      ? 'App Integrity Check Failed'
+      : 'Single-Device Security Lock';
+
+  const bannerSubtitle =
+    blockedReason === 'emulator_blocked'
+      ? 'Please use a genuine Android or Web device'
+      : blockedReason === 'cloned_blocked'
+      ? 'Dual-space / app cloners are not permitted'
+      : blockedReason === 'tamper_blocked'
+      ? 'Please install the official Elevate APK'
+      : 'Account Active on Another Device';
+
   return (
     <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md select-none">
       <div className="w-full max-w-md bg-white dark:bg-[#16181f] rounded-3xl shadow-2xl border border-red-500/20 overflow-hidden text-[#1f1f1f] dark:text-[#e3e3e3] animate-fade-in">
@@ -49,10 +73,10 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
           </div>
           <div>
             <h2 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Single-Device Security Lock
+              {bannerTitle}
             </h2>
             <p className="text-xs text-red-600 dark:text-red-400 font-semibold mt-1">
-              Account Active on Another Device
+              {bannerSubtitle}
             </p>
           </div>
         </div>
@@ -60,30 +84,33 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
         {/* Content Body */}
         <div className="px-6 py-4 space-y-4">
           <p className="text-xs text-slate-600 dark:text-zinc-400 text-center leading-relaxed">
-            For anti-piracy compliance and course access integrity, your account is bound to a single registered device.
+            {isSecurityEnvironmentBlock
+              ? 'For exam & content security, Elevate cannot run inside emulators, dual-space cloners, or modified APK builds.'
+              : 'For anti-piracy compliance and course access integrity, your account is bound to a single registered device.'}
           </p>
 
           {/* Comparison Cards */}
           <div className="space-y-2.5">
-            {/* Registered Device */}
-            <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center space-x-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <Laptop className="w-5 h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center space-x-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    Authorized Device
-                  </span>
+            {!isSecurityEnvironmentBlock && (
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center space-x-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Laptop className="w-5 h-5" />
                 </div>
-                <p className="text-xs font-bold text-slate-800 dark:text-zinc-200 truncate">
-                  {status.registeredDeviceLabel || 'Primary Registered Device'}
-                </p>
-                <p className="text-[10px] text-slate-500 dark:text-zinc-400">
-                  Locked on: {formattedRegDate}
-                </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center space-x-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                      Authorized Device
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-slate-800 dark:text-zinc-200 truncate">
+                    {status.registeredDeviceLabel || 'Primary Registered Device'}
+                  </p>
+                  <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                    Locked on: {formattedRegDate}
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Current Device (Blocked) */}
             <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center space-x-3">

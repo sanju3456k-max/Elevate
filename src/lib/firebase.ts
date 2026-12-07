@@ -272,9 +272,14 @@ export const db = (() => {
     return isDefaultDb ? getFirestore(app) : getFirestore(app, rawDbId);
   }
   try {
+    const firestoreSettings = {
+      localCache: memoryLocalCache(),
+      experimentalAutoDetectLongPolling: true,
+      ignoreUndefinedProperties: true,
+    };
     return isDefaultDb
-      ? initializeFirestore(app, { localCache: memoryLocalCache() })
-      : initializeFirestore(app, { localCache: memoryLocalCache() }, rawDbId);
+      ? initializeFirestore(app, firestoreSettings)
+      : initializeFirestore(app, firestoreSettings, rawDbId);
   } catch (err) {
     return isDefaultDb ? getFirestore(app) : getFirestore(app, rawDbId);
   }
@@ -311,7 +316,8 @@ if (typeof window !== 'undefined') {
         msg.includes('client is offline') ||
         msg.includes('code=unavailable') ||
         msg.includes('Failed to get document') ||
-        msg.includes('Could not reach Cloud Firestore backend')
+        msg.includes('Could not reach Cloud Firestore backend') ||
+        (msg.includes('FIRESTORE') && msg.includes('INTERNAL ASSERTION FAILED'))
       ) {
         event.preventDefault();
         console.warn('Handled offline Firestore rejection gracefully:', msg);

@@ -11,8 +11,10 @@ import android.os.Debug;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileReader;
 import java.security.MessageDigest;
+import java.util.Locale;
 
 /**
  * Runtime anti-tamper guard that verifies the APK's release signing certificate,
@@ -109,6 +111,119 @@ public final class AppIntegrityGuard {
                 }
             }
         } catch (Exception ignored) {}
+        return false;
+    }
+
+    /**
+     * Returns the lowercase hex SHA-256 of the primary APK signing certificate, or "" on failure.
+     */
+    public static String getSigningCertSha256(Context context) {
+        if (context == null) return "";
+        try {
+            PackageManager pm = context.getPackageManager();
+            String pkg = context.getPackageName();
+            PackageInfo info;
+            Signature[] signatures;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                if (info.signingInfo == null) return "";
+                signatures = info.signingInfo.hasMultipleSigners()
+                    ? info.signingInfo.getApkContentsSigners()
+                    : info.signingInfo.getSigningCertificateHistory();
+            } else {
+                info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                signatures = info.signatures;
+            }
+            if (signatures == null || signatures.length == 0) return "";
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return toHex(md.digest(signatures[0].toByteArray()));
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /**
+     * Public helper for native security telemetry: verifies the release signing cert,
+     * absence of debugger/debuggable flag, and absence of hooking libraries.
+     */
+    public static boolean isIntegrityValid(Context context) {
+        return context != null
+            && hasExpectedReleaseSignature(context)
+            && !isDebuggableOrAttached(context)
+            && !hasHookingLibraries();
+    }
+
+    /**
+     * Detects common Android emulators (Genymotion, BlueStacks, QEMU, Android SDK emulator, Nox, LDPlayer).
+     */
+    public static boolean isEmulator() {
+        String fingerprint = Build.FINGERPRINT != null ? Build.FINGERPRINT.toLowerCase(Locale.US) : "";
+        String model = Build.MODEL != null ? Build.MODEL.toLowerCase(Locale.US) : "";
+        String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.toLowerCase(Locale.US) : "";
+        String brand = Build.BRAND != null ? Build.BRAND.toLowerCase(Locale.US) : "";
+        String device = Build.DEVICE != null ? Build.DEVICE.toLowerCase(Locale.US) : "";
+        String product = Build.PRODUCT != null ? Build.PRODUCT.toLowerCase(Locale.US) : "";
+        String hardware = Build.HARDWARE != null ? Build.HARDWARE.toLowerCase(Locale.US) : "";
+
+        if (fingerprint.startsWith("generic")
+            || fingerprint.startsWith("unknown")
+            || fingerprint.contains("vbox")
+            || fingerprint.contains("test-keys")
+            || model.contains("google_sdk")
+            || model.contains("emulator")
+            || model.contains("android sdk built for x86")
+            || model.contains("bluestacks")
+            || manufacturer.contains("genymotion")
+            || (brand.startsWith("generic") && device.startsWith("generic"))
+            || "google_sdk".equals(product)
+            || product.contains("sdk_gphone")
+            || product.contains("vbox86p")
+            || product.contains("emulator")
+            || product.contains("simulator")
+            || hardware.contains("goldfish")
+            || hardware.contains("ranchu")
+            || hardware.contains("vbox86")) {
+            return true;
+        }
+
+        String[] qemuPipes = {"/dev/socket/qemud", "/dev/qemu_pipe"};
+        for (String path : qemuPipes) {
+            if (new File(path).exists()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Detects app cloners / dual-space / virtual app containers (Parallel Space, Dual Space, VirtualXposed, etc.).
+     */
+    public static boolean isClonedOrVirtualEnvironment(Context context) {
+        if (context == null) return false;
+        try {
+            String filesPath = context.getFilesDir().getAbsolutePath();
+            String pkg = context.getPackageName();
+            if (!"com.elevatelabs.app".equals(pkg)) {
+                return true;
+            }
+            // Normal Android multi-user paths are /data/user/<userId>/<pkg> or /data/data/<pkg>.
+            // Dual-space / virtual cloners nest inside another host app's data directory.
+            String expectedUser0 = "/data/user/0/" + pkg;
+            String expectedLegacy = "/data/data/" + pkg;
+            if (!filesPath.startsWith(expectedUser0) && !filesPath.startsWith(expectedLegacy)) {
+                // Allow secondary work profile (/data/user/<n>/<pkg>) only if not nested in another package
+                String lower = filesPath.toLowerCase(Locale.US);
+                if (lower.contains("parallel")
+                    || lower.contains("dual")
+                    || lower.contains("virtual")
+                    || lower.contains("clone")
+                    || lower.contains("999")
+                    || !filesPath.endsWith("/" + pkg + "/files")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         return false;
     }
 

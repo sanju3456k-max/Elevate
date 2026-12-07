@@ -482,6 +482,9 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
   const [processingResetId, setProcessingResetId] = useState<string | null>(null);
 
   // Real-time listener for student hardware reset requests (visibility-aware to save Firestore reads)
+  const seenPendingResetIdsRef = useRef<Set<string>>(new Set());
+  const pendingResetInitializedRef = useRef(false);
+
   useEffect(() => {
     if (!db) return;
     let unsub: (() => void) | null = null;
@@ -493,8 +496,21 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       try {
         const q = query(collection(db, 'device_reset_requests'), where('status', '==', 'pending'));
         unsub = onSnapshot(q, (snapshot) => {
-          const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as any[];
           setPendingResetRequests(list);
+          if (!pendingResetInitializedRef.current) {
+            list.forEach((item) => seenPendingResetIdsRef.current.add(item.id));
+            pendingResetInitializedRef.current = true;
+          } else {
+            const newlyAdded = list.filter((item) => !seenPendingResetIdsRef.current.has(item.id));
+            newlyAdded.forEach((item) => seenPendingResetIdsRef.current.add(item.id));
+            if (newlyAdded.length > 0) {
+              const latest = newlyAdded[0];
+              showSecurityToast(
+                `New Device Reset Request from ${latest.studentName || latest.studentEmail || 'Student'}`
+              );
+            }
+          }
         }, (err) => {
           console.warn('Device reset requests listener:', err);
         });

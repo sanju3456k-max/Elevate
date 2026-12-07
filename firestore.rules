@@ -327,7 +327,28 @@ service cloud.firestore {
 
     // User profile documents and all subcollections (notes, sessions, settings, htmlNotesStudio, etc.)
     match /users/{userId} {
-      allow read, write: if isOwner(userId) || isMasterAdmin();
+      allow read: if isOwner(userId) || isMasterAdmin();
+      allow create: if isMasterAdmin() || (
+        isOwner(userId) &&
+        (!('registeredDeviceId' in request.resource.data) ||
+          request.resource.data.registeredDeviceId == null ||
+          (request.resource.data.registeredDeviceId is string &&
+           request.resource.data.registeredDeviceId.size() > 0 &&
+           request.resource.data.registeredDeviceId.size() <= 256))
+      );
+      allow update: if isMasterAdmin() || (
+        isOwner(userId) &&
+        (
+          resource.data.get('registeredDeviceId', null) == null ||
+          request.resource.data.get('registeredDeviceId', null) == resource.data.get('registeredDeviceId', null)
+        ) &&
+        (!('registeredDeviceId' in request.resource.data) ||
+          request.resource.data.registeredDeviceId == null ||
+          (request.resource.data.registeredDeviceId is string &&
+           request.resource.data.registeredDeviceId.size() > 0 &&
+           request.resource.data.registeredDeviceId.size() <= 256))
+      );
+      allow delete: if isMasterAdmin();
 
       match /{allSubcollections=**} {
         allow read, write: if isOwner(userId) || isMasterAdmin();
@@ -354,8 +375,14 @@ service cloud.firestore {
     // Students can submit a request for device unlock; Master Admin can read/manage all requests
     match /device_reset_requests/{userId} {
       allow read: if isOwner(userId) || isMasterAdmin();
-      allow create: if isOwner(userId);
-      allow update, delete: if isMasterAdmin();
+      allow create, update: if isMasterAdmin() || (
+        isOwner(userId) &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.uid == userId &&
+        (!('reason' in request.resource.data) ||
+          (request.resource.data.reason is string && request.resource.data.reason.size() <= 2000))
+      );
+      allow delete: if isMasterAdmin();
     }
 
     // Test Leaderboards: Lightweight rankings per test

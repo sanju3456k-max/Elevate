@@ -5,12 +5,28 @@ import { secureStorage } from './secureStorage';
 import type { User } from 'firebase/auth';
 
 const DEVICE_ID_STORAGE_KEY = 'elevate_device_id_v1';
+const SESSION_TOKEN_STORAGE_KEY = 'elevate_session_token_v1';
+
+export interface DeviceSecurityProfile {
+  hardwareDeviceId: string;
+  deviceModel: string;
+  osVersion: string;
+  isEmulator: boolean;
+  isCloned: boolean;
+  signatureValid: boolean;
+  publicKeyB64: string;
+}
 
 export interface DeviceMetadata {
   id: string;
   label: string;
   os: string;
   browser: string;
+  hardwareKeyB64?: string;
+  isNative?: boolean;
+  screen?: string;
+  hardwareConcurrency?: number;
+  platform?: string;
   registeredAt?: string;
   lastActiveAt?: string;
 }
@@ -18,16 +34,18 @@ export interface DeviceMetadata {
 export interface DeviceLockStatus {
   allowed: boolean;
   isMaster?: boolean;
+  blockedReason?: 'device_mismatch' | 'emulator_blocked' | 'cloned_blocked' | 'tamper_blocked';
   registeredDeviceLabel?: string;
   registeredDeviceAt?: string;
   currentDeviceLabel?: string;
   currentDeviceId?: string;
   userEmail?: string;
   userName?: string;
+  sessionToken?: string;
 }
 
 /**
- * Returns or generates a persistent device UUID in localStorage.
+ * Returns or generates a persistent device UUID mirrored in secureStorage and localStorage.
  */
 export function getOrCreateDeviceId(): string {
   if (typeof window === 'undefined') {
@@ -35,10 +53,53 @@ export function getOrCreateDeviceId(): string {
   }
   let id = secureStorage.getItem(DEVICE_ID_STORAGE_KEY);
   if (!id) {
-    id = `dev_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
-    secureStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+    try {
+      id = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    } catch {
+      id = null;
+    }
+  }
+  if (!id) {
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+        : Math.random().toString(36).substring(2, 10);
+    id = `dev_${Date.now()}_${rand}`;
+  }
+  secureStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+  try {
+    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+  } catch {
+    // Ignore storage quota / private mode errors
   }
   return id;
+}
+
+export function getLocalSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const fromSecure = secureStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+  if (fromSecure) return fromSecure;
+  try {
+    return window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function createAndStoreSessionToken(): string {
+  const token =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `sess_${Date.now()}_${Math.random().toString(36).substring(2, 12)}`;
+  if (typeof window !== 'undefined') {
+    secureStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+    try {
+      window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return token;
 }
 
 /**
@@ -66,13 +127,75 @@ export function getDeviceMetadata(): DeviceMetadata {
   else if (/safari/i.test(ua) && !/chrome/i.test(ua)) browser = 'Safari';
   else if (/opr|opera/i.test(ua)) browser = 'Opera';
 
+  const screenStr =
+    typeof window !== 'undefined' && window.screen
+      ? `${window.screen.width}x${window.screen.height}`
+      : undefined;
+  const hardwareConcurrency =
+    typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : undefined;
+  const platform = navigator.platform || undefined;
+
   const label = `${browser} on ${os}`;
-  return { id, label, os, browser };
+  return {
+    id,
+    label,
+    os,
+    browser,
+    isNative: false,
+    screen: screenStr,
+    hardwareConcurrency,
+    platform,
+  };
+}
+
+/**
+ * Resolves hardware-backed device security metadata on native Android via PipBridge,
+ * falling back to Web/PWA metadata on browsers.
+ */
+export async function resolveDeviceSecurityMetadata(): Promise<{
+  metadata: DeviceMetadata;
+  securityProfile?: DeviceSecurityProfile;
+}> {
+  const fallback = getDeviceMetadata();
+  if (typeof window === 'undefined') {
+    return { metadata: fallback };
+  }
+
+  const cap = (window as any).Capacitor;
+  const isNative = Boolean(cap?.isNativePlatform?.());
+  const bridge = cap?.Plugins?.PipBridge;
+
+  if (!isNative || !bridge || typeof bridge.getDeviceSecurityProfile !== 'function') {
+    return { metadata: fallback };
+  }
+
+  try {
+    const profile: DeviceSecurityProfile = await bridge.getDeviceSecurityProfile();
+    if (profile && profile.hardwareDeviceId) {
+      const nativeId = `and_${profile.hardwareDeviceId}`;
+      return {
+        metadata: {
+          id: nativeId,
+          label: `${profile.deviceModel || 'Android Device'} (${profile.osVersion || 'Android'})`,
+          os: profile.osVersion || 'Android',
+          browser: 'Elevate Android App',
+          hardwareKeyB64: profile.publicKeyB64 || undefined,
+          isNative: true,
+        },
+        securityProfile: profile,
+      };
+    }
+  } catch (err) {
+    console.warn('Native getDeviceSecurityProfile failed, falling back to web ID:', err);
+  }
+
+  return { metadata: fallback };
 }
 
 /**
  * Checks if the current device is authorized for this user account.
  * - Master Admin is ALWAYS allowed (bypass).
+ * - Blocks emulators, cloned/virtual environments, and tampered APKs on native Android.
  * - First login on an account binds that device ID.
  * - Subsequent logins on different devices are BLOCKED.
  */
@@ -86,7 +209,41 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
     return { allowed: true, isMaster: true };
   }
 
-  const currentDev = getDeviceMetadata();
+  const { metadata: currentDev, securityProfile } = await resolveDeviceSecurityMetadata();
+
+  if (securityProfile) {
+    if (securityProfile.isEmulator) {
+      return {
+        allowed: false,
+        blockedReason: 'emulator_blocked',
+        currentDeviceLabel: currentDev.label,
+        currentDeviceId: currentDev.id,
+        userEmail: user.email || '',
+        userName: user.displayName || user.email?.split('@')[0] || 'Student',
+      };
+    }
+    if (securityProfile.isCloned) {
+      return {
+        allowed: false,
+        blockedReason: 'cloned_blocked',
+        currentDeviceLabel: currentDev.label,
+        currentDeviceId: currentDev.id,
+        userEmail: user.email || '',
+        userName: user.displayName || user.email?.split('@')[0] || 'Student',
+      };
+    }
+    if (!securityProfile.signatureValid) {
+      return {
+        allowed: false,
+        blockedReason: 'tamper_blocked',
+        currentDeviceLabel: currentDev.label,
+        currentDeviceId: currentDev.id,
+        userEmail: user.email || '',
+        userName: user.displayName || user.email?.split('@')[0] || 'Student',
+      };
+    }
+  }
+
   const userRef = doc(db, 'users', user.uid);
 
   try {
@@ -98,6 +255,7 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
     // Case 1: First-time device binding (or previous reset by admin)
     if (!registeredId) {
       const now = new Date().toISOString();
+      const sessionToken = createAndStoreSessionToken();
       await setDoc(
         userRef,
         {
@@ -105,29 +263,50 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
           registeredDeviceLabel: currentDev.label,
           registeredDeviceAt: now,
           lastActiveAt: now,
+          activeSessionToken: sessionToken,
           deviceInfo: {
             id: currentDev.id,
             label: currentDev.label,
             os: currentDev.os,
             browser: currentDev.browser,
+            hardwareKeyB64: currentDev.hardwareKeyB64 || null,
+            isNative: Boolean(currentDev.isNative),
+            screen: currentDev.screen || null,
+            hardwareConcurrency: currentDev.hardwareConcurrency || null,
+            platform: currentDev.platform || null,
             updatedAt: now,
           },
         },
         { merge: true }
       );
-      return { allowed: true, currentDeviceId: currentDev.id, currentDeviceLabel: currentDev.label };
+      return {
+        allowed: true,
+        currentDeviceId: currentDev.id,
+        currentDeviceLabel: currentDev.label,
+        sessionToken,
+      };
     }
 
     // Case 2: Matching registered device
     if (registeredId === currentDev.id) {
-      // Update activity timestamp non-blockingly
-      updateDoc(userRef, { lastActiveAt: new Date().toISOString() }).catch(() => {});
-      return { allowed: true, currentDeviceId: currentDev.id, currentDeviceLabel: currentDev.label };
+      const sessionToken = createAndStoreSessionToken();
+      // Update session token & activity timestamp non-blockingly
+      updateDoc(userRef, {
+        lastActiveAt: new Date().toISOString(),
+        activeSessionToken: sessionToken,
+      }).catch(() => {});
+      return {
+        allowed: true,
+        currentDeviceId: currentDev.id,
+        currentDeviceLabel: currentDev.label,
+        sessionToken,
+      };
     }
 
     // Case 3: Device mismatch! Blocked!
     return {
       allowed: false,
+      blockedReason: 'device_mismatch',
       registeredDeviceLabel: data?.registeredDeviceLabel || 'Another Device',
       registeredDeviceAt: data?.registeredDeviceAt || '',
       currentDeviceLabel: currentDev.label,
@@ -142,6 +321,44 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
 }
 
 /**
+ * Real-time single-session guard: forces logout if the admin resets the user's device lock
+ * or if a newer login supersedes activeSessionToken.
+ */
+export function subscribeToSessionGuard(
+  user: User,
+  localSessionToken: string,
+  onForceLogout: (reason: string) => void
+): () => void {
+  if (!user || !user.uid || isMasterUser(user)) {
+    return () => {};
+  }
+
+  const userRef = doc(db, 'users', user.uid);
+  return onSnapshot(
+    userRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (data?.registeredDeviceId === null) {
+        onForceLogout('Your device lock was reset by Admin. Please sign in again to bind your device.');
+        return;
+      }
+      if (
+        localSessionToken &&
+        typeof data?.activeSessionToken === 'string' &&
+        data.activeSessionToken.length > 0 &&
+        data.activeSessionToken !== localSessionToken
+      ) {
+        onForceLogout('You have been signed out because this account was opened in another session.');
+      }
+    },
+    (err) => {
+      console.warn('Session guard listener error:', err);
+    }
+  );
+}
+
+/**
  * Submits a device reset request to Admin.
  */
 export async function submitDeviceResetRequest(
@@ -150,7 +367,7 @@ export async function submitDeviceResetRequest(
 ): Promise<boolean> {
   if (!user || !user.uid) return false;
   try {
-    const currentDev = getDeviceMetadata();
+    const { metadata: currentDev } = await resolveDeviceSecurityMetadata();
     const reqRef = doc(db, 'device_reset_requests', user.uid);
     await setDoc(reqRef, {
       uid: user.uid,

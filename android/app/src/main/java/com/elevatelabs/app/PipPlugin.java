@@ -42,7 +42,16 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintJob;
 import android.print.PrintManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.spec.ECGenParameterSpec;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -970,5 +979,94 @@ public class PipPlugin extends Plugin {
                 call.reject("Download failed: " + ex.getMessage());
             }
         });
+    }
+
+    @PluginMethod
+    public void getDeviceSecurityProfile(PluginCall call) {
+        try {
+            Context context = getContext();
+            if (context == null) {
+                call.reject("Context unavailable");
+                return;
+            }
+
+            String androidId = Settings.Secure.getString(
+                context.getContentResolver(),
+                Settings.Secure.ANDROID_ID
+            );
+            if (androidId == null || androidId.trim().isEmpty()) {
+                androidId = Build.FINGERPRINT != null ? Build.FINGERPRINT : "unknown_android_id";
+            }
+
+            String certSha256 = AppIntegrityGuard.getSigningCertSha256(context);
+            String rawSeed = androidId + ":" + certSha256 + ":elevate_v2";
+
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(rawSeed.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b & 0xff));
+            }
+            String hardwareDeviceId = hex.toString();
+
+            String publicKeyB64 = getOrCreateHardwareKeyBase64();
+
+            String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+            String model = Build.MODEL != null ? Build.MODEL.trim() : "Android";
+            String deviceModel = (!manufacturer.isEmpty() && !model.toLowerCase().startsWith(manufacturer.toLowerCase()))
+                ? (manufacturer + " " + model)
+                : model;
+            String osVersion = "Android " + (Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : String.valueOf(Build.VERSION.SDK_INT));
+
+            boolean isEmulator = AppIntegrityGuard.isEmulator();
+            boolean isCloned = AppIntegrityGuard.isClonedOrVirtualEnvironment(context);
+            boolean signatureValid = AppIntegrityGuard.isIntegrityValid(context);
+
+            JSObject ret = new JSObject();
+            ret.put("hardwareDeviceId", hardwareDeviceId);
+            ret.put("deviceModel", deviceModel);
+            ret.put("osVersion", osVersion);
+            ret.put("isEmulator", isEmulator);
+            ret.put("isCloned", isCloned);
+            ret.put("signatureValid", signatureValid);
+            ret.put("publicKeyB64", publicKeyB64);
+            call.resolve(ret);
+        } catch (Exception ex) {
+            android.util.Log.e("PipPlugin", "getDeviceSecurityProfile failed: " + ex.getMessage(), ex);
+            call.reject("Device security profile failed: " + ex.getMessage());
+        }
+    }
+
+    private String getOrCreateHardwareKeyBase64() {
+        final String alias = "elevate_hw_device_key";
+        try {
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            if (!keyStore.containsAlias(alias)) {
+                KeyPairGenerator kpg = KeyPairGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_EC,
+                    "AndroidKeyStore"
+                );
+                KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                    alias,
+                    KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY
+                )
+                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .build();
+                kpg.initialize(spec);
+                KeyPair kp = kpg.generateKeyPair();
+                if (kp != null && kp.getPublic() != null) {
+                    return Base64.encodeToString(kp.getPublic().getEncoded(), Base64.NO_WRAP);
+                }
+            }
+            java.security.cert.Certificate cert = keyStore.getCertificate(alias);
+            if (cert != null && cert.getPublicKey() != null) {
+                return Base64.encodeToString(cert.getPublicKey().getEncoded(), Base64.NO_WRAP);
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("PipPlugin", "AndroidKeyStore hardware key unavailable: " + t.getMessage());
+        }
+        return "";
     }
 }

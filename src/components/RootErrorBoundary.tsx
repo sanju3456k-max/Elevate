@@ -30,6 +30,16 @@ export class RootErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Elevate RootErrorBoundary caught an unhandled rendering error:', error, errorInfo);
+    try {
+      const msg = String(error?.message || '');
+      if (msg.includes('FIRESTORE') && msg.includes('INTERNAL ASSERTION FAILED')) {
+        const key = 'elevate_firestore_assertion_reload';
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, '1');
+          window.location.reload();
+        }
+      }
+    } catch {}
   }
 
   private handleReload = () => {
