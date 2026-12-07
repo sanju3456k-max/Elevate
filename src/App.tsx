@@ -26,9 +26,9 @@ import { doc } from 'firebase/firestore';
 import {
   enforceDeviceLock,
   getOrCreateDeviceId,
-  getDeviceMetadata,
   resolveDeviceSecurityMetadata,
-  getLocalSessionToken,
+  getVerifiedDeviceCache,
+  clearVerifiedDeviceCache,
   type DeviceLockStatus,
 } from './lib/deviceAuthService';
 import { DeviceLockedModal } from './components/auth/DeviceLockedModal';
@@ -1642,7 +1642,7 @@ export default function App() {
     return () => unsubscribe();
   }, [showToast, handleUserAuthenticated]);
 
-  // Real-time Single Device Binding & Concurrency Enforcement
+  // One-shot Device Verification on login / cold launch (0 permanent listeners on verified devices)
   useEffect(() => {
     if (!currentUser || isMasterUser(currentUser) || isGuestUser(currentUser)) {
       setDeviceLockStatus(null);
@@ -1651,14 +1651,14 @@ export default function App() {
     }
 
     let disposed = false;
-    let unsub: (() => void) | null = null;
 
     resolveDeviceSecurityMetadata()
-      .then(({ metadata: currentDev, securityProfile }) => {
+      .then(async ({ metadata: currentDev, securityProfile }) => {
         if (disposed) return;
 
         if (securityProfile) {
           if (securityProfile.isEmulator) {
+            clearVerifiedDeviceCache();
             setDeviceLockStatus({
               allowed: false,
               blockedReason: 'emulator_blocked',
@@ -1671,6 +1671,7 @@ export default function App() {
             return;
           }
           if (securityProfile.isCloned) {
+            clearVerifiedDeviceCache();
             setDeviceLockStatus({
               allowed: false,
               blockedReason: 'cloned_blocked',
@@ -1683,6 +1684,7 @@ export default function App() {
             return;
           }
           if (!securityProfile.signatureValid) {
+            clearVerifiedDeviceCache();
             setDeviceLockStatus({
               allowed: false,
               blockedReason: 'tamper_blocked',
@@ -1697,96 +1699,28 @@ export default function App() {
         }
 
         const currentDevId = currentDev.id || getOrCreateDeviceId();
-        let wasBoundToThisDevice = false;
-        unsub = listenerManager.subscribeDocument(
-          `users/${currentUser.uid}`,
-          () => doc(db, 'users', currentUser.uid),
-          (snap) => {
-            const data = snap.exists() ? snap.data() : null;
-            const registeredId = data?.registeredDeviceId;
-            const isFreshLogin = isFreshSignInRef.current;
+        const cachedDevId = getVerifiedDeviceCache(currentUser.uid);
+        const isFreshLogin = isFreshSignInRef.current;
 
-            if (!registeredId) {
-              const pendingResetDeviceId =
-                typeof data?.pendingResetDeviceId === 'string' ? data.pendingResetDeviceId : null;
-              const isTargetedToOtherDevice =
-                Boolean(pendingResetDeviceId) && pendingResetDeviceId !== currentDevId;
-
-              if (wasBoundToThisDevice && (isTargetedToOtherDevice || !pendingResetDeviceId)) {
-                wasBoundToThisDevice = false;
-                signOutUser().catch(() => {});
-                setDeviceLockStatus(null);
-                setDeviceLockCheckedUid(currentUser.uid);
-                showToast('Your device lock was reset by Admin. Signed out on this device.', 'info');
-                return;
+        if (cachedDevId && cachedDevId === currentDevId && !isFreshLogin) {
+          // Already verified on this device: open home page immediately with 0 spinner & 0 writes
+          setDeviceLockCheckedUid(currentUser.uid);
+          enforceDeviceLock(currentUser, { isFreshLogin: false })
+            .then((status) => {
+              if (!disposed && !status.allowed) {
+                setDeviceLockStatus(status);
               }
+            })
+            .catch(() => {});
+          return;
+        }
 
-              // Bind this device (first login or approved reset) using prefetched snapshot data (0 extra reads)
-              enforceDeviceLock(currentUser, { prefetchedData: data, isFreshLogin }).then((status) => {
-                if (disposed) return;
-                isFreshSignInRef.current = false;
-                if (status.allowed) {
-                  wasBoundToThisDevice = true;
-                  setDeviceLockStatus(null);
-                  if (deviceLockStatusRef.current) {
-                    showToast('Device reset approved! Welcome back.', 'success');
-                  }
-                } else {
-                  setDeviceLockStatus(status);
-                }
-                setDeviceLockCheckedUid(currentUser.uid);
-              });
-              return;
-            }
-
-            if (registeredId !== currentDevId) {
-              isFreshSignInRef.current = false;
-              // Device mismatch (Account active or locked to another device)
-              setDeviceLockStatus({
-                allowed: false,
-                blockedReason: 'device_mismatch',
-                registeredDeviceLabel: data?.registeredDeviceLabel || 'Another Device',
-                registeredDeviceAt: data?.registeredDeviceAt || '',
-                currentDeviceLabel: currentDev.label || getDeviceMetadata().label,
-                currentDeviceId: currentDevId,
-                userEmail: currentUser.email || '',
-                userName: currentUser.displayName || '',
-              });
-              setDeviceLockCheckedUid(currentUser.uid);
-              return;
-            }
-
-            // Single-session token guard: force sign-out if superseded by a newer login
-            const localSessionToken = getLocalSessionToken();
-            if (
-              !isFreshLogin &&
-              localSessionToken &&
-              typeof data?.activeSessionToken === 'string' &&
-              data.activeSessionToken.length > 0 &&
-              data.activeSessionToken !== localSessionToken
-            ) {
-              signOutUser().catch(() => {});
-              setDeviceLockStatus(null);
-              setDeviceLockCheckedUid(currentUser.uid);
-              showToast('You have been signed out because this account was opened in another session.', 'error');
-              return;
-            }
-
-            // Rotate session token ONLY on fresh login or missing token (0 writes on normal reloads)
-            if (isFreshLogin || !localSessionToken || !data?.activeSessionToken) {
-              isFreshSignInRef.current = false;
-              enforceDeviceLock(currentUser, { prefetchedData: data, isFreshLogin: true }).catch(() => {});
-            }
-
-            wasBoundToThisDevice = true;
-            setDeviceLockStatus(null);
-            setDeviceLockCheckedUid(currentUser.uid);
-          },
-          (err) => {
-            console.warn('Real-time device lock check notice:', err);
-            if (!disposed) setDeviceLockCheckedUid(currentUser.uid);
-          }
-        );
+        // Fresh login or unverified device: single one-shot check
+        const status = await enforceDeviceLock(currentUser, { isFreshLogin });
+        if (disposed) return;
+        isFreshSignInRef.current = false;
+        setDeviceLockStatus(status.allowed ? null : status);
+        setDeviceLockCheckedUid(currentUser.uid);
       })
       .catch(() => {
         if (!disposed) setDeviceLockCheckedUid(currentUser.uid);
@@ -1794,9 +1728,49 @@ export default function App() {
 
     return () => {
       disposed = true;
-      if (unsub) unsub();
     };
-  }, [currentUser, showToast]);
+  }, [currentUser]);
+
+  // Temporary listener ONLY when this account is actively blocked on DeviceLockedModal
+  useEffect(() => {
+    if (
+      !currentUser ||
+      isMasterUser(currentUser) ||
+      isGuestUser(currentUser) ||
+      deviceLockStatus?.blockedReason !== 'device_mismatch'
+    ) {
+      return;
+    }
+
+    let disposed = false;
+    const unsub = listenerManager.subscribeDocument(
+      `users/${currentUser.uid}`,
+      () => doc(db, 'users', currentUser.uid),
+      (snap) => {
+        const data = snap.exists() ? snap.data() : null;
+        if (!data?.registeredDeviceId) {
+          enforceDeviceLock(currentUser, { prefetchedData: data, isFreshLogin: true }).then((status) => {
+            if (disposed) return;
+            if (status.allowed) {
+              setDeviceLockStatus(null);
+              setDeviceLockCheckedUid(currentUser.uid);
+              showToast('Device reset approved! Welcome back.', 'success');
+            } else {
+              setDeviceLockStatus(status);
+            }
+          });
+        }
+      },
+      (err) => {
+        console.warn('Blocked-device reset listener notice:', err);
+      }
+    );
+
+    return () => {
+      disposed = true;
+      unsub();
+    };
+  }, [currentUser, deviceLockStatus?.blockedReason, showToast]);
 
   // Global listener for firestore quota limit exhaustion and reset
   useEffect(() => {
@@ -2165,6 +2139,7 @@ export default function App() {
   const handleSignOut = async () => {
     try {
       setDeviceLockStatus(null);
+      clearVerifiedDeviceCache();
       await signOutUser();
       await clearAllNotesFromIDB();
       syncHub.stopSyncHub();

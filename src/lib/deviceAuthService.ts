@@ -6,6 +6,45 @@ import type { User } from 'firebase/auth';
 
 const DEVICE_ID_STORAGE_KEY = 'elevate_device_id_v1';
 const SESSION_TOKEN_STORAGE_KEY = 'elevate_session_token_v1';
+const VERIFIED_DEVICE_CACHE_KEY = 'elevate_device_verified_v1';
+
+export function getVerifiedDeviceCache(uid: string): string | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw =
+      secureStorage.getItem(VERIFIED_DEVICE_CACHE_KEY) ||
+      window.localStorage.getItem(VERIFIED_DEVICE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.uid === uid && typeof parsed.deviceId === 'string') {
+      return parsed.deviceId;
+    }
+  } catch {
+    // Ignore malformed cache
+  }
+  return null;
+}
+
+export function setVerifiedDeviceCache(uid: string, deviceId: string): void {
+  if (typeof window === 'undefined' || !uid || !deviceId) return;
+  const payload = JSON.stringify({ uid, deviceId, ts: Date.now() });
+  secureStorage.setItem(VERIFIED_DEVICE_CACHE_KEY, payload);
+  try {
+    window.localStorage.setItem(VERIFIED_DEVICE_CACHE_KEY, payload);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearVerifiedDeviceCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    secureStorage.removeItem(VERIFIED_DEVICE_CACHE_KEY);
+  } catch {}
+  try {
+    window.localStorage.removeItem(VERIFIED_DEVICE_CACHE_KEY);
+  } catch {}
+}
 
 export interface DeviceSecurityProfile {
   hardwareDeviceId: string;
@@ -277,6 +316,7 @@ export async function enforceDeviceLock(
         Date.now() - resetAtMs < 120_000;
 
       if (isRecentTargetedReset) {
+        clearVerifiedDeviceCache();
         return {
           allowed: false,
           blockedReason: 'device_mismatch',
@@ -315,6 +355,7 @@ export async function enforceDeviceLock(
         },
         { merge: true }
       );
+      setVerifiedDeviceCache(user.uid, currentDev.id);
       return {
         allowed: true,
         currentDeviceId: currentDev.id,
@@ -325,6 +366,7 @@ export async function enforceDeviceLock(
 
     // Case 2: Matching registered device
     if (registeredId === currentDev.id) {
+      setVerifiedDeviceCache(user.uid, currentDev.id);
       const existingToken = getLocalSessionToken();
       const cloudToken = typeof data?.activeSessionToken === 'string' ? data.activeSessionToken : '';
       const needsTokenWrite =
@@ -353,6 +395,7 @@ export async function enforceDeviceLock(
     }
 
     // Case 3: Device mismatch! Blocked!
+    clearVerifiedDeviceCache();
     return {
       allowed: false,
       blockedReason: 'device_mismatch',
