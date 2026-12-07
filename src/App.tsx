@@ -677,6 +677,8 @@ export default function App() {
 
   const [initialSeekSeconds, setInitialSeekSeconds] = useState<number | null>(null);
   const [deviceLockStatus, setDeviceLockStatus] = useState<DeviceLockStatus | null>(null);
+  const [deviceLockCheckedUid, setDeviceLockCheckedUid] = useState<string | null>(null);
+  const isFreshSignInRef = useRef<boolean>(false);
   const deviceLockStatusRef = useRef<DeviceLockStatus | null>(null);
   useEffect(() => {
     deviceLockStatusRef.current = deviceLockStatus;
@@ -1487,15 +1489,6 @@ export default function App() {
       console.warn('Background sync user profile warning:', err);
     });
 
-    // Enforce strict Single-Device Binding
-    enforceDeviceLock(user).then((status) => {
-      if (!status.allowed) {
-        setDeviceLockStatus(status);
-      } else {
-        setDeviceLockStatus(null);
-      }
-    }).catch(() => {});
-
     // Ensure app-initial-splash placeholder is removed if present
     const splashEl = document.getElementById('app-initial-splash');
     if (splashEl && splashEl.parentNode) {
@@ -1651,8 +1644,9 @@ export default function App() {
 
   // Real-time Single Device Binding & Concurrency Enforcement
   useEffect(() => {
-    if (!currentUser || isMasterUser(currentUser)) {
+    if (!currentUser || isMasterUser(currentUser) || isGuestUser(currentUser)) {
       setDeviceLockStatus(null);
+      setDeviceLockCheckedUid(currentUser?.uid || null);
       return;
     }
 
@@ -1673,6 +1667,7 @@ export default function App() {
               userEmail: currentUser.email || '',
               userName: currentUser.displayName || '',
             });
+            setDeviceLockCheckedUid(currentUser.uid);
             return;
           }
           if (securityProfile.isCloned) {
@@ -1684,6 +1679,7 @@ export default function App() {
               userEmail: currentUser.email || '',
               userName: currentUser.displayName || '',
             });
+            setDeviceLockCheckedUid(currentUser.uid);
             return;
           }
           if (!securityProfile.signatureValid) {
@@ -1695,6 +1691,7 @@ export default function App() {
               userEmail: currentUser.email || '',
               userName: currentUser.displayName || '',
             });
+            setDeviceLockCheckedUid(currentUser.uid);
             return;
           }
         }
@@ -1705,9 +1702,9 @@ export default function App() {
           `users/${currentUser.uid}`,
           () => doc(db, 'users', currentUser.uid),
           (snap) => {
-            if (!snap.exists()) return;
-            const data = snap.data();
+            const data = snap.exists() ? snap.data() : null;
             const registeredId = data?.registeredDeviceId;
+            const isFreshLogin = isFreshSignInRef.current;
 
             if (!registeredId) {
               const pendingResetDeviceId =
@@ -1719,13 +1716,15 @@ export default function App() {
                 wasBoundToThisDevice = false;
                 signOutUser().catch(() => {});
                 setDeviceLockStatus(null);
+                setDeviceLockCheckedUid(currentUser.uid);
                 showToast('Your device lock was reset by Admin. Signed out on this device.', 'info');
                 return;
               }
 
-              // Bind this device (first login or approved reset)
-              enforceDeviceLock(currentUser).then((status) => {
+              // Bind this device (first login or approved reset) using prefetched snapshot data (0 extra reads)
+              enforceDeviceLock(currentUser, { prefetchedData: data, isFreshLogin }).then((status) => {
                 if (disposed) return;
+                isFreshSignInRef.current = false;
                 if (status.allowed) {
                   wasBoundToThisDevice = true;
                   setDeviceLockStatus(null);
@@ -1735,11 +1734,13 @@ export default function App() {
                 } else {
                   setDeviceLockStatus(status);
                 }
+                setDeviceLockCheckedUid(currentUser.uid);
               });
               return;
             }
 
             if (registeredId !== currentDevId) {
+              isFreshSignInRef.current = false;
               // Device mismatch (Account active or locked to another device)
               setDeviceLockStatus({
                 allowed: false,
@@ -1751,12 +1752,14 @@ export default function App() {
                 userEmail: currentUser.email || '',
                 userName: currentUser.displayName || '',
               });
+              setDeviceLockCheckedUid(currentUser.uid);
               return;
             }
 
             // Single-session token guard: force sign-out if superseded by a newer login
             const localSessionToken = getLocalSessionToken();
             if (
+              !isFreshLogin &&
               localSessionToken &&
               typeof data?.activeSessionToken === 'string' &&
               data.activeSessionToken.length > 0 &&
@@ -1764,19 +1767,30 @@ export default function App() {
             ) {
               signOutUser().catch(() => {});
               setDeviceLockStatus(null);
+              setDeviceLockCheckedUid(currentUser.uid);
               showToast('You have been signed out because this account was opened in another session.', 'error');
               return;
             }
 
+            // Rotate session token ONLY on fresh login or missing token (0 writes on normal reloads)
+            if (isFreshLogin || !localSessionToken || !data?.activeSessionToken) {
+              isFreshSignInRef.current = false;
+              enforceDeviceLock(currentUser, { prefetchedData: data, isFreshLogin: true }).catch(() => {});
+            }
+
             wasBoundToThisDevice = true;
             setDeviceLockStatus(null);
+            setDeviceLockCheckedUid(currentUser.uid);
           },
           (err) => {
             console.warn('Real-time device lock check notice:', err);
+            if (!disposed) setDeviceLockCheckedUid(currentUser.uid);
           }
         );
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!disposed) setDeviceLockCheckedUid(currentUser.uid);
+      });
 
     return () => {
       disposed = true;
@@ -2110,6 +2124,7 @@ export default function App() {
     try {
       const user = await signInWithGoogle();
       if (user) {
+        isFreshSignInRef.current = true;
         setCurrentUser(user);
         setAppInstituteGuestMode(false);
         setIsInstituteGuestMode(false);
@@ -3398,6 +3413,46 @@ export default function App() {
     );
   }
 
+  // Strict Single-Device Security Gate: halt rendering the home page & LmsProvider until verified
+  if (deviceLockStatus && !deviceLockStatus.allowed) {
+    return (
+      <div className="fixed inset-0 z-[999999] overflow-hidden bg-slate-100 dark:bg-[#0b0c10] flex items-center justify-center p-4">
+        <DeviceLockedModal
+          status={deviceLockStatus}
+          currentUser={currentUser}
+          onSignOut={handleSignOut}
+          onRetryCheck={async () => {
+            if (!currentUser) return false;
+            const status = await enforceDeviceLock(currentUser, { isFreshLogin: true });
+            if (status.allowed) {
+              setDeviceLockStatus(null);
+              setDeviceLockCheckedUid(currentUser.uid);
+              showToast('Device reset approved! Welcome back.', 'success');
+              return true;
+            }
+            setDeviceLockStatus(status);
+            return false;
+          }}
+        />
+      </div>
+    );
+  }
+
+  const requiresDeviceCheck =
+    Boolean(currentUser) &&
+    !isMasterUser(currentUser, selectedInstituteId) &&
+    !isGuestUser(currentUser) &&
+    deviceLockCheckedUid !== currentUser?.uid;
+
+  if (requiresDeviceCheck) {
+    return (
+      <div className="fixed inset-0 overflow-hidden bg-white dark:bg-[#0b0c10] flex flex-col items-center justify-center gap-3 p-4 text-slate-700 dark:text-zinc-300">
+        <div className="w-8 h-8 rounded-full border-2 border-slate-300 dark:border-zinc-700 border-t-slate-900 dark:border-t-white animate-spin" />
+        <p className="text-xs font-medium tracking-wide">Verifying device security...</p>
+      </div>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
     <LmsProvider>
@@ -4425,26 +4480,6 @@ export default function App() {
         onCloseBatchPlayback={handleCloseBatchPlayback}
         onLiveRoomActiveChange={setIsLiveRoomActive}
       />
-
-      {/* Strict Single-Device Security Barrier Modal */}
-      {deviceLockStatus && !deviceLockStatus.allowed && (
-        <DeviceLockedModal
-          status={deviceLockStatus}
-          currentUser={currentUser}
-          onSignOut={handleSignOut}
-          onRetryCheck={async () => {
-            if (!currentUser) return false;
-            const status = await enforceDeviceLock(currentUser);
-            if (status.allowed) {
-              setDeviceLockStatus(null);
-              showToast('Device reset approved! Welcome back.', 'success');
-              return true;
-            }
-            setDeviceLockStatus(status);
-            return false;
-          }}
-        />
-      )}
     </div>
       </Suspense>
     </LmsProvider>

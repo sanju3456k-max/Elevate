@@ -105,10 +105,9 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
       : `Please install the official ${APP_BRAND.name} release build.`;
 
   return (
-    <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm select-none">
-      <div className="w-full max-w-[420px] bg-white dark:bg-[#16181f] rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 overflow-hidden text-slate-900 dark:text-zinc-100 animate-fade-in">
-        {/* Minimal Header */}
-        <div className="px-6 pt-6 pb-4 border-b border-slate-100 dark:border-zinc-800/80 flex items-start gap-3.5">
+    <div className="w-full max-w-[440px] max-h-[calc(100dvh-2rem)] bg-white dark:bg-[#16181f] rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 overflow-hidden text-slate-900 dark:text-zinc-100 flex flex-col animate-fade-in select-none">
+      {/* Minimal Header */}
+      <div className="px-5 pt-5 pb-3.5 border-b border-slate-100 dark:border-zinc-800/80 flex items-start gap-3 shrink-0">
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
               isSecurityEnvironmentBlock
@@ -134,8 +133,8 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
           </div>
         </div>
 
-        {/* Body */}
-        <div className="p-6 space-y-4">
+      {/* Scrollable Body for Portrait & Landscape */}
+      <div className="p-5 space-y-3.5 overflow-y-auto flex-1 min-h-0">
           {!isSecurityEnvironmentBlock && (
             <>
               {/* Option 1: Continue on previous device */}
@@ -268,26 +267,26 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
           )}
         </div>
 
-        {/* Minimal Footer */}
-        <div className="px-6 py-3.5 bg-slate-50 dark:bg-zinc-900/50 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
-          <a
-            href={`mailto:sanju3456k@gmail.com?subject=${encodeURIComponent(`${APP_BRAND.name} Device Change Approval`)}&body=${encodeURIComponent(`Hi Admin,\n\nI need a device change approval for my ${APP_BRAND.name} account${status.userEmail ? ` (${status.userEmail})` : ''}.\n\nReason: ${finalReason}`)}`}
-            title="sanju3456k@gmail.com"
-            className="text-xs font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 inline-flex items-center gap-1.5 transition no-underline truncate"
-          >
-            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Contact Support (sanju3456k@gmail.com)</span>
-          </a>
+      {/* Minimal Footer */}
+      <div className="px-5 py-3.5 bg-slate-50 dark:bg-zinc-900/50 border-t border-slate-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <a
+          href={`mailto:sanju3456k@gmail.com?subject=${encodeURIComponent(`${APP_BRAND.name} Device Change Approval`)}&body=${encodeURIComponent(`Hi Admin,\n\nI need a device change approval for my ${APP_BRAND.name} account${status.userEmail ? ` (${status.userEmail})` : ''}.\n\nReason: ${finalReason}`)}`}
+          className="text-xs font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 inline-flex items-start gap-1.5 transition no-underline min-w-0"
+        >
+          <MessageCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span className="break-all leading-snug">
+            Support: <span className="font-semibold text-slate-800 dark:text-zinc-200">sanju3456k@gmail.com</span>
+          </span>
+        </a>
 
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="px-3.5 py-1.5 rounded-lg bg-slate-200/80 dark:bg-zinc-800 hover:bg-slate-300/80 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 text-xs font-semibold border-none cursor-pointer inline-flex items-center gap-1.5 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="px-3.5 py-1.5 rounded-lg bg-slate-200/80 dark:bg-zinc-800 hover:bg-slate-300/80 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 text-xs font-semibold border-none cursor-pointer inline-flex items-center gap-1.5 transition shrink-0 ml-auto"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Sign Out</span>
+        </button>
       </div>
     </div>
   );

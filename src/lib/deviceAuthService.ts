@@ -199,7 +199,15 @@ export async function resolveDeviceSecurityMetadata(): Promise<{
  * - First login on an account binds that device ID.
  * - Subsequent logins on different devices are BLOCKED.
  */
-export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
+export interface EnforceDeviceLockOptions {
+  prefetchedData?: Record<string, any> | null;
+  isFreshLogin?: boolean;
+}
+
+export async function enforceDeviceLock(
+  user: User,
+  options?: EnforceDeviceLockOptions
+): Promise<DeviceLockStatus> {
   if (!user || !user.uid) {
     return { allowed: true };
   }
@@ -247,8 +255,13 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
   const userRef = doc(db, 'users', user.uid);
 
   try {
-    const snap = await getDoc(userRef);
-    const data = snap.exists() ? snap.data() : null;
+    let data: Record<string, any> | null;
+    if (options && 'prefetchedData' in options) {
+      data = options.prefetchedData ?? null;
+    } else {
+      const snap = await getDoc(userRef);
+      data = snap.exists() ? snap.data() : null;
+    }
 
     const registeredId = data?.registeredDeviceId;
 
@@ -312,17 +325,30 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
 
     // Case 2: Matching registered device
     if (registeredId === currentDev.id) {
-      const sessionToken = createAndStoreSessionToken();
-      // Update session token & activity timestamp non-blockingly
-      updateDoc(userRef, {
-        lastActiveAt: new Date().toISOString(),
-        activeSessionToken: sessionToken,
-      }).catch(() => {});
+      const existingToken = getLocalSessionToken();
+      const cloudToken = typeof data?.activeSessionToken === 'string' ? data.activeSessionToken : '';
+      const needsTokenWrite =
+        Boolean(options?.isFreshLogin) || !existingToken || !cloudToken || existingToken !== cloudToken;
+
+      if (needsTokenWrite) {
+        const sessionToken = createAndStoreSessionToken();
+        updateDoc(userRef, {
+          lastActiveAt: new Date().toISOString(),
+          activeSessionToken: sessionToken,
+        }).catch(() => {});
+        return {
+          allowed: true,
+          currentDeviceId: currentDev.id,
+          currentDeviceLabel: currentDev.label,
+          sessionToken,
+        };
+      }
+
       return {
         allowed: true,
         currentDeviceId: currentDev.id,
         currentDeviceLabel: currentDev.label,
-        sessionToken,
+        sessionToken: existingToken || cloudToken,
       };
     }
 
@@ -466,5 +492,67 @@ export async function adminResetDeviceLock(studentUid: string, requestId?: strin
   } catch (err) {
     console.error('Failed to reset student device lock:', err);
     return false;
+  }
+}
+
+export interface StudentDeviceDetails {
+  uid: string;
+  isBound: boolean;
+  registeredDeviceId: string | null;
+  registeredDeviceLabel: string | null;
+  registeredDeviceAt: string | null;
+  lastActiveAt: string | null;
+  resetAt: string | null;
+  os: string | null;
+  browser: string | null;
+  platform: string | null;
+  screen: string | null;
+  hardwareConcurrency: number | null;
+  isNative: boolean;
+  hasHardwareKey: boolean;
+}
+
+/**
+ * Fetches full device binding details for a student on demand (1 single Firestore read).
+ */
+export async function fetchStudentDeviceDetails(
+  studentUid: string
+): Promise<StudentDeviceDetails | null> {
+  if (!studentUid || !db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', studentUid));
+    if (!snap.exists()) return null;
+    const data = snap.data() || {};
+    const info = (data.deviceInfo && typeof data.deviceInfo === 'object' ? data.deviceInfo : {}) as Record<string, any>;
+    const registeredDeviceId =
+      typeof data.registeredDeviceId === 'string' && data.registeredDeviceId.trim()
+        ? data.registeredDeviceId
+        : null;
+
+    return {
+      uid: studentUid,
+      isBound: Boolean(registeredDeviceId),
+      registeredDeviceId,
+      registeredDeviceLabel:
+        typeof data.registeredDeviceLabel === 'string'
+          ? data.registeredDeviceLabel
+          : typeof info.label === 'string'
+            ? info.label
+            : null,
+      registeredDeviceAt: typeof data.registeredDeviceAt === 'string' ? data.registeredDeviceAt : null,
+      lastActiveAt: typeof data.lastActiveAt === 'string' ? data.lastActiveAt : null,
+      resetAt: typeof data.resetAt === 'string' ? data.resetAt : null,
+      os: typeof info.os === 'string' ? info.os : null,
+      browser: typeof info.browser === 'string' ? info.browser : null,
+      platform: typeof info.platform === 'string' ? info.platform : null,
+      screen: typeof info.screen === 'string' ? info.screen : null,
+      hardwareConcurrency:
+        typeof info.hardwareConcurrency === 'number' ? info.hardwareConcurrency : null,
+      isNative: Boolean(info.isNative),
+      hasHardwareKey: typeof info.hardwareKeyB64 === 'string' && info.hardwareKeyB64.length > 0,
+    };
+  } catch (err) {
+    console.warn('Failed to fetch student device details:', err);
+    return null;
   }
 }
