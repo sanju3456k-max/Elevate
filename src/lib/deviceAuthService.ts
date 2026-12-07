@@ -47,7 +47,11 @@ export function clearVerifiedDeviceCache(): void {
 export interface DeviceSecurityProfile {
   hardwareDeviceId: string;
   deviceModel: string;
+  brand?: string;
   osVersion: string;
+  sdkInt?: number;
+  cpuAbi?: string;
+  appVersion?: string;
   isEmulator: boolean;
   isCloned: boolean;
   signatureValid: boolean;
@@ -59,6 +63,10 @@ export interface DeviceMetadata {
   label: string;
   os: string;
   browser: string;
+  brand?: string;
+  sdkInt?: number;
+  cpuAbi?: string;
+  appVersion?: string;
   hardwareKeyB64?: string;
   isNative?: boolean;
   screen?: string;
@@ -216,8 +224,15 @@ export async function resolveDeviceSecurityMetadata(): Promise<{
           label: `${profile.deviceModel || 'Android Device'} (${profile.osVersion || 'Android'})`,
           os: profile.osVersion || 'Android',
           browser: 'Elevate Android App',
+          brand: profile.brand || undefined,
+          sdkInt: typeof profile.sdkInt === 'number' ? profile.sdkInt : undefined,
+          cpuAbi: profile.cpuAbi || undefined,
+          appVersion: profile.appVersion || undefined,
           hardwareKeyB64: profile.publicKeyB64 || undefined,
           isNative: true,
+          screen: fallback.screen,
+          hardwareConcurrency: fallback.hardwareConcurrency,
+          platform: fallback.platform || 'Android',
         },
         securityProfile: profile,
       };
@@ -239,6 +254,25 @@ export async function resolveDeviceSecurityMetadata(): Promise<{
 export interface EnforceDeviceLockOptions {
   prefetchedData?: Record<string, any> | null;
   isFreshLogin?: boolean;
+}
+
+function buildDeviceInfoPayload(currentDev: DeviceMetadata, now: string) {
+  return {
+    id: currentDev.id,
+    label: currentDev.label,
+    os: currentDev.os,
+    browser: currentDev.browser,
+    brand: currentDev.brand || null,
+    sdkInt: currentDev.sdkInt || null,
+    cpuAbi: currentDev.cpuAbi || null,
+    appVersion: currentDev.appVersion || null,
+    hardwareKeyB64: currentDev.hardwareKeyB64 || null,
+    isNative: Boolean(currentDev.isNative),
+    screen: currentDev.screen || null,
+    hardwareConcurrency: currentDev.hardwareConcurrency || null,
+    platform: currentDev.platform || null,
+    updatedAt: now,
+  };
 }
 
 export async function enforceDeviceLock(
@@ -338,18 +372,7 @@ export async function enforceDeviceLock(
           lastActiveAt: now,
           activeSessionToken: sessionToken,
           pendingResetDeviceId: null,
-          deviceInfo: {
-            id: currentDev.id,
-            label: currentDev.label,
-            os: currentDev.os,
-            browser: currentDev.browser,
-            hardwareKeyB64: currentDev.hardwareKeyB64 || null,
-            isNative: Boolean(currentDev.isNative),
-            screen: currentDev.screen || null,
-            hardwareConcurrency: currentDev.hardwareConcurrency || null,
-            platform: currentDev.platform || null,
-            updatedAt: now,
-          },
+          deviceInfo: buildDeviceInfoPayload(currentDev, now),
         },
         { merge: true }
       );
@@ -371,10 +394,13 @@ export async function enforceDeviceLock(
         Boolean(options?.isFreshLogin) || !existingToken || !cloudToken || existingToken !== cloudToken;
 
       if (needsTokenWrite) {
+        const now = new Date().toISOString();
         const sessionToken = createAndStoreSessionToken();
         updateDoc(userRef, {
-          lastActiveAt: new Date().toISOString(),
+          registeredDeviceLabel: currentDev.label,
+          lastActiveAt: now,
           activeSessionToken: sessionToken,
+          deviceInfo: buildDeviceInfoPayload(currentDev, now),
         }).catch(() => {});
         return {
           allowed: true,
@@ -546,6 +572,10 @@ export interface StudentDeviceDetails {
   resetAt: string | null;
   os: string | null;
   browser: string | null;
+  brand: string | null;
+  sdkInt: number | null;
+  cpuAbi: string | null;
+  appVersion: string | null;
   platform: string | null;
   screen: string | null;
   hardwareConcurrency: number | null;
@@ -585,6 +615,10 @@ export async function fetchStudentDeviceDetails(
       resetAt: typeof data.resetAt === 'string' ? data.resetAt : null,
       os: typeof info.os === 'string' ? info.os : null,
       browser: typeof info.browser === 'string' ? info.browser : null,
+      brand: typeof info.brand === 'string' ? info.brand : null,
+      sdkInt: typeof info.sdkInt === 'number' ? info.sdkInt : null,
+      cpuAbi: typeof info.cpuAbi === 'string' ? info.cpuAbi : null,
+      appVersion: typeof info.appVersion === 'string' ? info.appVersion : null,
       platform: typeof info.platform === 'string' ? info.platform : null,
       screen: typeof info.screen === 'string' ? info.screen : null,
       hardwareConcurrency:

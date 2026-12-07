@@ -2250,18 +2250,10 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleViewDeviceDetails(st.id, st.name || 'Student', st.email)}
-                                className="h-8 px-3 rounded-full text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#f0f4f9] hover:bg-[#e1e7f0] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] border-0 cursor-pointer flex items-center gap-1.5 transition active:scale-95"
-                              >
-                                <Smartphone className="w-3.5 h-3.5" />
-                                <span>Device</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleResetDeviceLock(st.id, st.name || 'Student')}
                                 className="h-8 px-3.5 rounded-full text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#f0f4f9] hover:bg-[#e1e7f0] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] border-0 cursor-pointer flex items-center gap-1.5 transition active:scale-95"
                               >
                                 <Smartphone className="w-3.5 h-3.5" />
-                                <span>Reset</span>
+                                <span>Device</span>
                               </button>
                             </div>
                           </div>
@@ -2352,31 +2344,12 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                                   </button>
                                   <button
                                     type="button"
-                                    title="View Registered Device Details (1 on-demand read)"
+                                    title="View Device Details & Reset Lock"
                                     onClick={() => handleViewDeviceDetails(st.id, st.name || 'Student', st.email)}
                                     className="h-8 px-2.5 lg:px-3 rounded-full text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#f0f4f9] hover:bg-[#e1e7f0] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] border-0 cursor-pointer inline-flex items-center gap-1 transition active:scale-95 shrink-0"
                                   >
                                     <Smartphone className="w-3.5 h-3.5 shrink-0" />
                                     <span>Device</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={processingResetId === st.id}
-                                    title="Reset Device Lock (Allows student to register a new phone or laptop upon login)"
-                                    onClick={() => handleResetDeviceLock(st.id, st.name || 'Student')}
-                                    className="h-8 px-2.5 lg:px-3 rounded-full text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#f0f4f9] hover:bg-[#e1e7f0] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2c] disabled:opacity-60 border-0 cursor-pointer inline-flex items-center gap-1 transition active:scale-95 shrink-0"
-                                  >
-                                    {processingResetId === st.id ? (
-                                      <>
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                                        <span>Resetting...</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                                        <span>Reset</span>
-                                      </>
-                                    )}
                                   </button>
                                 </div>
                               </td>
@@ -4847,33 +4820,57 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         {deviceDetailsTarget.details.registeredDeviceLabel || '—'}
                       </span>
                     </div>
-                    <div className="px-3.5 py-2.5 flex justify-between gap-3">
+                    <div className="px-3.5 py-2.5 flex justify-between items-start gap-3">
                       <span className="text-slate-500 dark:text-zinc-400 shrink-0">Device ID</span>
-                      <span className="font-mono text-[11px] text-right break-all">
-                        {deviceDetailsTarget.details.registeredDeviceId || '—'}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0 justify-end">
+                        <span className="font-mono text-[11px] text-right break-all">
+                          {deviceDetailsTarget.details.registeredDeviceId || '—'}
+                        </span>
+                        {deviceDetailsTarget.details.registeredDeviceId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(deviceDetailsTarget.details?.registeredDeviceId || '');
+                              showSecurityToast('Device ID copied.');
+                            }}
+                            className="px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-[10px] font-semibold border-0 cursor-pointer shrink-0"
+                          >
+                            Copy
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="px-3.5 py-2.5 flex justify-between gap-3">
                       <span className="text-slate-500 dark:text-zinc-400 shrink-0">Environment</span>
                       <span className="font-medium text-right">
                         {deviceDetailsTarget.details.isNative ? 'Native Android App' : 'Web / PWA'}
-                        {deviceDetailsTarget.details.hasHardwareKey ? ' · Hardware Key' : ''}
+                        {deviceDetailsTarget.details.appVersion ? ` · v${deviceDetailsTarget.details.appVersion}` : ''}
+                        {deviceDetailsTarget.details.hasHardwareKey ? ' · Hardware KeyStore' : ''}
                       </span>
                     </div>
                     <div className="px-3.5 py-2.5 flex justify-between gap-3">
-                      <span className="text-slate-500 dark:text-zinc-400 shrink-0">OS / Browser</span>
+                      <span className="text-slate-500 dark:text-zinc-400 shrink-0">OS / Client</span>
                       <span className="font-medium text-right">
-                        {[deviceDetailsTarget.details.os, deviceDetailsTarget.details.browser]
+                        {[
+                          deviceDetailsTarget.details.os
+                            ? `${deviceDetailsTarget.details.os}${deviceDetailsTarget.details.sdkInt ? ` (API ${deviceDetailsTarget.details.sdkInt})` : ''}`
+                            : null,
+                          deviceDetailsTarget.details.browser,
+                        ]
                           .filter(Boolean)
                           .join(' · ') || '—'}
                       </span>
                     </div>
-                    {(deviceDetailsTarget.details.screen || deviceDetailsTarget.details.platform) && (
+                    {(deviceDetailsTarget.details.screen ||
+                      deviceDetailsTarget.details.platform ||
+                      deviceDetailsTarget.details.cpuAbi ||
+                      deviceDetailsTarget.details.hardwareConcurrency) && (
                       <div className="px-3.5 py-2.5 flex justify-between gap-3">
                         <span className="text-slate-500 dark:text-zinc-400 shrink-0">Hardware</span>
                         <span className="font-medium text-right">
                           {[
-                            deviceDetailsTarget.details.platform,
+                            deviceDetailsTarget.details.brand || deviceDetailsTarget.details.platform,
+                            deviceDetailsTarget.details.cpuAbi,
                             deviceDetailsTarget.details.screen,
                             deviceDetailsTarget.details.hardwareConcurrency
                               ? `${deviceDetailsTarget.details.hardwareConcurrency} cores`

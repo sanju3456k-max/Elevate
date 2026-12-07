@@ -1017,6 +1017,15 @@ public class PipPlugin extends Plugin {
                 ? (manufacturer + " " + model)
                 : model;
             String osVersion = "Android " + (Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : String.valueOf(Build.VERSION.SDK_INT));
+            String brand = Build.BRAND != null ? Build.BRAND.trim() : "";
+            int sdkInt = Build.VERSION.SDK_INT;
+            String cpuAbi = (Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 && Build.SUPPORTED_ABIS[0] != null)
+                ? Build.SUPPORTED_ABIS[0]
+                : "";
+            String appVersion = "";
+            try {
+                appVersion = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+            } catch (Throwable ignored) {}
 
             boolean isEmulator = AppIntegrityGuard.isEmulator();
             boolean isCloned = AppIntegrityGuard.isClonedOrVirtualEnvironment(context);
@@ -1025,7 +1034,11 @@ public class PipPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("hardwareDeviceId", hardwareDeviceId);
             ret.put("deviceModel", deviceModel);
+            ret.put("brand", brand);
             ret.put("osVersion", osVersion);
+            ret.put("sdkInt", sdkInt);
+            ret.put("cpuAbi", cpuAbi);
+            ret.put("appVersion", appVersion != null ? appVersion : "");
             ret.put("isEmulator", isEmulator);
             ret.put("isCloned", isCloned);
             ret.put("signatureValid", signatureValid);
