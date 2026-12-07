@@ -254,6 +254,28 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
 
     // Case 1: First-time device binding (or previous reset by admin)
     if (!registeredId) {
+      const pendingResetDeviceId =
+        typeof data?.pendingResetDeviceId === 'string' ? data.pendingResetDeviceId : null;
+      const resetAtMs = data?.resetAt ? Date.parse(data.resetAt) : 0;
+      const isRecentTargetedReset =
+        Boolean(pendingResetDeviceId) &&
+        pendingResetDeviceId !== currentDev.id &&
+        Number.isFinite(resetAtMs) &&
+        Date.now() - resetAtMs < 120_000;
+
+      if (isRecentTargetedReset) {
+        return {
+          allowed: false,
+          blockedReason: 'device_mismatch',
+          registeredDeviceLabel: 'Approved New Device',
+          registeredDeviceAt: data?.resetAt || '',
+          currentDeviceLabel: currentDev.label,
+          currentDeviceId: currentDev.id,
+          userEmail: user.email || '',
+          userName: user.displayName || user.email?.split('@')[0] || 'Student',
+        };
+      }
+
       const now = new Date().toISOString();
       const sessionToken = createAndStoreSessionToken();
       await setDoc(
@@ -264,6 +286,7 @@ export async function enforceDeviceLock(user: User): Promise<DeviceLockStatus> {
           registeredDeviceAt: now,
           lastActiveAt: now,
           activeSessionToken: sessionToken,
+          pendingResetDeviceId: null,
           deviceInfo: {
             id: currentDev.id,
             label: currentDev.label,
@@ -392,6 +415,23 @@ export async function submitDeviceResetRequest(
 export async function adminResetDeviceLock(studentUid: string, requestId?: string): Promise<boolean> {
   if (!studentUid && !requestId) return false;
   try {
+    const targetRequestIds = Array.from(new Set([requestId, studentUid].filter(Boolean) as string[]));
+    let pendingResetDeviceId: string | null = null;
+    for (const reqId of targetRequestIds) {
+      try {
+        const reqSnap = await getDoc(doc(db, 'device_reset_requests', reqId));
+        if (reqSnap.exists()) {
+          const reqData = reqSnap.data();
+          if (typeof reqData?.newDeviceId === 'string' && reqData.newDeviceId.trim().length > 0) {
+            pendingResetDeviceId = reqData.newDeviceId.trim();
+            break;
+          }
+        }
+      } catch {
+        // Ignore lookup error and proceed with reset
+      }
+    }
+
     if (studentUid) {
       const userRef = doc(db, 'users', studentUid);
       await setDoc(
@@ -400,6 +440,8 @@ export async function adminResetDeviceLock(studentUid: string, requestId?: strin
           registeredDeviceId: null,
           registeredDeviceLabel: null,
           registeredDeviceAt: null,
+          activeSessionToken: null,
+          pendingResetDeviceId,
           resetAt: new Date().toISOString(),
         },
         { merge: true }
@@ -407,7 +449,6 @@ export async function adminResetDeviceLock(studentUid: string, requestId?: strin
     }
 
     // Update the matching pending reset request document (whether keyed by requestId or studentUid)
-    const targetRequestIds = Array.from(new Set([requestId, studentUid].filter(Boolean) as string[]));
     await Promise.all(
       targetRequestIds.map((reqId) =>
         setDoc(

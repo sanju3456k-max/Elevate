@@ -2113,13 +2113,23 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                           key={req.id}
                           className="p-3 rounded-xl bg-white dark:bg-[#16181f] border border-amber-500/20 flex items-center justify-between gap-2 shadow-xs"
                         >
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 space-y-0.5">
                             <p className="text-xs font-bold text-slate-800 dark:text-zinc-200 truncate">
-                              {req.studentName || req.email || req.uid}
+                              {req.studentName || req.studentEmail || req.email || req.uid}
                             </p>
-                            <p className="text-[10px] text-slate-700 dark:text-zinc-300 truncate">
-                              {req.email || req.phone || 'Student'}
+                            <p className="text-[10px] text-slate-600 dark:text-zinc-400 truncate">
+                              {req.studentEmail || req.email || req.phone || 'Student'}
                             </p>
+                            {req.newDeviceLabel && (
+                              <p className="text-[10px] font-medium text-slate-700 dark:text-zinc-300 truncate">
+                                Device: {req.newDeviceLabel}
+                              </p>
+                            )}
+                            {req.reason && (
+                              <p className="text-[10px] text-amber-700 dark:text-amber-300 truncate" title={req.reason}>
+                                Reason: {req.reason}
+                              </p>
+                            )}
                           </div>
                           <button
                             type="button"

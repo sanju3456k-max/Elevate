@@ -22,14 +22,13 @@ import {
   fetchUserAttemptsFromFirestore,
   getCachedFullTest
 } from './lib/firebase';
-import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import {
   enforceDeviceLock,
   getOrCreateDeviceId,
   getDeviceMetadata,
   resolveDeviceSecurityMetadata,
   getLocalSessionToken,
-  adminResetDeviceLock,
   type DeviceLockStatus,
 } from './lib/deviceAuthService';
 import { DeviceLockedModal } from './components/auth/DeviceLockedModal';
@@ -678,16 +677,10 @@ export default function App() {
 
   const [initialSeekSeconds, setInitialSeekSeconds] = useState<number | null>(null);
   const [deviceLockStatus, setDeviceLockStatus] = useState<DeviceLockStatus | null>(null);
-  const [masterResetAlert, setMasterResetAlert] = useState<{
-    id: string;
-    uid: string;
-    studentName: string;
-    studentEmail: string;
-    newDeviceLabel: string;
-    pendingCount: number;
-  } | null>(null);
-  const [isApprovingResetAlert, setIsApprovingResetAlert] = useState(false);
-  const seenMasterResetIdsRef = useRef<Set<string>>(new Set());
+  const deviceLockStatusRef = useRef<DeviceLockStatus | null>(null);
+  useEffect(() => {
+    deviceLockStatusRef.current = deviceLockStatus;
+  }, [deviceLockStatus]);
 
   const [isLiveRoomActive, setIsLiveRoomActive] = useState<boolean>(false);
 
@@ -1716,9 +1709,29 @@ export default function App() {
             const registeredId = data?.registeredDeviceId;
 
             if (!registeredId) {
+              const pendingResetDeviceId =
+                typeof data?.pendingResetDeviceId === 'string' ? data.pendingResetDeviceId : null;
+              const isTargetedToOtherDevice =
+                Boolean(pendingResetDeviceId) && pendingResetDeviceId !== currentDevId;
+              const isOldActiveDeviceOnManualReset =
+                !pendingResetDeviceId && !deviceLockStatusRef.current;
+
+              if (isTargetedToOtherDevice || isOldActiveDeviceOnManualReset) {
+                signOutUser().catch(() => {});
+                setDeviceLockStatus(null);
+                showToast('Your device lock was reset by Admin. Signed out on this device.', 'info');
+                return;
+              }
+
               // Admin just reset this user's device! Re-bind to this device now
               enforceDeviceLock(currentUser).then((status) => {
-                if (!disposed) setDeviceLockStatus(status.allowed ? null : status);
+                if (disposed) return;
+                if (status.allowed) {
+                  setDeviceLockStatus(null);
+                  showToast('Device reset approved! Welcome back.', 'success');
+                } else {
+                  setDeviceLockStatus(status);
+                }
               });
               return;
             }
@@ -1765,64 +1778,6 @@ export default function App() {
       disposed = true;
       if (unsub) unsub();
     };
-  }, [currentUser, showToast]);
-
-  // Real-time Master Admin pop-up alert for incoming Device Reset Requests
-  useEffect(() => {
-    if (!currentUser || !isMasterUser(currentUser) || !db) {
-      setMasterResetAlert(null);
-      return;
-    }
-
-    let initialized = false;
-    const q = query(collection(db, 'device_reset_requests'), where('status', '==', 'pending'));
-    const unsub = onSnapshot(
-      q,
-      (snapshot) => {
-        const pendingDocs = snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-        if (!initialized) {
-          initialized = true;
-          pendingDocs.forEach((item) => seenMasterResetIdsRef.current.add(item.id));
-          if (pendingDocs.length > 0) {
-            const first = pendingDocs[0];
-            setMasterResetAlert({
-              id: first.id,
-              uid: first.uid || first.id,
-              studentName: first.studentName || first.studentEmail || 'Student',
-              studentEmail: first.studentEmail || '',
-              newDeviceLabel: first.newDeviceLabel || 'New Device',
-              pendingCount: pendingDocs.length,
-            });
-          }
-          return;
-        }
-
-        const newlyArrived = pendingDocs.filter((item) => !seenMasterResetIdsRef.current.has(item.id));
-        newlyArrived.forEach((item) => seenMasterResetIdsRef.current.add(item.id));
-        if (newlyArrived.length > 0) {
-          const latest = newlyArrived[0];
-          setMasterResetAlert({
-            id: latest.id,
-            uid: latest.uid || latest.id,
-            studentName: latest.studentName || latest.studentEmail || 'Student',
-            studentEmail: latest.studentEmail || '',
-            newDeviceLabel: latest.newDeviceLabel || 'New Device',
-            pendingCount: pendingDocs.length,
-          });
-          showToast(
-            `Device Reset Request from ${latest.studentName || latest.studentEmail || 'Student'}`,
-            'warning'
-          );
-        } else if (pendingDocs.length === 0) {
-          setMasterResetAlert(null);
-        }
-      },
-      (err) => {
-        console.warn('Master device reset alert listener:', err);
-      }
-    );
-
-    return () => unsub();
   }, [currentUser, showToast]);
 
   // Global listener for firestore quota limit exhaustion and reset
@@ -4467,72 +4422,23 @@ export default function App() {
         onLiveRoomActiveChange={setIsLiveRoomActive}
       />
 
-      {/* Real-time Master Admin Pop-Up Alert for Device Reset Requests */}
-      {masterResetAlert && currentUser && isMasterUser(currentUser) && (
-        <div className="fixed top-4 right-4 z-[99998] w-[calc(100vw-2rem)] max-w-sm bg-white dark:bg-[#16181f] border border-amber-500/40 rounded-2xl shadow-2xl p-4 text-[#1f1f1f] dark:text-[#e3e3e3] animate-fade-in">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
-                <p className="text-xs font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Device Reset Request{masterResetAlert.pendingCount > 1 ? ` (${masterResetAlert.pendingCount})` : ''}
-                </p>
-              </div>
-              <p className="text-sm font-bold mt-1 truncate">
-                {masterResetAlert.studentName}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
-                {masterResetAlert.studentEmail}
-              </p>
-              <p className="text-[11px] text-slate-600 dark:text-zinc-300 mt-1 truncate">
-                Device: {masterResetAlert.newDeviceLabel}
-              </p>
-            </div>
-            <button
-              onClick={() => setMasterResetAlert(null)}
-              className="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 px-1.5 py-0.5 rounded"
-              aria-label="Dismiss alert"
-            >
-              ✕
-            </button>
-          </div>
-          <div className="flex items-center gap-2 mt-3">
-            <button
-              disabled={isApprovingResetAlert}
-              onClick={async () => {
-                setIsApprovingResetAlert(true);
-                const ok = await adminResetDeviceLock(masterResetAlert.uid, masterResetAlert.id);
-                setIsApprovingResetAlert(false);
-                if (ok) {
-                  showToast(`Approved device reset for ${masterResetAlert.studentName}.`, 'success');
-                  setMasterResetAlert(null);
-                } else {
-                  showToast('Failed to approve device reset.', 'error');
-                }
-              }}
-              className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
-            >
-              {isApprovingResetAlert ? 'Approving...' : 'Approve'}
-            </button>
-            <button
-              onClick={() => {
-                setActiveTab('master-console');
-                setMasterResetAlert(null);
-              }}
-              className="flex-1 py-2 px-3 rounded-xl bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-xs font-bold transition-colors"
-            >
-              Open Console
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Strict Single-Device Security Barrier Modal */}
       {deviceLockStatus && !deviceLockStatus.allowed && (
         <DeviceLockedModal
           status={deviceLockStatus}
           currentUser={currentUser}
           onSignOut={handleSignOut}
+          onRetryCheck={async () => {
+            if (!currentUser) return false;
+            const status = await enforceDeviceLock(currentUser);
+            if (status.allowed) {
+              setDeviceLockStatus(null);
+              showToast('Device reset approved! Welcome back.', 'success');
+              return true;
+            }
+            setDeviceLockStatus(status);
+            return false;
+          }}
         />
       )}
     </div>
