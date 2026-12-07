@@ -11,9 +11,7 @@ const VERIFIED_DEVICE_CACHE_KEY = 'elevate_device_verified_v1';
 export function getVerifiedDeviceCache(uid: string): string | null {
   if (typeof window === 'undefined' || !uid) return null;
   try {
-    const raw =
-      secureStorage.getItem(VERIFIED_DEVICE_CACHE_KEY) ||
-      window.localStorage.getItem(VERIFIED_DEVICE_CACHE_KEY);
+    const raw = secureStorage.getItem(VERIFIED_DEVICE_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && parsed.uid === uid && typeof parsed.deviceId === 'string') {
@@ -30,7 +28,7 @@ export function setVerifiedDeviceCache(uid: string, deviceId: string): void {
   const payload = JSON.stringify({ uid, deviceId, ts: Date.now() });
   secureStorage.setItem(VERIFIED_DEVICE_CACHE_KEY, payload);
   try {
-    window.localStorage.setItem(VERIFIED_DEVICE_CACHE_KEY, payload);
+    window.localStorage.removeItem(VERIFIED_DEVICE_CACHE_KEY);
   } catch {
     // Ignore storage errors
   }
