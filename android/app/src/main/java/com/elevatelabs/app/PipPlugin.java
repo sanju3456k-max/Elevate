@@ -26,10 +26,12 @@ import com.google.android.gms.auth.api.signin.GoogleSignInClient;
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
 import com.google.android.gms.auth.GoogleAuthUtil;
 import com.google.android.gms.auth.UserRecoverableAuthException;
+import com.google.android.gms.common.AccountPicker;
 import com.google.android.gms.common.api.Scope;
 import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.tasks.Task;
 import android.accounts.Account;
+import android.accounts.AccountManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.media.MediaScannerConnection;
@@ -284,38 +286,21 @@ public class PipPlugin extends Plugin {
 
     private static final String DRIVE_SCOPE_STRING = "oauth2:https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
 
-    @PluginMethod
-    public void nativeGetGoogleDriveAccessToken(PluginCall call) {
-        Context context = getContext();
-        if (context == null) {
-            call.reject("Context is not available");
-            return;
-        }
+    private String pendingTargetAccountEmail = null;
 
-        GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
-        if (account == null || account.getAccount() == null) {
-            JSObject ret = new JSObject();
-            ret.put("success", false);
-            ret.put("reason", "NOT_SIGNED_IN");
-            ret.put("message", "No active Google account found on device. Sign in first.");
-            call.resolve(ret);
-            return;
-        }
-
-        String scopeString = call.getString("scopes", DRIVE_SCOPE_STRING);
-
+    private void fetchTokenForAccount(PluginCall call, Context context, Account targetAccount, String scopeString) {
         new Thread(() -> {
             try {
-                String token = GoogleAuthUtil.getToken(context, account.getAccount(), scopeString);
-                android.util.Log.i("PipPlugin", "Native Google Drive token acquired successfully for " + account.getEmail());
+                String token = GoogleAuthUtil.getToken(context, targetAccount, scopeString);
+                android.util.Log.i("PipPlugin", "Native Google token acquired successfully for " + targetAccount.name);
                 JSObject ret = new JSObject();
                 ret.put("success", true);
                 ret.put("accessToken", token);
-                ret.put("email", account.getEmail());
+                ret.put("email", targetAccount.name);
                 ret.put("expiresIn", 3600);
                 call.resolve(ret);
             } catch (UserRecoverableAuthException e) {
-                android.util.Log.i("PipPlugin", "User consent required for Google Drive, launching consent dialog");
+                android.util.Log.i("PipPlugin", "User consent required for Google scope, launching consent dialog");
                 Intent consentIntent = e.getIntent();
                 if (consentIntent != null && getActivity() != null) {
                     startActivityForResult(call, consentIntent, "handleDriveConsentResult");
@@ -326,7 +311,7 @@ public class PipPlugin extends Plugin {
                     call.resolve(ret);
                 }
             } catch (Exception e) {
-                android.util.Log.w("PipPlugin", "Failed to retrieve native Google Drive token: " + e.getMessage());
+                android.util.Log.w("PipPlugin", "Failed to retrieve native Google token: " + e.getMessage());
                 JSObject ret = new JSObject();
                 ret.put("success", false);
                 ret.put("reason", "ERROR");
@@ -334,6 +319,82 @@ public class PipPlugin extends Plugin {
                 call.resolve(ret);
             }
         }).start();
+    }
+
+    @PluginMethod
+    public void nativeGetGoogleDriveAccessToken(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Context is not available");
+            return;
+        }
+
+        boolean switchAccount = Boolean.TRUE.equals(call.getBoolean("switchAccount", false));
+        android.util.Log.i("PipPlugin", "nativeGetGoogleDriveAccessToken called switchAccount=" + switchAccount + " accountEmail=" + call.getString("accountEmail"));
+        if (switchAccount && getActivity() != null) {
+            Intent chooseIntent = AccountPicker.newChooseAccountIntent(
+                new AccountPicker.AccountChooserOptions.Builder()
+                    .setAllowableAccountsTypes(java.util.Collections.singletonList("com.google"))
+                    .setAlwaysShowAccountPicker(true)
+                    .build()
+            );
+            startActivityForResult(call, chooseIntent, "handlePickedAccountResult");
+            return;
+        }
+
+        String requestedEmail = call.getString("accountEmail");
+        Account targetAccount = null;
+        if (requestedEmail != null && !requestedEmail.trim().isEmpty()) {
+            targetAccount = new Account(requestedEmail.trim(), "com.google");
+        } else {
+            GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
+            if (account != null && account.getAccount() != null) {
+                targetAccount = account.getAccount();
+            }
+        }
+
+        if (targetAccount == null) {
+            JSObject ret = new JSObject();
+            ret.put("success", false);
+            ret.put("reason", "NOT_SIGNED_IN");
+            ret.put("message", "No active Google account found on device. Sign in first.");
+            call.resolve(ret);
+            return;
+        }
+
+        pendingTargetAccountEmail = targetAccount.name;
+        String scopeString = call.getString("scopes", DRIVE_SCOPE_STRING);
+        fetchTokenForAccount(call, context, targetAccount, scopeString);
+    }
+
+    @ActivityCallback
+    private void handlePickedAccountResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Context is not available");
+            return;
+        }
+        if (result == null || result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null) {
+            JSObject ret = new JSObject();
+            ret.put("success", false);
+            ret.put("reason", "ACCOUNT_PICK_CANCELLED");
+            ret.put("message", "YouTube account selection was cancelled.");
+            call.resolve(ret);
+            return;
+        }
+        String accountName = result.getData().getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+        if (accountName == null || accountName.trim().isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("success", false);
+            ret.put("reason", "ACCOUNT_PICK_EMPTY");
+            ret.put("message", "No Google account was selected.");
+            call.resolve(ret);
+            return;
+        }
+        pendingTargetAccountEmail = accountName.trim();
+        String scopeString = call.getString("scopes", DRIVE_SCOPE_STRING);
+        fetchTokenForAccount(call, context, new Account(pendingTargetAccountEmail, "com.google"), scopeString);
     }
 
     @ActivityCallback
@@ -349,13 +410,21 @@ public class PipPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("success", false);
             ret.put("reason", "CONSENT_CANCELLED");
-            ret.put("message", "Google Drive consent was cancelled by user.");
+            ret.put("message", "Google consent was cancelled by user.");
             call.resolve(ret);
             return;
         }
 
-        GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
-        if (account == null || account.getAccount() == null) {
+        Account targetAccount = null;
+        if (pendingTargetAccountEmail != null && !pendingTargetAccountEmail.trim().isEmpty()) {
+            targetAccount = new Account(pendingTargetAccountEmail.trim(), "com.google");
+        } else {
+            GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
+            if (account != null && account.getAccount() != null) {
+                targetAccount = account.getAccount();
+            }
+        }
+        if (targetAccount == null) {
             JSObject ret = new JSObject();
             ret.put("success", false);
             ret.put("reason", "NO_ACCOUNT_AFTER_CONSENT");
@@ -364,14 +433,15 @@ public class PipPlugin extends Plugin {
         }
 
         String scopeString = call.getString("scopes", DRIVE_SCOPE_STRING);
+        final Account finalAccount = targetAccount;
         new Thread(() -> {
             try {
-                String token = GoogleAuthUtil.getToken(context, account.getAccount(), scopeString);
-                android.util.Log.i("PipPlugin", "Native Google Drive token acquired post-consent for " + account.getEmail());
+                String token = GoogleAuthUtil.getToken(context, finalAccount, scopeString);
+                android.util.Log.i("PipPlugin", "Native Google token acquired post-consent for " + finalAccount.name);
                 JSObject ret = new JSObject();
                 ret.put("success", true);
                 ret.put("accessToken", token);
-                ret.put("email", account.getEmail());
+                ret.put("email", finalAccount.name);
                 ret.put("expiresIn", 3600);
                 call.resolve(ret);
             } catch (Exception e) {

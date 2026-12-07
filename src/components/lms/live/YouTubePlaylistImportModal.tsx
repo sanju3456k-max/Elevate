@@ -113,6 +113,8 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [accountRefreshTrigger, setAccountRefreshTrigger] = useState(0);
   const [isImporting, setIsImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -190,7 +192,7 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
     return () => window.removeEventListener(ELEVATE_YT_TOKEN_CHANGED_EVENT, onTokenChanged);
   }, [isOpen, mode]);
 
-  const loadStudioAccountLibrary = async (token: string, tab: BrowserTab, didRetrySilent = false) => {
+  const loadStudioAccountLibrary = async (token: string, tab: BrowserTab, didRetrySilent = false, resetChannel = false) => {
     setIsLoading(true);
     setErrorMsg(null);
     setSelectedPlaylist(null);
@@ -215,8 +217,11 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
 
     const chList = chRes.channels;
     setChannels(chList);
-    const primaryCh = chList.find((c) => c.channelId === activeChannelId) || chList[0];
-    if (primaryCh?.channelId) setActiveChannelId(primaryCh.channelId);
+    const primaryCh = (!resetChannel ? chList.find((c) => c.channelId === activeChannelId) : undefined) || chList[0];
+    if (primaryCh?.channelId) {
+      setActiveChannelId(primaryCh.channelId);
+      saveYouTubeStudioProfile({ channelId: primaryCh.channelId, channelTitle: primaryCh.title });
+    }
 
     const [plRes, liveRes] = await Promise.all([
       fetchMyYouTubePlaylists(token, primaryCh?.uploadsPlaylistId, primaryCh?.title),
@@ -257,9 +262,27 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
       return;
     }
     setYtToken(accessToken);
+    if (switchAccount) {
+      setActiveChannelId('');
+      setChannels([]);
+      setPlaylists([]);
+      setItems([]);
+      setSelectedPlaylist(null);
+      setSelectedIds([]);
+      setAccountRefreshTrigger((prev) => prev + 1);
+    }
     setShowManualFallback(false);
-    await loadStudioAccountLibrary(accessToken, browserTab);
+    await loadStudioAccountLibrary(accessToken, browserTab, false, switchAccount);
   };
+
+  // Auto-trigger a clean library refresh after switching YouTube accounts
+  useEffect(() => {
+    if (!isOpen || accountRefreshTrigger === 0 || !ytToken) return;
+    const timer = setTimeout(() => {
+      void loadStudioAccountLibrary(ytToken, browserTab, false, true);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [accountRefreshTrigger, isOpen, ytToken]);
 
   const handleOpenOAuthPlaylist = async (pl: YouTubePlaylistSummary, tokenOverride?: string) => {
     const activeToken = tokenOverride || ytToken;
@@ -562,25 +585,73 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
                 >
                   <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleConnectGoogleYouTube(true)}
-                  disabled={isConnecting}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-full bg-[#f0f4f9] dark:bg-[#16181f] hover:bg-[#e5e9f0] dark:hover:bg-[#1e2028] text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-2 border-none outline-none focus:outline-none cursor-pointer active:scale-95 transition"
-                >
-                  {activeChannel?.thumbnailUrl ? (
-                    <img
-                      src={activeChannel.thumbnailUrl}
-                      alt={activeChannel.title}
-                      className="w-6 h-6 rounded-full object-cover"
-                    />
-                  ) : (
-                    <Youtube className="w-4 h-4 text-red-500" />
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsProfileMenuOpen((prev) => !prev)}
+                    disabled={isConnecting}
+                    aria-label="YouTube account menu"
+                    className="px-2.5 sm:px-3 py-1.5 rounded-full bg-[#f0f4f9] dark:bg-[#16181f] hover:bg-[#e5e9f0] dark:hover:bg-[#1e2028] text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-2 border-none outline-none focus:outline-none cursor-pointer active:scale-95 transition"
+                  >
+                    {activeChannel?.thumbnailUrl ? (
+                      <img
+                        src={activeChannel.thumbnailUrl}
+                        alt={activeChannel.title}
+                        className="w-6 h-6 rounded-full object-cover"
+                      />
+                    ) : (
+                      <Youtube className="w-4 h-4 text-red-500" />
+                    )}
+                    <span className="hidden sm:inline max-w-[115px] truncate">
+                      {isConnecting ? 'Switching...' : activeChannel?.title || 'Account'}
+                    </span>
+                  </button>
+
+                  {isProfileMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setIsProfileMenuOpen(false)}
+                      />
+                      <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white dark:bg-[#1e2028] shadow-[0_8px_28px_rgba(0,0,0,0.16)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)] ring-1 ring-black/[0.06] dark:ring-white/[0.08] p-2.5 z-50 space-y-2">
+                        <div className="flex items-center gap-2.5 px-1.5 py-1">
+                          {activeChannel?.thumbnailUrl ? (
+                            <img
+                              src={activeChannel.thumbnailUrl}
+                              alt={activeChannel.title}
+                              className="w-8 h-8 rounded-full object-cover shrink-0"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded-full bg-red-50 dark:bg-red-950/40 flex items-center justify-center shrink-0">
+                              <Youtube className="w-4 h-4 text-red-500" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {activeChannel?.title || 'YouTube Studio'}
+                            </p>
+                            <p className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                              Connected Account
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsProfileMenuOpen(false);
+                            void handleConnectGoogleYouTube(true);
+                          }}
+                          disabled={isConnecting}
+                          className="w-full px-3 py-2 rounded-xl bg-[#d3e3fd] hover:bg-[#c2e7ff] active:scale-[0.98] dark:bg-[#004a77] dark:hover:bg-[#005a92] text-[#041e49] dark:text-[#c2e7ff] text-xs font-bold flex items-center justify-center gap-1.5 border-none outline-none cursor-pointer transition-all"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isConnecting ? 'animate-spin' : ''}`} />
+                          <span>Change YouTube Account</span>
+                        </button>
+                      </div>
+                    </>
                   )}
-                  <span className="hidden sm:inline max-w-[115px] truncate">
-                    {isConnecting ? 'Switching...' : activeChannel?.title || 'Switch'}
-                  </span>
-                </button>
+                </div>
               </>
             ) : (
               <button

@@ -314,8 +314,8 @@ export const LiveClassManagerPanel: React.FC<{
                   </div>
                   <p className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                     {isComposerExpanded
-                      ? 'Configure YouTube live link, batch access & auto-save recording'
-                      : 'Expand to select batches, launch YouTube Studio & paste stream link'}
+                      ? 'Connect YouTube Studio, pick your stream & choose batches'
+                      : 'Expand to connect YouTube Studio, pick a live stream & select batches'}
                   </p>
                 </div>
               </div>
@@ -338,22 +338,33 @@ export const LiveClassManagerPanel: React.FC<{
           </div>
 
           {isComposerExpanded && (
-            <div className="px-4 sm:px-5 pb-5 pt-1 space-y-4">
-              <YouTubeStudioLaunchpadStrip
-                mode="live"
-                titleToCopy={liveTitleInput}
-                batchId={liveTargetBatchIds[0]}
-                onDetectedUrl={(detectedUrl, videoId) => {
-                  void applyDetectedLiveVideo(detectedUrl, videoId);
-                }}
-                onOpenPlaylistSync={() => setIsPlaylistPickerOpen(true)}
-              />
+            <div className="px-4 sm:px-5 pb-5 pt-1 space-y-5">
+              {/* Step 1: Stream Source */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-[#0b57d0]/12 dark:bg-[#a8c7fa]/15 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                    1
+                  </span>
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-300">
+                    Stream Source
+                  </span>
+                </div>
+                <YouTubeStudioLaunchpadStrip
+                  mode="live"
+                  titleToCopy={liveTitleInput}
+                  batchId={liveTargetBatchIds[0]}
+                  onDetectedUrl={(detectedUrl, videoId) => {
+                    void applyDetectedLiveVideo(detectedUrl, videoId);
+                  }}
+                  onOpenPlaylistSync={() => setIsPlaylistPickerOpen(true)}
+                />
+              </div>
 
-              <form onSubmit={handleStartLiveClass} className="space-y-4">
+              <form onSubmit={handleStartLiveClass} className="space-y-5">
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1.5">
                     <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
-                      YouTube Unlisted Live Stream URL / Video ID
+                      Or Paste YouTube Unlisted Live Stream URL / Video ID
                     </label>
                     <div className="flex items-center gap-1.5">
                       {detectedBroadcastState === 'live' && (
@@ -391,7 +402,17 @@ export const LiveClassManagerPanel: React.FC<{
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* Step 2: Class Details */}
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-[#0b57d0]/12 dark:bg-[#a8c7fa]/15 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                      2
+                    </span>
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-300">
+                      Class Details
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-bold text-slate-700 dark:text-zinc-300 block mb-1.5">
                       Live Class Title
@@ -430,10 +451,22 @@ export const LiveClassManagerPanel: React.FC<{
                   />
                 </div>
 
-                <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-zinc-300 block mb-2">
-                    Select Target Batches (Only enrolled students can join)
-                  </label>
+                </div>
+
+                {/* Step 3: Batch Access & Recording */}
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-[#0b57d0]/12 dark:bg-[#a8c7fa]/15 text-[#0b57d0] dark:text-[#a8c7fa] text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-300">
+                      Batch Access & Auto-Save Recording
+                    </span>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 dark:text-zinc-300 block mb-2">
+                      Select Target Batches (Only enrolled students can join)
+                    </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
                     {batches.map((b) => {
                       const checked = liveTargetBatchIds.includes(b.id);
@@ -511,6 +544,7 @@ export const LiveClassManagerPanel: React.FC<{
                       })}
                     </div>
                   )}
+                </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">

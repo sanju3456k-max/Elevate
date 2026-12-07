@@ -69,16 +69,6 @@ export const YouTubeStudioLaunchpadStrip: React.FC<YouTubeStudioLaunchpadStripPr
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
 
-  const handleOpenStudio = async () => {
-    await openYouTubeStudio({
-      mode,
-      channelId: profile.channelId,
-      titleToCopy,
-      batchId,
-      chapterId,
-    });
-  };
-
   const handleBrowseStudio = () => {
     if (!getCachedYouTubeReadonlyToken() && isYouTubeStudioLinked()) {
       void ensureYouTubeReadonlyToken();
@@ -110,7 +100,6 @@ export const YouTubeStudioLaunchpadStrip: React.FC<YouTubeStudioLaunchpadStripPr
       setProfile(updated);
       setChannelInput(updated.channelId);
     }
-    handleBrowseStudio();
   };
 
   const handleSaveSetup = async () => {
@@ -172,47 +161,30 @@ export const YouTubeStudioLaunchpadStrip: React.FC<YouTubeStudioLaunchpadStripPr
         </div>
       </div>
 
-      {/* Borderless Action Pills (Single Row on Mobile) */}
-      <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap">
-        <button
-          type="button"
-          onClick={() => void handleOpenStudio()}
-          className={`flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-2 rounded-full text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs whitespace-nowrap min-w-0 ${
-            mode === 'live'
-              ? 'bg-red-600 hover:bg-red-700 text-white'
-              : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white'
-          }`}
-        >
-          <ExternalLink className="w-3 h-3 shrink-0" />
-          <span className="truncate">{mode === 'live' ? 'Open Studio (Go Live)' : 'Open Studio (Upload)'}</span>
-        </button>
-
-        {!isYtConnected && (
+      {/* Single-Action Studio Flow: Connect YouTube Studio Account -> Pick from Studio */}
+      <div className="flex items-center">
+        {!isYtConnected ? (
           <button
             type="button"
             onClick={() => void handleConnectYouTube(false)}
             disabled={isConnectingYt}
-            className="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-2 rounded-full bg-white dark:bg-[#1e2028] text-slate-800 dark:text-white hover:bg-white/80 dark:hover:bg-white/10 text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs whitespace-nowrap min-w-0"
+            className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#8bb5f8] dark:text-[#041e49] text-white text-xs font-bold flex items-center gap-2 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs disabled:opacity-60"
           >
-            <Youtube className="w-3.5 h-3.5 text-red-600 shrink-0" />
-            <span className="truncate">
-              {isConnectingYt
-                ? 'Connecting Google...'
-                : mode === 'live'
-                  ? 'Connect & Pick Live'
-                  : 'Connect & Browse'}
+            <Youtube className="w-4 h-4 shrink-0" />
+            <span>
+              {isConnectingYt ? 'Connecting YouTube Studio...' : 'Connect YouTube Studio Account'}
             </span>
           </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleBrowseStudio}
+            className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-full bg-[#d3e3fd] hover:bg-[#c2e7ff] dark:bg-[#004a77] dark:hover:bg-[#005a92] text-[#041e49] dark:text-[#c2e7ff] text-xs font-bold flex items-center gap-2 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs"
+          >
+            <ListVideo className="w-4 h-4 shrink-0" />
+            <span>Pick from Studio</span>
+          </button>
         )}
-
-        <button
-          type="button"
-          onClick={handleBrowseStudio}
-          className="flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-2 rounded-full bg-white dark:bg-[#1e2028] text-slate-700 dark:text-slate-200 hover:bg-white/80 dark:hover:bg-white/10 text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border-none outline-none cursor-pointer transition active:scale-[0.98] shadow-xs whitespace-nowrap min-w-0"
-        >
-          <ListVideo className="w-3 h-3 text-indigo-600 dark:text-indigo-400 shrink-0" />
-          <span className="truncate">{mode === 'live' ? 'Pick from Live Playlist' : 'All Playlists & Sync'}</span>
-        </button>
       </div>
 
       {statusMsg && (

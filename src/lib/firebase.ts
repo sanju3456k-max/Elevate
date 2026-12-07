@@ -1016,21 +1016,48 @@ export async function requestYouTubeReadonlyToken(options?: {
     (window as any).Capacitor?.Plugins?.PipBridge
   );
 
+  let storedHintEmail: string | undefined;
+  try {
+    storedHintEmail = localStorage.getItem(YT_STUDIO_HINT_EMAIL_KEY) || undefined;
+  } catch {}
+
   if (isNative && (window as any).Capacitor?.Plugins?.PipBridge) {
     try {
-      const res = await (window as any).Capacitor.Plugins.PipBridge.nativeGetGoogleDriveAccessToken({
+      const pip = (window as any).Capacitor.Plugins.PipBridge;
+      let res = await pip.nativeGetGoogleDriveAccessToken({
         scopes: `oauth2:${YT_READONLY_SCOPE}`,
+        switchAccount,
+        ...(!switchAccount && storedHintEmail ? { accountEmail: storedHintEmail } : {}),
       });
+      // If no cached GoogleSignIn account on device and interactive, launch native Android account picker
+      if (interactive && !switchAccount && res?.reason === 'NOT_SIGNED_IN') {
+        res = await pip.nativeGetGoogleDriveAccessToken({
+          scopes: `oauth2:${YT_READONLY_SCOPE}`,
+          switchAccount: true,
+        });
+      }
       if (res?.success && res?.accessToken) {
         saveYouTubeReadonlyToken(res.accessToken, Number(res.expiresIn || 3600), res.email);
         return { accessToken: res.accessToken };
       }
-      if (!interactive) {
-        return { accessToken: null, error: res?.message || res?.error };
-      }
+      return {
+        accessToken: null,
+        error: res?.message || res?.error || 'Could not authorize YouTube Studio on this device.',
+      };
     } catch (err: any) {
       console.warn('Native YouTube OAuth notice:', err);
+      return {
+        accessToken: null,
+        error: err?.message || 'Native YouTube authorization failed.',
+      };
     }
+  }
+
+  if (isNative) {
+    return {
+      accessToken: null,
+      error: 'Native Google Play Services bridge unavailable on this device.',
+    };
   }
 
   const gisLoaded = await loadGoogleIdentityServices();
@@ -1078,10 +1105,6 @@ export async function requestYouTubeReadonlyToken(options?: {
         },
       });
 
-      let storedHintEmail: string | undefined;
-      try {
-        storedHintEmail = localStorage.getItem(YT_STUDIO_HINT_EMAIL_KEY) || undefined;
-      } catch {}
       const loginHint = !switchAccount ? (storedHintEmail || auth.currentUser?.email || undefined) : undefined;
       client.requestAccessToken({
         prompt: switchAccount ? 'select_account consent' : (interactive && !alreadyLinked) ? 'consent' : '',
