@@ -3413,10 +3413,17 @@ export default function App() {
     );
   }
 
+  const hasLocalVerifiedCache = Boolean(
+    currentUser &&
+    !isFreshSignInRef.current &&
+    getVerifiedDeviceCache(currentUser.uid)
+  );
+
   const requiresDeviceCheck =
     Boolean(currentUser) &&
     !isMasterUser(currentUser, selectedInstituteId) &&
     !isGuestUser(currentUser) &&
+    !hasLocalVerifiedCache &&
     deviceLockCheckedUid !== currentUser?.uid;
 
   if (requiresDeviceCheck) {
