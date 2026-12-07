@@ -1700,6 +1700,7 @@ export default function App() {
         }
 
         const currentDevId = currentDev.id || getOrCreateDeviceId();
+        let wasBoundToThisDevice = false;
         unsub = listenerManager.subscribeDocument(
           `users/${currentUser.uid}`,
           () => doc(db, 'users', currentUser.uid),
@@ -1713,22 +1714,24 @@ export default function App() {
                 typeof data?.pendingResetDeviceId === 'string' ? data.pendingResetDeviceId : null;
               const isTargetedToOtherDevice =
                 Boolean(pendingResetDeviceId) && pendingResetDeviceId !== currentDevId;
-              const isOldActiveDeviceOnManualReset =
-                !pendingResetDeviceId && !deviceLockStatusRef.current;
 
-              if (isTargetedToOtherDevice || isOldActiveDeviceOnManualReset) {
+              if (wasBoundToThisDevice && (isTargetedToOtherDevice || !pendingResetDeviceId)) {
+                wasBoundToThisDevice = false;
                 signOutUser().catch(() => {});
                 setDeviceLockStatus(null);
                 showToast('Your device lock was reset by Admin. Signed out on this device.', 'info');
                 return;
               }
 
-              // Admin just reset this user's device! Re-bind to this device now
+              // Bind this device (first login or approved reset)
               enforceDeviceLock(currentUser).then((status) => {
                 if (disposed) return;
                 if (status.allowed) {
+                  wasBoundToThisDevice = true;
                   setDeviceLockStatus(null);
-                  showToast('Device reset approved! Welcome back.', 'success');
+                  if (deviceLockStatusRef.current) {
+                    showToast('Device reset approved! Welcome back.', 'success');
+                  }
                 } else {
                   setDeviceLockStatus(status);
                 }
@@ -1765,6 +1768,7 @@ export default function App() {
               return;
             }
 
+            wasBoundToThisDevice = true;
             setDeviceLockStatus(null);
           },
           (err) => {
