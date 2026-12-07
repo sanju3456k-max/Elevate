@@ -334,9 +334,9 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
   // Lock body scroll when question panel drawer, popups, or modals are open
   useScrollLock(isQuestionPanelOpen || isAddNoteModalOpen || !!previewFile);
 
-  // Status bar theme color synchronization for Solution / Test Review screen (#e5e9f0 light / #0b0c10 dark)
+  // Status bar theme color synchronization for Solution / Test Review screen (#ffffff light / #0b0c10 dark)
   useEffect(() => {
-    const solutionHeaderStatusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+    const solutionHeaderStatusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
     setAppThemeColor(solutionHeaderStatusBarColor);
   }, [isDarkMode, viewMode]);
 
@@ -1211,7 +1211,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
     const isAiLoading = currentQ ? loadingAi[currentQ.id] : false;
 
     return (
-      <div className="fixed inset-0 z-50 bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col h-[100dvh] max-h-screen overflow-hidden transition-colors duration-200">
+      <div className="fixed inset-0 z-50 bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col h-[100dvh] max-h-screen overflow-hidden transition-colors duration-200">
         {/* Anti-Screenshot & Screen Blackout Veil */}
         {isWindowObscured && (
           <div
@@ -1234,52 +1234,52 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
             </div>
           </div>
         )}
-        <header className="shrink-0 z-30 bg-[#e5e9f0] dark:bg-[#0b0c10] px-3 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] pb-2.5 transition-colors border-0">
+        <header className="shrink-0 z-30 bg-white dark:bg-[#0b0c10] px-4 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5 sm:pb-3 transition-colors border-0">
           <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 id="review-back-btn"
                 type="button"
                 onClick={handleSafeBackToDashboard}
                 title="Back to Previous Screen"
                 aria-label="Back"
-                className="p-1 -ml-1 rounded-full text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
+                className="p-1.5 -ml-1.5 rounded-full text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-slate-50 dark:hover:bg-white/[0.04] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
               >
-                <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
+                <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
               </button>
 
-              <div className="hidden md:flex items-center gap-1.5 pl-1 border-l border-[#e1e3e1]/60 dark:border-[#44474f]/40">
+              <div className="hidden md:flex items-center gap-1.5 pl-2 border-l border-slate-200/80 dark:border-zinc-800/80 min-w-0">
                 <span className="text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] truncate max-w-[180px]">
                   {test.title}
                 </span>
-                <span className="text-[10px] px-2.5 py-0.5 rounded-[28px] bg-transparent text-[#0b57d0] dark:text-[#a8c7fa] font-bold border-0">
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-transparent text-[#0b57d0] dark:text-[#a8c7fa] font-bold border-0 shrink-0">
                   {test.topic}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className={`px-3 py-1 rounded-[28px] text-xs font-bold tabular-nums border-0 bg-transparent ${
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span className={`px-2 sm:px-3 py-1 rounded-full text-xs font-bold tabular-nums border-0 bg-transparent ${
                 attempt.passed 
                   ? 'text-emerald-600 dark:text-emerald-400' 
                   : 'text-rose-600 dark:text-rose-400'
               }`}>
                 Score: {attempt.percentage}%
               </span>
-              <span className="text-xs text-slate-700 dark:text-zinc-300 font-semibold tabular-nums hidden sm:inline">
+              <span className="text-xs text-slate-600 dark:text-zinc-400 font-semibold tabular-nums hidden sm:inline">
                 ({correctCount}/{testQuestions.length} Correct)
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
               <button
                 id="review-split-toggle-btn"
                 onClick={() => setIsSplitView(!isSplitView)}
                 title={isSplitView ? "Switch to Single Column View" : "Switch to Split Page Review Mode"}
-                className={`hidden md:flex items-center gap-1.5 px-3.5 py-1.5 rounded-[28px] text-xs font-semibold transition-all border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] ${
+                className={`hidden md:flex items-center gap-1.5 h-9 sm:h-10 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] shadow-none border-0 ring-0 cursor-pointer ${
                   isSplitView 
-                    ? 'bg-[#0b57d0] text-white' 
-                    : 'bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
+                    ? 'bg-white dark:bg-[#0b0c10] text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]' 
+                    : 'bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
@@ -1290,7 +1290,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 id="review-leaderboard-btn"
                 onClick={() => setIsLeaderboardOpen(true)}
                 title="View Leaderboard"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-all active:scale-95 shrink-0 cursor-pointer border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 cursor-pointer border-0 ring-0 shadow-none"
               >
                 <Trophy className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-orange-500 dark:text-orange-400 shrink-0" />
               </button>
@@ -1300,7 +1300,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                   id="switch-to-notes-btn"
                   onClick={() => setViewMode('notes')}
                   title="View Short Tricks & Notes"
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-all active:scale-95 shrink-0 cursor-pointer border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 cursor-pointer border-0 ring-0 shadow-none"
                 >
                   <FileText className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                 </button>
@@ -1311,7 +1311,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                   id="review-theme-toggle-btn"
                   onClick={onToggleTheme}
                   title={isDarkMode ? "Light mode" : "Dark mode"}
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center transition-all active:scale-95 shrink-0 cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 cursor-pointer shadow-none border-0 ring-0"
                 >
                   {isDarkMode ? <Sun className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#0b57d0]" />}
                 </button>
@@ -1321,7 +1321,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 id="review-palette-btn"
                 onClick={() => setIsQuestionPanelOpen(true)}
                 title="Open Question Palette & Settings"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center transition-all active:scale-95 shrink-0 relative cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 relative cursor-pointer shadow-none border-0 ring-0"
               >
                 <Menu className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
               </button>
@@ -1343,9 +1343,9 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
               /* SPLIT SCREEN VIEW */
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-start">
                 {/* LEFT COLUMN: Question & Options */}
-                <div className="bg-white dark:bg-[#1e2024] rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-3.5 sm:p-5 space-y-3">
+                <div className="bg-transparent border-0 border-b md:border-b-0 md:border-r border-slate-100 dark:border-zinc-800/70 md:pr-5 pb-4 md:pb-0 shadow-none px-1 py-2 space-y-3">
                   <div className="flex flex-col gap-2 pb-3 border-b border-[#e1e3e1]/60 dark:border-[#44474f]/40">
-                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-3.5 sm:py-1.5 bg-[#f0f4f9] dark:bg-[#141619] rounded-[28px] border-0 shadow-none">
+                    <div className="flex items-center justify-between gap-2 py-1 bg-transparent border-0 shadow-none">
                       <div className="flex items-center gap-2 text-[13.5px] sm:text-sm font-bold tabular-nums text-[#1f1f1f] dark:text-[#e3e3e3]">
                         <Clock className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                         <span>Time: {formatDuration(currentUserAns?.timeSpentSeconds || 0)}</span>
@@ -1459,7 +1459,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 </div>
 
                 {/* RIGHT COLUMN: Derivation & Explanation */}
-                <div className="bg-white dark:bg-[#1e2024] rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-3.5 sm:p-5 space-y-3">
+                <div className="bg-transparent border-0 border-b md:border-b-0 md:border-r border-slate-100 dark:border-zinc-800/70 md:pr-5 pb-4 md:pb-0 shadow-none px-1 py-2 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-zinc-800/60">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-full bg-[#0084ff]/15 flex items-center justify-center shrink-0 shadow-xs">
@@ -1501,7 +1501,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
               </div>
             ) : (
               /* SINGLE COLUMN VIEW */
-              <div className="bg-white dark:bg-[#1e2024] rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-3.5 sm:p-5 space-y-3">
+              <div className="bg-transparent border-0 shadow-none px-1 py-2 space-y-3">
                 {/* TOP HEADER CONTAINER WITH TITLE ABOVE */}
                 <div className="flex flex-col gap-2.5 pb-3 border-b border-[#e1e3e1]/60 dark:border-[#44474f]/40 shrink-0">
                   <div className="px-0.5">
@@ -1510,7 +1510,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                     </h3>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-3.5 sm:py-1.5 bg-[#f0f4f9] dark:bg-[#141619] rounded-[28px] border-0 shadow-none">
+                  <div className="flex items-center justify-between gap-2 py-1 bg-transparent border-0 shadow-none">
                     <div className="flex items-center gap-2 text-[13.5px] sm:text-sm font-bold tabular-nums text-[#1f1f1f] dark:text-[#e3e3e3]">
                       <Clock className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                       <span>Time: {formatDuration(currentUserAns?.timeSpentSeconds || 0)}</span>
@@ -1667,7 +1667,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
               </div>
             )
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 bg-white dark:bg-[#1e2024] rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08)]">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 bg-transparent border-0 shadow-none">
               <AlertCircle className="w-8 h-8 text-amber-500" />
               <h3 className="text-base font-bold text-[#1f1f1f] dark:text-[#e3e3e3]">
                 Detailed Solutions Unavailable
@@ -1680,7 +1680,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
         </main>
 
         {/* Fixed Non-Scrollable Bottom Navigation Bar for Review Mode (matches TestRunner) */}
-        <footer className="shrink-0 z-40 py-2.5 px-3 pb-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+0.25rem)] sm:pb-3 sm:px-4 bg-[#e5e9f0] dark:bg-[#0b0c10] border-0 shadow-none">
+        <footer className="shrink-0 z-40 py-2.5 px-3 pb-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+0.25rem)] sm:pb-3 sm:px-4 bg-white dark:bg-[#0b0c10] border-0 shadow-none">
           <div className="w-full max-w-md mx-auto flex items-center justify-between gap-2 sm:gap-3">
             {/* Left: Previous Button */}
             <button
@@ -1688,38 +1688,39 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
               id="review-prev-btn"
               onClick={() => setReviewIndex((prev) => Math.max(0, prev - 1))}
               disabled={reviewIndex === 0}
-              className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-3 sm:px-4 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:scale-[0.985] active:bg-[#f0f4f9] dark:active:bg-[#282a30] disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-bold text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)]"
+              className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-4 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-slate-50 dark:hover:bg-white/[0.04] active:scale-[0.985] active:bg-slate-50 dark:active:bg-white/[0.04] disabled:opacity-38 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 ring-0 shadow-none"
             >
               <ChevronLeft className="w-4 h-4 shrink-0" />
               <span>Previous</span>
             </button>
 
-            {/* Center-Left: Mark for Review Button */}
-            <button
-              type="button"
-              id="review-mark-btn"
-              onClick={handleToggleFlagReview}
-              title={isCurrentMarked ? "Marked for Review (Click to Unmark)" : "Mark for Review"}
-              aria-label={isCurrentMarked ? "Marked for Review" : "Mark for Review"}
-              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer select-none border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] active:scale-92 ${
-                isCurrentMarked
-                  ? 'bg-orange-500 hover:bg-orange-600 dark:bg-orange-500 dark:hover:bg-orange-600 text-white shadow-[0_2px_8px_rgba(249,115,22,0.35)]'
-                  : 'bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
-              }`}
-            >
-              <Bookmark className={`w-4 h-4 shrink-0 ${isCurrentMarked ? 'fill-white text-white stroke-[2.2]' : 'stroke-[2.2]'}`} />
-            </button>
+            {/* Center: Utility Actions (Bookmark & Retake) */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                id="review-mark-btn"
+                onClick={handleToggleFlagReview}
+                title={isCurrentMarked ? "Marked for Review (Click to Unmark)" : "Mark for Review"}
+                aria-label={isCurrentMarked ? "Marked for Review" : "Mark for Review"}
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-[transform,opacity,background-color,color] duration-150 cursor-pointer select-none border-0 ring-0 shadow-none ${
+                  isCurrentMarked
+                    ? 'bg-white dark:bg-[#0b0c10] text-orange-500 dark:text-orange-400 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                    : 'bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                }`}
+              >
+                <Bookmark className={`w-4 h-4 shrink-0 ${isCurrentMarked ? 'fill-orange-500 text-orange-500 dark:fill-orange-400 dark:text-orange-400 stroke-[2.2]' : 'stroke-[2.2]'}`} />
+              </button>
 
-            {/* Center-Right: Retake Test Button */}
-            <button
-              type="button"
-              id="review-retake-btn"
-              onClick={onRetakeTest}
-              title="Retake Test"
-              className="w-10 h-10 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center shrink-0 transition-all active:scale-95 cursor-pointer border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)]"
-            >
-              <RotateCcw className="w-4 h-4 sm:w-4.5 sm:h-4.5 shrink-0" />
-            </button>
+              <button
+                type="button"
+                id="review-retake-btn"
+                onClick={onRetakeTest}
+                title="Retake Test"
+                className="w-10 h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-slate-50 dark:hover:bg-white/[0.04] flex items-center justify-center shrink-0 transition-[transform,opacity,background-color,color] active:scale-95 cursor-pointer border-0 ring-0 shadow-none"
+              >
+                <RotateCcw className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
 
             {/* Right: Next / View Notes Button */}
             {reviewIndex < testQuestions.length - 1 ? (
@@ -1727,7 +1728,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 type="button"
                 id="review-next-btn"
                 onClick={() => setReviewIndex((prev) => prev + 1)}
-                className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-3 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-bold text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+                className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 ring-0 shadow-none"
               >
                 <span>Next</span>
                 <ChevronRight className="w-4 h-4 shrink-0" />
@@ -1737,12 +1738,14 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                 type="button"
                 id="review-finish-btn"
                 onClick={() => setViewMode('notes')}
-                className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-3 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-semibold text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+                className="min-w-[110px] sm:min-w-[130px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 ring-0 shadow-none"
               >
                 <FileText className="w-4 h-4 shrink-0" />
                 <span>Notes</span>
               </button>
-            ) : null}
+            ) : (
+              <div className="min-w-[110px] sm:min-w-[130px] shrink-0" />
+            )}
           </div>
         </footer>
 
@@ -1760,7 +1763,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#e5e9f0] dark:bg-[#0b0c10] overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-white dark:bg-[#0b0c10] overflow-y-auto">
       {/* Anti-Screenshot & Screen Blackout Veil */}
       {isWindowObscured && (
         <div

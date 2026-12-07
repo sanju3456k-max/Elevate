@@ -6,7 +6,7 @@ import {
   APP_INSTITUTE_CHANGED_EVENT,
 } from '../../../lib/masterWorkspace';
 import { secureStorage } from '../../../lib/secureStorage';
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, startTransition } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   Megaphone,
@@ -71,6 +71,7 @@ import { M3TestCard } from '../../ui/M3TestCard';
 import { TestDetailModal } from '../../TestDetailModal';
 import { GoogleDriveFileViewerModal, type DriveViewerItem } from '../viewer/GoogleDriveFileViewerModal';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
+import { useLazyList } from '../../../hooks/useLazyList';
 import {
   CreateOrEditFolderModal,
   AddOrEditVideoModal,
@@ -229,16 +230,8 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
   });
   const hasBatchLectureAccess = selectedBatchId ? (isEnrolled(selectedBatchId) || isGuestAllowedForBatch(selectedBatchId)) : false;
 
-  // Progressive lecture list pagination for large 300+ video batches
-  const BATCH_LECTURE_PAGE_SIZE = 12;
-  const [visibleLectureCount, setVisibleLectureCount] = useState(BATCH_LECTURE_PAGE_SIZE);
-
   // Selected Folder (null = Root level of the batch)
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(initialChapterId || null);
-
-  useEffect(() => {
-    setVisibleLectureCount(BATCH_LECTURE_PAGE_SIZE);
-  }, [selectedBatchId, selectedChapterId]);
 
   // Selected Lecture (for video player)
   const [selectedLectureId, setSelectedLectureId] = useState<string | null>(initialLectureId || null);
@@ -615,32 +608,17 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
   const shouldShowContentTabs =
     Boolean(selectedChapterId) || currentSubfolders.length === 0 || folderLectures.length > 0;
 
-  // Dynamic accurate duration resolution for all folder lectures
-  const [exactDurations, setExactDurations] = useState<Record<string, number>>({});
-
-  useEffect(() => {
-    folderLectures.forEach((lec) => {
-      // 1. From existing watch progress
+  // Pure O(1) duration resolution for visible lectures (avoids O(N^2) state cloning on 300-9,000+ videos)
+  const resolveLectureDurationSeconds = useCallback(
+    (lec: Lecture): number => {
       const progressSec = watchProgress[lec.id]?.totalSeconds;
-      if (progressSec && progressSec > 0) {
-        setExactDurations((prev) => (prev[lec.id] === progressSec ? prev : { ...prev, [lec.id]: progressSec }));
-        return;
-      }
-      // 2. From lecture record durationSeconds
-      if (lec.durationSeconds && lec.durationSeconds > 0) {
-        setExactDurations((prev) => (prev[lec.id] === lec.durationSeconds ? prev : { ...prev, [lec.id]: lec.durationSeconds! }));
-        return;
-      }
-      // 3. Fallback from lecture record durationMinutes
-      if (lec.durationMinutes && lec.durationMinutes > 0) {
-        const sec = lec.durationMinutes * 60;
-        setExactDurations((prev) => (prev[lec.id] === sec ? prev : { ...prev, [lec.id]: sec }));
-        return;
-      }
-      // 4. Safe default fallback (1800s)
-      setExactDurations((prev) => (prev[lec.id] ? prev : { ...prev, [lec.id]: 1800 }));
-    });
-  }, [folderLectures, watchProgress]);
+      if (progressSec && progressSec > 0) return progressSec;
+      if (lec.durationSeconds && lec.durationSeconds > 0) return lec.durationSeconds;
+      if (lec.durationMinutes && lec.durationMinutes > 0) return lec.durationMinutes * 60;
+      return 0;
+    },
+    [watchProgress]
+  );
 
   // Total videos count (all batch videos if at root, or chapter videos if inside a chapter)
   const totalFolderVideosCount = useMemo(() => {
@@ -753,8 +731,10 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
     // When inside a folder/chapter
     if (selectedChapterId && currentFolder) {
       const activeBatchId = currentBatch?.id || selectedBatchId;
-      const isFirstOrOnlyChapter = chapters.filter((c) => c.batchId === activeBatchId)[0]?.id === selectedChapterId;
-      
+      const isFirstOrOnlyChapter = chapters.find((c) => c.batchId === activeBatchId)?.id === selectedChapterId;
+
+      // Pre-index batchTests for this batch in O(N) instead of O(N^2) .find() inside the loop
+      const batchTestById = new Map<string, any>();
       const chapterTestIdSet = new Set<string>();
       (currentFolder.testIds || []).forEach((tid) => {
         if (!DEPRECATED_TEST_IDS.has(tid) && !tid.includes('mix_test') && !tid.includes('imported-1789747440687')) {
@@ -762,11 +742,11 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         }
       });
 
-      // Associate batchTests: either explicitly matching chapterId or fallback to first chapter
       (batchTests || []).forEach((bt) => {
         if (!bt.batchId || bt.batchId !== activeBatchId || isDeprecatedTest(bt)) return;
         const tid = bt.testId || bt.id;
         if (!tid) return;
+        if (!batchTestById.has(tid)) batchTestById.set(tid, bt);
         if (bt.chapterId === selectedChapterId || bt.chapterId === currentFolder.id) {
           chapterTestIdSet.add(tid);
         } else if (!bt.chapterId && isFirstOrOnlyChapter) {
@@ -778,7 +758,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
 
       chapterTestIdSet.forEach((tid) => {
         let candidate = candidateMap.get(tid) || getCachedFullTest(tid);
-        const bt = (batchTests || []).find((b) => (b.testId === tid || b.id === tid) && b.batchId === activeBatchId);
+        const bt = batchTestById.get(tid);
 
         if (!candidate) {
           try {
@@ -864,33 +844,37 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
     });
 
     const rootList: MathTest[] = [];
+    const seenRootIds = new Set<string>();
     allBatchFolderTestIds.forEach((tid) => {
       const candidate = candidateMap.get(tid) || getCachedFullTest(tid);
-      if (candidate && !isDeprecatedTest(candidate)) rootList.push(candidate);
+      if (candidate && !isDeprecatedTest(candidate) && !seenRootIds.has(candidate.id)) {
+        seenRootIds.add(candidate.id);
+        rootList.push(candidate);
+      }
     });
 
     (batchTests || []).forEach((bt) => {
       if (!bt.batchId || bt.batchId !== activeBatchId || isDeprecatedTest(bt)) return;
       const tid = bt.testId || bt.id;
-      if (!rootList.some((t) => t.id === tid)) {
-        const candidate = candidateMap.get(tid) || getCachedFullTest(tid);
-        if (candidate) {
-          if (!isDeprecatedTest(candidate)) rootList.push(candidate);
-        } else {
-          const resolvedDuration = getTestDurationMinutes(bt);
-          rootList.push({
-            id: tid,
-            title: bt.title || 'Mock Test',
-            topic: bt.topic || (bt as any).subject || 'Assessment',
-            difficulty: ((bt.difficulty as any) || 'Medium') as any,
-            timeLimitMinutes: resolvedDuration,
-            time: resolvedDuration,
-            durationMinutes: resolvedDuration,
-            questionCount: bt.questionCount || 20,
-            questions: [],
-            isPublic: true,
-          });
-        }
+      if (!tid || seenRootIds.has(tid)) return;
+      seenRootIds.add(tid);
+      const candidate = candidateMap.get(tid) || getCachedFullTest(tid);
+      if (candidate) {
+        if (!isDeprecatedTest(candidate)) rootList.push(candidate);
+      } else {
+        const resolvedDuration = getTestDurationMinutes(bt);
+        rootList.push({
+          id: tid,
+          title: bt.title || 'Mock Test',
+          topic: bt.topic || (bt as any).subject || 'Assessment',
+          difficulty: ((bt.difficulty as any) || 'Medium') as any,
+          timeLimitMinutes: resolvedDuration,
+          time: resolvedDuration,
+          durationMinutes: resolvedDuration,
+          questionCount: bt.questionCount || 20,
+          questions: [],
+          isPublic: true,
+        });
       }
     });
 
@@ -906,6 +890,101 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
     }
     return folderTests.length;
   }, [currentBatch, selectedChapterId, folderTests, batchTests, selectedBatchId]);
+
+  // Precompute subfolder counts in a single O(N) pass so folder cards never run O(Folders * N) filters
+  const subfolderStatsMap = useMemo(() => {
+    const map = new Map<string, { videos: number; notes: number; tests: number; nestedFolders: number }>();
+    if (!currentBatch || currentSubfolders.length === 0) return map;
+    const activeBatchId = currentBatch.id || selectedBatchId;
+    const firstChapterId = chapters.find((c) => c.batchId === activeBatchId)?.id;
+    const testSetsByFolder = new Map<string, Set<string>>();
+
+    currentSubfolders.forEach((fld) => {
+      map.set(fld.id, {
+        videos: 0,
+        notes: fld.pdfNotes?.length || 0,
+        tests: 0,
+        nestedFolders: 0,
+      });
+      const tSet = new Set<string>();
+      (fld.testIds || []).forEach((tid) => tSet.add(tid));
+      testSetsByFolder.set(fld.id, tSet);
+    });
+
+    lectures.forEach((l) => {
+      if (l.batchId !== activeBatchId || !l.chapterId) return;
+      const entry = map.get(l.chapterId);
+      if (entry) {
+        entry.videos += 1;
+        entry.notes += l.pdfNotes?.length || 0;
+      }
+    });
+
+    chapters.forEach((c) => {
+      if (c.parentId) {
+        const entry = map.get(c.parentId);
+        if (entry) entry.nestedFolders += 1;
+      }
+    });
+
+    (batchTests || []).forEach((bt) => {
+      if (bt.batchId !== activeBatchId) return;
+      const tid = bt.testId || bt.id;
+      if (!tid) return;
+      if (bt.chapterId && testSetsByFolder.has(bt.chapterId)) {
+        testSetsByFolder.get(bt.chapterId)!.add(tid);
+      } else if (!bt.chapterId && firstChapterId && testSetsByFolder.has(firstChapterId)) {
+        testSetsByFolder.get(firstChapterId)!.add(tid);
+      }
+    });
+
+    testSetsByFolder.forEach((tSet, folderId) => {
+      const entry = map.get(folderId);
+      if (entry) entry.tests = tSet.size;
+    });
+
+    return map;
+  }, [currentBatch, selectedBatchId, currentSubfolders, chapters, lectures, batchTests]);
+
+  const [isViewReady, setIsViewReady] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      startTransition(() => setIsViewReady(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const listResetKey = `${selectedBatchId}:${selectedChapterId || 'root'}:${folderActiveTab}`;
+  const {
+    visibleItems: visibleBatchesList,
+    hasMore: hasMoreBatches,
+    sentinelRef: batchesSentinelRef,
+  } = useLazyList(displayedBatches, { initialCount: 8, step: 8, resetKey: batchFilter });
+
+  const {
+    visibleItems: visibleSubfoldersList,
+    hasMore: hasMoreSubfolders,
+    sentinelRef: subfoldersSentinelRef,
+  } = useLazyList(currentSubfolders, { initialCount: 12, step: 12, resetKey: `${selectedBatchId}:${selectedChapterId || 'root'}` });
+
+  const {
+    visibleItems: visibleLecturesList,
+    hasMore: hasMoreLectures,
+    sentinelRef: lecturesSentinelRef,
+    loadMore: loadMoreLectures,
+  } = useLazyList(folderLectures, { initialCount: 10, step: 10, resetKey: listResetKey });
+
+  const {
+    visibleItems: visibleNotesList,
+    hasMore: hasMoreNotes,
+    sentinelRef: notesSentinelRef,
+  } = useLazyList(folderNotesContent, { initialCount: 12, step: 12, resetKey: listResetKey });
+
+  const {
+    visibleItems: visibleFolderTestsList,
+    hasMore: hasMoreFolderTests,
+    sentinelRef: folderTestsSentinelRef,
+  } = useLazyList(folderTests, { initialCount: 10, step: 10, resetKey: listResetKey });
 
   // Active Lecture for Player
   const activeLecture = useMemo(() => {
@@ -1109,6 +1188,25 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
     showSecurityToast('Study note saved successfully');
   };
 
+  if (!isViewReady) {
+    return (
+      <div className="space-y-5 pb-28 max-w-7xl mx-auto pt-2">
+        <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+          <div className="w-4 h-4 rounded-full border-2 border-[#0b57d0] border-t-transparent animate-spin" />
+          <span>Loading Batches...</span>
+        </div>
+        <div className="grid grid-cols-1 responsive-tablet-batches-grid gap-4 sm:gap-5">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-64 rounded-3xl bg-white/80 dark:bg-[#1e2024]/80 animate-pulse ring-1 ring-black/[0.04] dark:ring-white/[0.06]"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   /* =========================================================================
      STAGE 1: BATCH LIST (Shows the list of batches with All / My Batches filters)
      ========================================================================= */
@@ -1133,12 +1231,12 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
           )}
 
           {/* Unified Single Toggle Container for All Courses vs My Courses */}
-          <div className="inline-flex items-center p-1 rounded-full bg-white dark:bg-[#1e2024] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0 shrink-0">
+          <div className="inline-flex items-center p-1 rounded-full bg-[#f0f4f9] dark:bg-[#1e2024] shadow-none border-0 shrink-0">
             <button
               id="batch-filter-all-btn"
               type="button"
               onClick={() => setBatchFilter('all')}
-              className={`h-8 sm:h-8.5 px-3 sm:px-4 rounded-full text-xs font-bold transition-all duration-200 border-0 outline-none cursor-pointer flex items-center gap-1.5 active:scale-95 whitespace-nowrap ${
+              className={`h-8 sm:h-8.5 px-3 sm:px-4 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] duration-200 border-0 outline-none cursor-pointer flex items-center gap-1.5 active:scale-95 whitespace-nowrap ${
                 batchFilter === 'all'
                   ? 'bg-[#0b57d0] text-white shadow-[0_2px_6px_rgba(11,87,208,0.25)]'
                   : 'bg-transparent text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-zinc-100 font-semibold'
@@ -1159,7 +1257,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
               id="batch-filter-my-btn"
               type="button"
               onClick={() => setBatchFilter('my-batches')}
-              className={`h-8 sm:h-8.5 px-3 sm:px-4 rounded-full text-xs font-bold transition-all duration-200 border-0 outline-none cursor-pointer flex items-center gap-1.5 active:scale-95 whitespace-nowrap ${
+              className={`h-8 sm:h-8.5 px-3 sm:px-4 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] duration-200 border-0 outline-none cursor-pointer flex items-center gap-1.5 active:scale-95 whitespace-nowrap ${
                 batchFilter === 'my-batches'
                   ? 'bg-[#0b57d0] text-white shadow-[0_2px_6px_rgba(11,87,208,0.25)]'
                   : 'bg-transparent text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-zinc-100 font-semibold'
@@ -1180,12 +1278,13 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         </div>
 
         {displayedBatches.length > 0 ? (
+          <>
           <div className="grid grid-cols-1 responsive-tablet-batches-grid gap-4 sm:gap-5">
-            {displayedBatches.map((b) => (
+            {visibleBatchesList.map((b, bIdx) => (
               <div
                 key={b.id}
                 onClick={() => goToBatchFolders(b.id)}
-                className="bg-white dark:bg-[#1e2024] rounded-3xl border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] overflow-hidden transition-all duration-200 group cursor-pointer flex flex-col justify-between"
+                className={`bg-[#f6f8fc] hover:bg-[#edf1f7] dark:bg-[#16181d] dark:hover:bg-[#1e2026] rounded-3xl border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none overflow-hidden transition-[transform,opacity,background-color,color] duration-200 group cursor-pointer flex flex-col justify-between ${bIdx >= 6 ? 'virtual-card-render' : ''}`}
               >
                 <div
                   className="relative aspect-[1200/500] w-full overflow-hidden bg-slate-900"
@@ -1194,6 +1293,8 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                   <img
                     src={b.bannerUrl || b.thumbnailUrl}
                     alt={b.title}
+                    loading={bIdx >= 4 ? 'lazy' : 'eager'}
+                    decoding="async"
                     className="w-full h-full object-cover"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).src = '/assets/default-course-banner.png';
@@ -1412,6 +1513,8 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
               </div>
             ))}
           </div>
+          {hasMoreBatches && <div ref={batchesSentinelRef} className="h-8 w-full" aria-hidden="true" />}
+          </>
         ) : (
           <div className="p-12 text-center bg-[var(--md-sys-color-surface-container)] rounded-3xl space-y-4 max-w-lg mx-auto my-8">
             <BookOpen className="w-12 h-12 text-[var(--md-sys-color-outline)] mx-auto opacity-50" />
@@ -1823,33 +1926,14 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         {currentSubfolders.length > 0 && (
           <div className="space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 sm:gap-x-8 gap-y-0">
-              {currentSubfolders.map((fld) => {
-                const subLectures = lectures.filter((l) => l.chapterId === fld.id && l.batchId === currentBatch.id);
-                let notesCount = (fld.pdfNotes?.length || 0);
-                subLectures.forEach((l) => (notesCount += l.pdfNotes?.length || 0));
-                
-                const activeBatchId = currentBatch?.id || selectedBatchId;
-                const isFirstOrOnlyChapter = chapters.filter((c) => c.batchId === activeBatchId)[0]?.id === fld.id;
-                const folderTestIdSet = new Set<string>();
-                (fld.testIds || []).forEach((tid) => folderTestIdSet.add(tid));
-                (batchTests || []).forEach((bt) => {
-                  if (bt.batchId !== activeBatchId) return;
-                  const tid = bt.testId || bt.id;
-                  if (!tid) return;
-                  if (bt.chapterId === fld.id || fld.testIds?.includes(tid)) {
-                    folderTestIdSet.add(tid);
-                  } else if (!bt.chapterId && isFirstOrOnlyChapter) {
-                    folderTestIdSet.add(tid);
-                  }
-                });
-                const subTestsCount = folderTestIdSet.size;
-                const nestedChildFolders = chapters.filter((c) => c.parentId === fld.id);
+              {visibleSubfoldersList.map((fld, fldIdx) => {
+                const stats = subfolderStatsMap.get(fld.id) || { videos: 0, notes: 0, tests: 0, nestedFolders: 0 };
 
                 return (
                   <div
                     key={fld.id}
                     onClick={() => goToFolderContent(fld.id)}
-                    className={`py-3 sm:py-3.5 px-2 sm:px-3 bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 ${isNativeAndroidApp ? '' : 'md:border-b border-slate-200/80 dark:border-zinc-800/80'} cursor-pointer transition-colors duration-150 flex items-center justify-between group relative`}
+                    className={`py-3 sm:py-3.5 px-2 sm:px-3 bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 ${isNativeAndroidApp ? '' : 'md:border-b border-slate-200/80 dark:border-zinc-800/80'} cursor-pointer transition-colors duration-150 flex items-center justify-between group relative ${fldIdx >= 10 ? 'virtual-item-render' : ''}`}
                   >
                     <div className="flex items-center space-x-3 min-w-0 flex-1">
                       <div
@@ -1866,8 +1950,8 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                           {fld.title}
                         </h4>
                         <p className="text-[11.5px] sm:text-xs text-slate-700 dark:text-zinc-300 font-medium tabular-nums truncate mt-0.5">
-                          {nestedChildFolders.length > 0 && `${nestedChildFolders.length} Folders • `}
-                          {subLectures.length} Videos • {notesCount} Notes • {subTestsCount} Tests
+                          {stats.nestedFolders > 0 && `${stats.nestedFolders} Folders • `}
+                          {stats.videos} Videos • {stats.notes} Notes • {stats.tests} Tests
                         </p>
                       </div>
                     </div>
@@ -1935,6 +2019,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                 );
               })}
             </div>
+            {hasMoreSubfolders && <div ref={subfoldersSentinelRef} className="h-8 w-full" aria-hidden="true" />}
           </div>
         )}
 
@@ -1990,7 +2075,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                 )
               ) : (
                 <div className={`${isNativeAndroidApp ? '' : 'md:divide-y'} divide-slate-100 dark:divide-zinc-800/80 bg-transparent rounded-2xl`}>
-                  {folderLectures.slice(0, visibleLectureCount).map((lec, lecIdx) => (
+                  {visibleLecturesList.map((lec, lecIdx) => (
                     <div
                       key={lec.id}
                       onClick={() => goToLectureView(lec.id)}
@@ -2031,13 +2116,11 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                           )}
                           <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/80 tabular-nums text-[8.5px] sm:text-[9.5px] text-white font-bold shadow-xs">
                             {(() => {
-                              const totalSec = exactDurations[lec.id] || lec.durationSeconds || watchProgress[lec.id]?.totalSeconds || 0;
+                              const totalSec = resolveLectureDurationSeconds(lec);
                               if (totalSec > 0) {
                                 return formatDuration(totalSec);
                               }
-                              return (lec.durationMinutes && lec.durationMinutes !== 45 && lec.durationMinutes !== 30)
-                                ? `${lec.durationMinutes}:00`
-                                : formatDuration((lec.durationMinutes || 15) * 60);
+                              return formatDuration(15 * 60);
                             })()}
                           </span>
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition duration-300 bg-black/30">
@@ -2140,14 +2223,14 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                     )}
                     </div>
                   ))}
-                  {folderLectures.length > visibleLectureCount && (
-                    <div className="pt-3 pb-1 flex justify-center">
+                  {hasMoreLectures && (
+                    <div ref={lecturesSentinelRef} className="pt-3 pb-1 flex justify-center">
                       <button
                         type="button"
-                        onClick={() => setVisibleLectureCount((prev) => prev + BATCH_LECTURE_PAGE_SIZE)}
-                        className="px-4 py-2 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 border-0 cursor-pointer transition-colors"
+                        onClick={loadMoreLectures}
+                        className="px-4 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-300 border-0 cursor-pointer transition-colors"
                       >
-                        Show more lectures ({folderLectures.length - visibleLectureCount} remaining)
+                        Loading more lectures...
                       </button>
                     </div>
                   )}
@@ -2204,11 +2287,11 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                 )
               ) : (
                 <div className={`${isNativeAndroidApp ? '' : 'md:divide-y'} divide-slate-100 dark:divide-zinc-800/80 bg-transparent rounded-2xl`}>
-                  {folderNotesContent.map((note) => (
+                  {visibleNotesList.map((note, noteIdx) => (
                     <div
                       key={note.id || note.fileUrl || note.url}
                       onClick={() => handleOpenNoteViewer(note, folderNotesContent)}
-                      className="p-3 sm:p-3.5 rounded-2xl bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors flex items-center justify-between group cursor-pointer relative"
+                      className={`p-3 sm:p-3.5 rounded-2xl bg-transparent hover:bg-slate-50/80 dark:hover:bg-zinc-900/50 transition-colors flex items-center justify-between group cursor-pointer relative ${noteIdx >= 10 ? 'virtual-item-render' : ''}`}
                     >
                       <div className="flex items-center space-x-3.5 min-w-0 flex-1">
                         {(() => {
@@ -2297,6 +2380,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                       </div>
                     </div>
                   ))}
+                  {hasMoreNotes && <div ref={notesSentinelRef} className="h-8 w-full" aria-hidden="true" />}
                 </div>
               )}
             </div>
@@ -2343,13 +2427,16 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                   </div>
                 )
               ) : (
+                <>
                 <div className="grid grid-cols-1 responsive-tablet-tests-grid gap-2.5 sm:gap-3">
-                  {folderTests.map((t, idx) => (
+                  {visibleFolderTestsList.map((t, idx) => (
                     <M3TestCard
                       key={t.id || `folder-test-${idx}`}
                       test={t}
                       attempts={attempts}
                       index={idx}
+                      variant="flat"
+                      showPartitionLine={!isNativeAndroidApp}
                       isMaster={isMaster && !!selectedChapterId}
                       titleClassName="text-sm sm:text-[14.5px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words"
                       onDelete={() => {
@@ -2361,6 +2448,8 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                     />
                   ))}
                 </div>
+                {hasMoreFolderTests && <div ref={folderTestsSentinelRef} className="h-8 w-full" aria-hidden="true" />}
+                </>
               )}
             </div>
           )}

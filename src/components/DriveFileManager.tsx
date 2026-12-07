@@ -1476,7 +1476,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
         <div className="bg-white dark:bg-[#1e2024] p-3.5 sm:p-5 rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3">
           {/* M3 Search Box (Reduced height) */}
           <div className="relative w-full">
-            <div className="h-9.5 sm:h-10 w-full rounded-full bg-[#f0f4f9] dark:bg-[#141619] flex items-center px-3.5 sm:px-4 gap-2.5 border-0 shadow-none transition-all">
+            <div className="h-9.5 sm:h-10 w-full rounded-full bg-[#f0f4f9] dark:bg-[#141619] flex items-center px-3.5 sm:px-4 gap-2.5 border-0 shadow-none transition-[transform,opacity,background-color,color]">
               <Search className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0 stroke-[2.2]" />
               <input
                 type="text"
@@ -1489,7 +1489,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="w-7 h-7 rounded-full bg-transparent hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 text-[#5e5e5e] dark:text-[#9aa0a6] flex items-center justify-center transition-all cursor-pointer border-0"
+                  className="w-7 h-7 rounded-full bg-transparent hover:bg-[#1f1f1f]/8 dark:hover:bg-[#e3e3e3]/8 text-[#5e5e5e] dark:text-[#9aa0a6] flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0"
                   title="Clear Search"
                 >
                   <X className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -1511,7 +1511,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                       setIsTestSelectorOpen(!isTestSelectorOpen);
                     }
                   }}
-                  className="flex items-center gap-2 h-9 px-3.5 sm:px-4 rounded-full bg-[#f0f4f9] dark:bg-[#282a30] hover:bg-[#e2e8f0] dark:hover:bg-[#32353c] text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] border-0 shadow-none transition-all cursor-pointer active:scale-95 outline-none"
+                  className="flex items-center gap-2 h-9 px-3.5 sm:px-4 rounded-full bg-[#f0f4f9] dark:bg-[#282a30] hover:bg-[#e2e8f0] dark:hover:bg-[#32353c] text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] border-0 shadow-none transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 outline-none"
                   title="Filter by specific test or view all app files"
                 >
                   <FolderOpen className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1582,7 +1582,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 id="notes-create-btn"
                 type="button"
                 onClick={onAddNote}
-                className="w-9 h-9 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer shadow-[0_2px_6px_rgba(11,87,208,0.25)] border-0 shrink-0 outline-none"
+                className="w-9 h-9 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 text-white flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer shadow-[0_2px_6px_rgba(11,87,208,0.25)] border-0 shrink-0 outline-none"
                 title="Create Revision Note"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -1593,7 +1593,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 type="button"
                 onClick={handleSyncAllLocalNotes}
                 disabled={isBulkSyncing || isDriveLoading}
-                className="w-9 h-9 rounded-full bg-[#f0f4f9] hover:bg-[#e2e8f0] dark:bg-[#282a30] dark:hover:bg-[#32353c] active:scale-95 text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-all cursor-pointer border-0 shadow-xs shrink-0 disabled:opacity-50 outline-none"
+                className="w-9 h-9 rounded-full bg-[#f0f4f9] hover:bg-[#e2e8f0] dark:bg-[#282a30] dark:hover:bg-[#32353c] active:scale-95 text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-xs shrink-0 disabled:opacity-50 outline-none"
                 title="Sync files and notes with Google Drive"
               >
                 <RefreshCw className={`w-4 h-4 text-emerald-600 dark:text-emerald-400 ${isBulkSyncing || isDriveLoading ? 'animate-spin' : ''}`} />
@@ -1604,7 +1604,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('grid')}
-                  className={`w-7.5 h-7.5 rounded-full flex items-center justify-center transition-all cursor-pointer border-0 outline-none ${
+                  className={`w-7.5 h-7.5 rounded-full flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 outline-none ${
                     viewMode === 'grid'
                       ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold'
                       : 'text-[#5e5e5e] dark:text-[#9aa0a6] hover:bg-[#e2e8f0] dark:hover:bg-[#32353c]'
@@ -1616,7 +1616,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('list')}
-                  className={`w-7.5 h-7.5 rounded-full flex items-center justify-center transition-all cursor-pointer border-0 outline-none ${
+                  className={`w-7.5 h-7.5 rounded-full flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 outline-none ${
                     viewMode === 'list'
                       ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold'
                       : 'text-[#5e5e5e] dark:text-[#9aa0a6] hover:bg-[#e2e8f0] dark:hover:bg-[#32353c]'
@@ -1635,7 +1635,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
           <button
             type="button"
             onClick={() => setFilterType('all')}
-            className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap border-0 ${
+            className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap border-0 ${
               filterType === 'all'
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold shadow-xs'
                 : 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -1647,7 +1647,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
           <button
             type="button"
             onClick={() => setFilterType('table')}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap border-0 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap border-0 ${
               filterType === 'table'
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold shadow-xs'
                 : 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -1660,7 +1660,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
           <button
             type="button"
             onClick={() => setFilterType('text')}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap border-0 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap border-0 ${
               filterType === 'text'
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold shadow-xs'
                 : 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -1673,7 +1673,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
           <button
             type="button"
             onClick={() => setFilterType('formula')}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap border-0 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap border-0 ${
               filterType === 'formula'
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold shadow-xs'
                 : 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -1686,7 +1686,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
           <button
             type="button"
             onClick={() => setFilterType('pdf')}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap border-0 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap border-0 ${
               filterType === 'pdf'
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold shadow-xs'
                 : 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -1699,7 +1699,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
           <button
             type="button"
             onClick={() => setFilterType('image')}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap border-0 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap border-0 ${
               filterType === 'image'
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] font-bold shadow-xs'
                 : 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -1712,7 +1712,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
           <button
             type="button"
             onClick={() => setFilterType('synced')}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap border-0 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap border-0 ${
               filterType === 'synced'
                 ? 'bg-[#c4eed0] text-[#072711] dark:bg-[#0f5223] dark:text-[#c4eed0] font-bold shadow-xs'
                 : 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -1771,7 +1771,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 return (
                   <div
                     key={item.id ? `note-${item.id}-${index}` : `note-index-${index}`}
-                    className="group relative rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-all duration-200 overflow-hidden flex flex-col justify-between"
+                    className="group relative rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-[transform,opacity,background-color,color] duration-200 overflow-hidden flex flex-col justify-between"
                   >
                     {/* Top File Preview Box */}
                     <div
@@ -1962,7 +1962,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 return (
                   <div
                     key={item.id ? `note-list-${item.id}-${index}` : `note-list-index-${index}`}
-                    className="relative p-3 sm:p-3.5 bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-all duration-200 group flex items-center justify-between gap-3"
+                    className="relative p-3 sm:p-3.5 bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-[transform,opacity,background-color,color] duration-200 group flex items-center justify-between gap-3"
                   >
                     {/* Left: File Icon & Name */}
                     <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2135,7 +2135,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                       key={t}
                       type="button"
                       onClick={() => setEditTag(t)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border-0 ring-0 ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 ${
                         editTag === t
                           ? t === 'formula'
                             ? 'bg-indigo-600 text-white shadow-xs'
@@ -2201,7 +2201,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 />
 
                  {editAttachedFile ? (
-                  <div className={`p-2.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border-0 shadow-sm flex items-center justify-between gap-2 transition-all ${
+                  <div className={`p-2.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border-0 shadow-sm flex items-center justify-between gap-2 transition-[transform,opacity,background-color,color] ${
                     isDraggingEditAttachment ? 'ring-2 ring-[#0084ff] bg-blue-100 dark:bg-blue-900/60 scale-[1.01]' : ''
                   }`}>
                     <div className="flex items-center gap-2 truncate">
@@ -2227,7 +2227,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                   <button
                     type="button"
                     onClick={() => editFileInputRef.current?.click()}
-                    className={`w-full py-2.5 px-3 rounded-2xl border-2 border-dashed shadow-sm text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    className={`w-full py-2.5 px-3 rounded-2xl border-2 border-dashed shadow-sm text-xs font-bold flex items-center justify-center gap-2 transition-[transform,opacity,background-color,color] cursor-pointer ${
                       isDraggingEditAttachment
                         ? 'border-[#0084ff] bg-blue-50/80 dark:bg-blue-950/50 text-[#0084ff] scale-[1.01]'
                         : 'border-transparent bg-slate-100/50 dark:bg-[#18181c] hover:bg-slate-200/60 dark:hover:bg-[#22222a] text-slate-600 dark:text-zinc-300'
@@ -2252,7 +2252,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                   type="button"
                   onClick={handleSaveEditedNote}
                   disabled={isSavingEdit || (!editContent.trim() && !editAttachedFile)}
-                  className="px-5 py-2 rounded-full text-xs font-bold bg-[#0084ff] hover:bg-[#0073e6] active:scale-95 text-white disabled:opacity-40 transition-all border-0 ring-0 shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2 rounded-full text-xs font-bold bg-[#0084ff] hover:bg-[#0073e6] active:scale-95 text-white disabled:opacity-40 transition-[transform,opacity,background-color,color] border-0 ring-0 shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   {isSavingEdit ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -2327,7 +2327,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                 </button>
                 <button
                   onClick={handleSaveRename}
-                  className="px-5 py-2 rounded-full bg-[#0084ff] hover:bg-[#0073e6] text-white text-xs font-bold transition-all border-0 ring-0 shadow-none cursor-pointer flex items-center gap-1.5 active:scale-95"
+                  className="px-5 py-2 rounded-full bg-[#0084ff] hover:bg-[#0073e6] text-white text-xs font-bold transition-[transform,opacity,background-color,color] border-0 ring-0 shadow-none cursor-pointer flex items-center gap-1.5 active:scale-95"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>Save Name</span>
@@ -2463,7 +2463,7 @@ export const DriveFileManager: React.FC<DriveFileManagerProps> = ({
                     });
                     setDetailsTarget(null);
                   }}
-                  className="px-4 py-2 rounded-full bg-[#0084ff] hover:bg-[#0073e6] text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 active:scale-95 border-0 ring-0 shadow-none"
+                  className="px-4 py-2 rounded-full bg-[#0084ff] hover:bg-[#0073e6] text-white text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer flex items-center gap-1.5 active:scale-95 border-0 ring-0 shadow-none"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>Open Preview</span>

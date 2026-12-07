@@ -32,6 +32,7 @@ import { cfFetchYouTubePlaylist, type CfYouTubePlaylistItem } from '../../../lib
 import { getActiveAppInstituteIdOrPrimary } from '../../../lib/masterWorkspace';
 import { formatDurationLabel } from '../../../lms/videoMetadataService';
 import { useBackHandler } from '../../../hooks/useBackNavigation';
+import { useLazyList } from '../../../hooks/useLazyList';
 import {
   extractYouTubePlaylistId,
   getYouTubeStudioProfile,
@@ -368,6 +369,18 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
     if (!q) return playlists;
     return playlists.filter((pl) => pl.title.toLowerCase().includes(q));
   }, [playlists, searchQuery]);
+
+  const {
+    visibleItems: visiblePlaylistsList,
+    hasMore: hasMorePlaylists,
+    sentinelRef: playlistsSentinelRef,
+  } = useLazyList(filteredPlaylists, { initialCount: 12, step: 12, resetKey: `${browserTab}:${searchQuery}` });
+
+  const {
+    visibleItems: visiblePlaylistItems,
+    hasMore: hasMorePlaylistItems,
+    sentinelRef: playlistItemsSentinelRef,
+  } = useLazyList(filteredItems, { initialCount: 12, step: 12, resetKey: `${browserTab}:${selectedPlaylist?.playlistId || ''}:${searchQuery}` });
 
   const newItemsCount = useMemo(
     () => filteredItems.filter((it) => !existingVideoIds?.has(it.videoId)).length,
@@ -943,7 +956,7 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
               ) : (
                 /* EXACT BATCHES FOLDER LIST (2-Col on md+, Full Width on Mobile, Soft Hover, Tinted Folder Circle) */
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 sm:gap-x-8 gap-y-1 max-w-6xl">
-                  {filteredPlaylists.map((pl, plIdx) => {
+                  {visiblePlaylistsList.map((pl, plIdx) => {
                     const accent = getFolderAccentColor(pl.privacyStatus, pl.isUploads);
                     return (
                       <div
@@ -974,6 +987,7 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
                       </div>
                     );
                   })}
+                  {hasMorePlaylists && <div ref={playlistsSentinelRef} className="col-span-full h-8 w-full" aria-hidden="true" />}
                 </div>
               )
             ) : filteredItems.length === 0 ? (
@@ -995,7 +1009,7 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
             ) : (
               /* EXACT BATCHES VIDEO LIST ROWS (Full 16:9 Thumbnail Left + Title/Meta/Tags Middle + Action Right) */
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-6 gap-y-1.5 max-w-6xl">
-                {filteredItems.map((item, itemIdx) => {
+                {visiblePlaylistItems.map((item, itemIdx) => {
                   const alreadyAdded = existingVideoIds?.has(item.videoId);
                   const isSelected = selectedIds.includes(item.videoId);
                   const isLive = item.liveBroadcastContent === 'live';
@@ -1113,6 +1127,7 @@ export const YouTubePlaylistImportModal: React.FC<YouTubePlaylistImportModalProp
                     </div>
                   );
                 })}
+                {hasMorePlaylistItems && <div ref={playlistItemsSentinelRef} className="col-span-full h-8 w-full" aria-hidden="true" />}
               </div>
             )}
           </div>

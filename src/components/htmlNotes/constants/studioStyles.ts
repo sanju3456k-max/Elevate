@@ -104,11 +104,11 @@ export const STUDIO_CSS_STYLES = `
     background: #0b0c10;
   }
 
-  /* HTML Notes Home Page: Matches Test List Home Page with identical plain #e5e9f0 body and header */
+  /* HTML Notes Home Page: Matches Test List Home Page with identical plain #ffffff body and header */
   .studio.is-home-view {
-    --bg: #e5e9f0;
-    --panel: #e5e9f0;
-    background: #e5e9f0 !important;
+    --bg: #ffffff;
+    --panel: #ffffff;
+    background: #ffffff !important;
   }
 
   .studio.dark.is-home-view {
@@ -118,7 +118,7 @@ export const STUDIO_CSS_STYLES = `
   }
 
   .studio.is-home-view .topbar {
-    background: #e5e9f0 !important;
+    background: #ffffff !important;
     border-bottom: 0 !important;
     box-shadow: none !important;
   }

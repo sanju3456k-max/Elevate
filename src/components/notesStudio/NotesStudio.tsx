@@ -90,11 +90,11 @@ export const NotesStudio: React.FC<NotesStudioProps> = ({
   const [htmlSearchQuery, setHtmlSearchQuery] = useState<string>('');
   const [isHtmlSearchOpen, setIsHtmlSearchOpen] = useState<boolean>(false);
 
-  // Synchronize status bar theme-color for PWA web app in both light (#ffffff in editor / #e5e9f0 in home) and dark (#0b0c10) modes
+  // Synchronize status bar theme-color for PWA web app in both light (#ffffff) and dark (#0b0c10) modes
   useEffect(() => {
     try {
       const isDocDark = typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : isDarkMode;
-      const targetHeaderColor = isDocDark ? '#0b0c10' : (activeMode === 'html' && htmlStudioView === 'editor' ? '#ffffff' : '#e5e9f0');
+      const targetHeaderColor = isDocDark ? '#0b0c10' : '#ffffff';
       setAppThemeColor(targetHeaderColor);
     } catch {
       // Ignore

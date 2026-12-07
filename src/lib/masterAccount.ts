@@ -1266,10 +1266,15 @@ export function mergePublishedMasterTests(
   } catch {}
 
   let rawBatches: any[] = [];
+  let rawChapters: any[] = [];
   try {
     const savedBatches = secureStorage.getItem('elevatelabs_batches_v2') || secureStorage.getItem('elevatelabs_cloud_batches_cache');
     if (savedBatches) {
       rawBatches = JSON.parse(savedBatches);
+    }
+    const savedChapters = secureStorage.getItem('elevatelabs_chapters_v2') || secureStorage.getItem('elevatelabs_cloud_chapters_cache');
+    if (savedChapters) {
+      rawChapters = JSON.parse(savedChapters);
     }
   } catch {}
 
@@ -1285,6 +1290,16 @@ export function mergePublishedMasterTests(
 
     const batchObj = Array.isArray(rawBatches) ? rawBatches.find((b: any) => b.id === bt.batchId) : null;
     const batchTitle = batchObj?.title || (bt as any).batchTitle || null;
+    const targetChapterId = bt.chapterId || bt.folderId || null;
+    const chapterObj = Array.isArray(rawChapters)
+      ? rawChapters.find(
+          (c: any) =>
+            (targetChapterId && c.id === targetChapterId) ||
+            (c.batchId === bt.batchId && Array.isArray(c.testIds) && c.testIds.includes(tid))
+        )
+      : null;
+    const folderName = chapterObj?.title || (bt as any).folderName || (bt as any).chapterTitle || null;
+    const resolvedChapterId = chapterObj?.id || targetChapterId || null;
 
     const existing = testMap.get(tid);
     if (existing) {
@@ -1293,6 +1308,12 @@ export function mergePublishedMasterTests(
       }
       if (!existing.batchId && bt.batchId) {
         existing.batchId = bt.batchId;
+      }
+      if (!existing.folderName && folderName) {
+        existing.folderName = folderName;
+      }
+      if (!existing.chapterId && resolvedChapterId) {
+        existing.chapterId = resolvedChapterId;
       }
       (existing as any).isBatchTest = true;
     } else {
@@ -1321,6 +1342,8 @@ export function mergePublishedMasterTests(
         testId: tid,
         batchId: bt.batchId,
         batchTitle,
+        folderName: folderName || undefined,
+        chapterId: resolvedChapterId || undefined,
         title: bt.title || 'Batch Test',
         topic: bt.topic || (batchTitle ? `${batchTitle} Test` : 'Batch Assessment'),
         difficulty: ((bt.difficulty as any) || 'Medium') as any,

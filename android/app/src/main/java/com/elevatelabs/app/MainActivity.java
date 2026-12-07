@@ -78,7 +78,10 @@ public class MainActivity extends BridgeActivity {
 
         try {
             if (this.bridge != null && this.bridge.getWebView() != null) {
-                this.bridge.getWebView().getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+                WebView webView = this.bridge.getWebView();
+                webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+                webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                webView.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
             }
         } catch (Exception ignored) {}
 

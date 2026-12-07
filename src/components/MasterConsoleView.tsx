@@ -1707,7 +1707,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       
       {/* Left Command Rail (Desktop Collapsible Studio Sidebar) */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-[#16181f] border-r border-slate-100 dark:border-zinc-800/70 z-20 transition-all duration-300 ease-in-out ${
+        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-[#16181f] border-r border-slate-100 dark:border-zinc-800/70 z-20 transition-[transform,opacity,background-color,color] duration-300 ease-in-out ${
           isDesktopSidebarCollapsed ? 'w-16' : 'w-60'
         }`}
       >
@@ -2755,7 +2755,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         type="button"
                         onClick={handleSelectFirstThree}
                         disabled={activeBatchScopedTests.length === 0}
-                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-all outline-none disabled:opacity-40 ${
+                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-[transform,opacity,background-color,color] outline-none disabled:opacity-40 ${
                           activeBatchScopedTests.length > 0 &&
                           selectedSourceTestIds.length === Math.min(3, activeBatchScopedTests.length) &&
                           activeBatchScopedTests.slice(0, 3).every((t) => selectedSourceTestIds.includes(t.id))
@@ -2769,7 +2769,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         type="button"
                         onClick={handleSelectAll}
                         disabled={activeBatchScopedTests.length === 0}
-                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-all outline-none disabled:opacity-40 ${
+                        className={`h-8 px-3.5 rounded-full text-xs font-semibold border-0 cursor-pointer active:scale-95 transition-[transform,opacity,background-color,color] outline-none disabled:opacity-40 ${
                           selectedSourceTestIds.length === activeBatchScopedTests.length && activeBatchScopedTests.length > 0
                             ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                             : 'bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3]'
@@ -2781,7 +2781,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         <button
                           type="button"
                           onClick={handleClearSelection}
-                          className="h-8 px-3.5 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 border-0 cursor-pointer active:scale-95 transition-all outline-none"
+                          className="h-8 px-3.5 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 border-0 cursor-pointer active:scale-95 transition-[transform,opacity,background-color,color] outline-none"
                         >
                           Clear
                         </button>
@@ -2848,7 +2848,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         <div
                           key={test.id}
                           onClick={() => toggleSourceTest(test.id)}
-                          className={`p-3.5 rounded-[20px] transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 select-none active:scale-[0.99] border-0 ${
+                          className={`p-3.5 rounded-[20px] transition-[transform,opacity,background-color,color] duration-150 cursor-pointer flex items-center justify-between gap-3 select-none active:scale-[0.99] border-0 ${
                             isSelected
                               ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] shadow-[0_2px_6px_rgba(11,87,208,0.25)] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                               : 'bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] ring-1 ring-inset ring-transparent'
@@ -2863,7 +2863,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             </p>
                           </div>
 
-                          <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-0 transition-all ${
+                          <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-0 transition-[transform,opacity,background-color,color] ${
                             isSelected
                               ? 'bg-[#0b57d0] text-white shadow-xs'
                               : 'bg-white dark:bg-[#25282f] text-transparent'
@@ -2908,7 +2908,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             <button
                               type="button"
                               onClick={handleSelectAllCategories}
-                              className={`h-7 px-3 rounded-full text-xs font-semibold transition-all cursor-pointer active:scale-95 border-0 outline-none ${
+                              className={`h-7 px-3 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
                                 isAllErrorsAndMarked
                                   ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                                   : 'text-[#0b57d0] dark:text-[#a8c7fa] bg-[#d3e3fd]/60 dark:bg-[#004a77]/40 hover:bg-[#d3e3fd]'
@@ -2919,7 +2919,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             <button
                               type="button"
                               onClick={handleSelectWrongOnly}
-                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer active:scale-95 border-0 outline-none ${
+                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
                                 isWrongOnly
                                   ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                                   : 'text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a]'
@@ -2930,7 +2930,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             <button
                               type="button"
                               onClick={handleSelectUnattemptedOnly}
-                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer active:scale-95 border-0 outline-none ${
+                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
                                 isSkippedOnly
                                   ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                                   : 'text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a]'
@@ -2941,7 +2941,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             <button
                               type="button"
                               onClick={handleSelectMarkedOnly}
-                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer active:scale-95 border-0 outline-none ${
+                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
                                 isMarkedOnly
                                   ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                                   : 'text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a]'
@@ -2952,7 +2952,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             <button
                               type="button"
                               onClick={handleSelectUnmarkedOnly}
-                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-all cursor-pointer active:scale-95 border-0 outline-none ${
+                              className={`h-7 px-2.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
                                 isUnmarkedOnly
                                   ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                                   : 'text-[#1f1f1f] dark:text-[#e3e3e3] bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a]'
@@ -2963,7 +2963,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             <button
                               type="button"
                               onClick={handleSelectAllFourCategories}
-                              className={`h-7 px-3 rounded-full text-xs font-semibold transition-all cursor-pointer active:scale-95 border-0 outline-none ${
+                              className={`h-7 px-3 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
                                 isAllFour
                                   ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200 ring-2 ring-inset ring-emerald-600 dark:ring-emerald-400'
                                   : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100'
@@ -3010,14 +3010,14 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         <div
                           key={cat.id}
                           onClick={() => toggleCategory(cat.id)}
-                          className={`p-3.5 rounded-[20px] transition-all duration-150 cursor-pointer flex items-center justify-between gap-3 select-none active:scale-[0.99] border-0 ${
+                          className={`p-3.5 rounded-[20px] transition-[transform,opacity,background-color,color] duration-150 cursor-pointer flex items-center justify-between gap-3 select-none active:scale-[0.99] border-0 ${
                             isSelected
                               ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] shadow-[0_2px_6px_rgba(11,87,208,0.25)] ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                               : 'bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] ring-1 ring-inset ring-transparent'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-0 transition-all ${
+                            <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-0 transition-[transform,opacity,background-color,color] ${
                               isSelected 
                                 ? 'bg-[#0b57d0] text-white shadow-xs' 
                                 : 'bg-white dark:bg-[#25282f] text-transparent'
@@ -3112,7 +3112,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                             key={mins}
                             type="button"
                             onClick={() => setTimeLimitMinutes(mins)}
-                            className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer border-0 outline-none ${
+                            className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-[transform,opacity,background-color,color] cursor-pointer border-0 outline-none ${
                               timeLimitMinutes === mins
                                 ? 'bg-[#0b57d0] text-white shadow-xs ring-2 ring-offset-1 ring-[#0b57d0] dark:ring-offset-[#1e2024] dark:ring-[#a8c7fa]'
                                 : 'bg-[#e2e7ef] dark:bg-[#141619] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a]'
@@ -3200,7 +3200,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   <button
                     onClick={handleDispatchRemedial}
                     disabled={isDispatching || selectedSourceTests.length === 0 || cohortPreview.length === 0}
-                    className="w-full h-11 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white font-bold text-xs sm:text-sm tracking-wide border-0 shadow-[0_2px_6px_rgba(11,87,208,0.25)] active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed select-none"
+                    className="w-full h-11 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white font-bold text-xs sm:text-sm tracking-wide border-0 shadow-[0_2px_6px_rgba(11,87,208,0.25)] active:scale-[0.98] transition-[transform,opacity,background-color,color] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed select-none"
                   >
                     <Send className="w-4 h-4" />
                     <span>
@@ -3332,7 +3332,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     type="button"
                     onClick={() => syncRemedialLedgerWithCloud(true)}
                     disabled={isSyncingLedger}
-                    className="h-8 px-3 rounded-full text-xs font-semibold bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none disabled:opacity-50"
+                    className="h-8 px-3 rounded-full text-xs font-semibold bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none disabled:opacity-50"
                     title="Sync dispatches & deletions across Master devices"
                   >
                     <RotateCw className={`w-3.5 h-3.5 ${isSyncingLedger ? 'animate-spin' : ''}`} />
@@ -3343,7 +3343,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setLedgerFilter('all')}
-                      className={`px-3 py-1 rounded-full transition-all cursor-pointer border-0 outline-none ${
+                      className={`px-3 py-1 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer border-0 outline-none ${
                         ledgerFilter === 'all'
                           ? 'bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] shadow-xs'
                           : 'text-slate-700 dark:text-zinc-300 hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
@@ -3354,7 +3354,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setLedgerFilter('assigned')}
-                      className={`px-3 py-1 rounded-full transition-all cursor-pointer border-0 outline-none ${
+                      className={`px-3 py-1 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer border-0 outline-none ${
                         ledgerFilter === 'assigned'
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'text-slate-700 dark:text-zinc-300 hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
@@ -3365,7 +3365,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setLedgerFilter('unassigned')}
-                      className={`px-3 py-1 rounded-full transition-all cursor-pointer border-0 outline-none ${
+                      className={`px-3 py-1 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer border-0 outline-none ${
                         ledgerFilter === 'unassigned'
                           ? 'bg-amber-600 text-white shadow-xs'
                           : 'text-slate-700 dark:text-zinc-300 hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
@@ -3420,7 +3420,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   filteredDispatchLedger.map((d) => (
                     <div
                       key={d.id}
-                      className={`p-3.5 sm:p-4 rounded-[20px] border-0 transition-all flex items-center justify-between flex-wrap gap-3 text-xs ${
+                      className={`p-3.5 sm:p-4 rounded-[20px] border-0 transition-[transform,opacity,background-color,color] flex items-center justify-between flex-wrap gap-3 text-xs ${
                         d.isUnassigned
                           ? 'bg-[#f0f4f9]/60 dark:bg-[#141619]/40 opacity-75'
                           : 'bg-[#f0f4f9] dark:bg-[#141619] hover:bg-[#e9eef6] dark:hover:bg-[#202329]'
@@ -3469,7 +3469,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleAssignRemedial(d)}
-                          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 group border-0 outline-none ${
+                          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-[transform,opacity,background-color,color] flex items-center gap-1.5 cursor-pointer active:scale-95 group border-0 outline-none ${
                             !d.isUnassigned
                               ? 'bg-emerald-50 hover:bg-rose-50 text-emerald-700 hover:text-rose-700 dark:bg-emerald-950/40 dark:hover:bg-rose-950/40 dark:text-emerald-300 dark:hover:text-rose-300'
                               : 'bg-amber-50 hover:bg-emerald-50 text-amber-700 hover:text-emerald-700 dark:bg-amber-950/40 dark:hover:bg-emerald-950/40 dark:text-amber-300 dark:hover:text-emerald-300'
@@ -3495,7 +3495,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                         <button
                           type="button"
                           onClick={() => openDeleteModalForTest(d)}
-                          className="h-8 px-3 rounded-full text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 bg-rose-50 dark:bg-rose-950/40 transition-all flex items-center gap-1 cursor-pointer active:scale-95 border-0 outline-none"
+                          className="h-8 px-3 rounded-full text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 bg-rose-50 dark:bg-rose-950/40 transition-[transform,opacity,background-color,color] flex items-center gap-1 cursor-pointer active:scale-95 border-0 outline-none"
                           title="Delete this practice test"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -3533,7 +3533,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   <button
                     onClick={handleRefreshAnalyticsCohort}
                     disabled={isRefreshingCohort || isLoadingCohort}
-                    className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 active:scale-95 border-0 outline-none"
+                    className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer disabled:opacity-50 active:scale-95 border-0 outline-none"
                     title="Fetch latest student attempt records for this test from cloud (Strictly 1 Read)"
                   >
                     <RotateCw className={`w-3.5 h-3.5 ${isRefreshingCohort || isLoadingCohort ? 'animate-spin' : ''}`} />
@@ -3544,7 +3544,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <button
                       onClick={() => handleExportToGoogleSheets(false)}
                       disabled={isExportingSheets || !testCohortAnalytics || filteredStudentRows.length === 0}
-                      className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#e6f4ea] dark:bg-[#137333]/25 hover:bg-[#ceead6] dark:hover:bg-[#137333]/40 text-[#137333] dark:text-[#81c995] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none"
+                      className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#e6f4ea] dark:bg-[#137333]/25 hover:bg-[#ceead6] dark:hover:bg-[#137333]/40 text-[#137333] dark:text-[#81c995] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none"
                       title={
                         linkedSheetRecord
                           ? 'Update your linked Google Sheet in place (Elevate Studio > Test Reports)'
@@ -3569,7 +3569,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                     <button
                       onClick={handlePushToAppsScriptBridge}
                       disabled={isSyncingAppsScript || !testCohortAnalytics || filteredStudentRows.length === 0}
-                      className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#f3e8fd] dark:bg-[#6b21a8]/25 hover:bg-[#e9d5ff] dark:hover:bg-[#6b21a8]/40 text-[#6b21a8] dark:text-[#d8b4fe] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none"
+                      className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#f3e8fd] dark:bg-[#6b21a8]/25 hover:bg-[#e9d5ff] dark:hover:bg-[#6b21a8]/40 text-[#6b21a8] dark:text-[#d8b4fe] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none"
                       title="Encrypted HMAC-SHA256 sync via Cloudflare Worker to your private Google Apps Script"
                     >
                       {isSyncingAppsScript ? (
@@ -3582,7 +3582,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   )}
                   <button
                     onClick={handleExportCsv}
-                    className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none"
+                    className="h-8 px-3.5 rounded-full text-xs font-semibold bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Export CSV</span>
@@ -3825,7 +3825,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                           onClick={() => {
                             setSelectedAnalyticsTestId(t.id);
                           }}
-                          className={`p-3 rounded-[18px] border-0 transition-all cursor-pointer flex items-center justify-between gap-2 select-none active:scale-[0.99] ${
+                          className={`p-3 rounded-[18px] border-0 transition-[transform,opacity,background-color,color] cursor-pointer flex items-center justify-between gap-2 select-none active:scale-[0.99] ${
                             isSelected
                               ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff] shadow-xs ring-2 ring-inset ring-[#0b57d0] dark:ring-[#a8c7fa]'
                               : 'bg-[#e2e7ef] dark:bg-[#141619] hover:bg-[#d8dfeb] dark:hover:bg-[#22252a] text-[#1f1f1f] dark:text-[#e3e3e3] ring-1 ring-inset ring-transparent'
@@ -4215,7 +4215,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   return (
                     <div
                       key={test.id}
-                      className="p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-all duration-200 relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-2.5"
+                      className="p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-[transform,opacity,background-color,color] duration-200 relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-2.5"
                     >
                       <div className="w-full space-y-1">
                         <div className="flex items-center justify-between gap-2">
@@ -4256,7 +4256,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       <div className="pt-2 border-t border-[#f0f4f9] dark:border-[#25282f] flex items-center justify-between gap-2">
                         <button
                           onClick={() => handleTogglePublish(test)}
-                          className={`h-9 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border-0 outline-none ${
+                          className={`h-9 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
                             isPublishedInBatch
                               ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50 dark:hover:text-rose-300'
                               : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-[0_2px_6px_rgba(11,87,208,0.25)]'
@@ -4540,7 +4540,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleExecuteDelete('both')}
-                  className="w-full text-left p-3.5 rounded-2xl border border-rose-500/20 bg-rose-500/[0.08] hover:bg-rose-500/[0.14] dark:bg-rose-500/[0.12] dark:hover:bg-rose-500/[0.18] transition-all cursor-pointer group active:scale-[0.99] backdrop-blur-xs"
+                  className="w-full text-left p-3.5 rounded-2xl border border-rose-500/20 bg-rose-500/[0.08] hover:bg-rose-500/[0.14] dark:bg-rose-500/[0.12] dark:hover:bg-rose-500/[0.18] transition-[transform,opacity,background-color,color] cursor-pointer group active:scale-[0.99] backdrop-blur-xs"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
@@ -4560,7 +4560,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleExecuteDelete('master_only')}
-                  className="w-full text-left p-3.5 rounded-2xl border border-slate-100 dark:border-zinc-800 bg-white/70 hover:bg-white dark:bg-zinc-900/40 dark:hover:bg-zinc-900/70 transition-all cursor-pointer group active:scale-[0.99] backdrop-blur-xs"
+                  className="w-full text-left p-3.5 rounded-2xl border border-slate-100 dark:border-zinc-800 bg-white/70 hover:bg-white dark:bg-zinc-900/40 dark:hover:bg-zinc-900/70 transition-[transform,opacity,background-color,color] cursor-pointer group active:scale-[0.99] backdrop-blur-xs"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">

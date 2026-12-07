@@ -144,21 +144,21 @@ export const studioFadeVariants = {
   exit: { opacity: 0, transition: { duration: DURATION_EXIT, ease: [0, 0, 1, 1] as const } },
 };
 
-// Staggered Container for Lists & Card Grids (Prevents render hiccups)
+// Staggered Container for Lists & Card Grids (Instant parallel reveal — zero delayed pop-in)
 export const studioStaggerContainer = {
   initial: {},
   animate: {
     transition: {
-      staggerChildren: 0.025,
-      delayChildren: 0.01,
+      staggerChildren: 0,
+      delayChildren: 0,
     },
   },
 };
 
 export const studioStaggerItem = {
-  initial: { opacity: 0, transform: 'translate3d(0, 6px, 0) scale3d(0.98, 0.98, 1)' },
-  animate: { opacity: 1, transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)', transition: studioTransitionStandard },
-  exit: { opacity: 0, transform: 'translate3d(0, 4px, 0)', transition: { duration: 0.1 } },
+  initial: { opacity: 0.92 },
+  animate: { opacity: 1, transition: { duration: 0.12, ease: [0, 0, 0.2, 1] as const } },
+  exit: { opacity: 0, transition: { duration: 0.08 } },
 };
 
 // Test Question Horizontal Crossfade
@@ -198,3 +198,63 @@ export const androidModalVariants = studioModalVariants;
 export const androidDropdownVariants = studioDropdownVariants;
 export const androidBackdropVariants = studioBackdropVariants;
 export const androidTabVariants = studioTabVariants;
+
+// ==========================================
+// 7. Native View Transitions & Yield Helpers
+// ==========================================
+
+/**
+ * Runs a DOM/React state transition inside `document.startViewTransition` when
+ * supported and reduced motion is not requested, falling back cleanly otherwise.
+ */
+export function runViewTransition(
+  updateFn: () => void,
+  options?: { type?: 'fade-through' | 'shared-axis-forward' | 'shared-axis-back' }
+): void {
+  if (typeof document === 'undefined' || typeof (document as any).startViewTransition !== 'function') {
+    updateFn();
+    return;
+  }
+  // On Android WebView, full-viewport startViewTransition bitmap readbacks cause an 80-180ms GPU hitch.
+  // Native Android uses pure GPU-compositor CSS layer animations (.m3-tab-active) with zero readback.
+  if (document.body?.classList.contains('is-native-android')) {
+    updateFn();
+    return;
+  }
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (prefersReduced) {
+    updateFn();
+    return;
+  }
+
+  const transitionType = options?.type || 'fade-through';
+  const root = document.documentElement;
+  root.dataset.vtDirection = transitionType;
+  try {
+    const vt = (document as any).startViewTransition(() => {
+      updateFn();
+    });
+    vt?.finished?.finally(() => {
+      if (root.dataset.vtDirection === transitionType) {
+        delete root.dataset.vtDirection;
+      }
+    });
+  } catch {
+    delete root.dataset.vtDirection;
+    updateFn();
+  }
+}
+
+/**
+ * Yields back to the browser main thread using `scheduler.yield()` when available
+ * (Chrome 129+ / modern Android WebView) with a setTimeout(0) fallback.
+ */
+export async function yieldToMainThread(): Promise<void> {
+  if (typeof window !== 'undefined' && 'scheduler' in window && typeof (window as any).scheduler?.yield === 'function') {
+    await (window as any).scheduler.yield();
+    return;
+  }
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}

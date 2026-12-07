@@ -34,6 +34,7 @@ import type { Batch, Chapter, Lecture, BatchTestCard } from '../../../lms/types'
 import { BatchEditorModal } from './BatchEditorModal';
 import { BatchQuickEnrollModal } from './BatchQuickEnrollModal';
 import { BatchDetailView } from './BatchDetailView';
+import { useLazyList } from '../../../hooks/useLazyList';
 
 interface InSituBatchWorkspaceProps {
   batchId: string;
@@ -137,6 +138,11 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
   // Filtered data for this batch
   const batchChapters = useMemo(() => chapters.filter((c) => c.batchId === batch?.id), [chapters, batch?.id]);
   const batchLectures = useMemo(() => lectures.filter((l) => l.batchId === batch?.id), [lectures, batch?.id]);
+  const {
+    visibleItems: visibleBatchLectures,
+    hasMore: hasMoreBatchLectures,
+    sentinelRef: batchLecturesSentinelRef,
+  } = useLazyList(batchLectures, { initialCount: 12, step: 12, resetKey: batch?.id });
   const batchEnrollments = useMemo(() => (batch ? getEnrollmentsForBatch(batch.id) : []), [batch, getEnrollmentsForBatch]);
   const batchTests = useMemo(() => (batch ? getTestsForBatch(batch.id) : []), [batch, getTestsForBatch]);
 
@@ -631,10 +637,11 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
                 No video lectures in this batch yet.
               </div>
             ) : (
-              batchLectures.map((lec) => (
+              <>
+              {visibleBatchLectures.map((lec, lecIdx) => (
                 <div
                   key={lec.id}
-                  className="p-4 rounded-3xl bg-[var(--md-sys-color-surface-container)] hover:shadow-md transition space-y-3 flex flex-col justify-between"
+                  className={`p-4 rounded-3xl bg-[var(--md-sys-color-surface-container)] hover:shadow-md transition space-y-3 flex flex-col justify-between ${lecIdx >= 8 ? 'virtual-card-render' : ''}`}
                 >
                   <div className="space-y-2.5">
                     <div className="relative rounded-2xl overflow-hidden aspect-video bg-black">
@@ -696,7 +703,9 @@ export const InSituBatchWorkspace: React.FC<InSituBatchWorkspaceProps> = ({
                     </div>
                   </div>
                 </div>
-              ))
+              ))}
+              {hasMoreBatchLectures && <div ref={batchLecturesSentinelRef} className="col-span-full h-8 w-full" aria-hidden="true" />}
+              </>
             )}
           </div>
         </div>

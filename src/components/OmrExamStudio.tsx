@@ -88,7 +88,26 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
   onExit,
 }) => {
   const [activeTab, setActiveTab] = useState<OmrTab>(initialTab || (initialAttempt ? 'scan' : 'print'));
+  const [hasVisitedPrintTab, setHasVisitedPrintTab] = useState<boolean>(
+    (initialTab || (initialAttempt ? 'scan' : 'print')) === 'print'
+  );
+  const [isPrintPaperReady, setIsPrintPaperReady] = useState<boolean>(false);
   const [windowWidth, setWindowWidth] = useState<number>(typeof window !== 'undefined' ? window.innerWidth : 1024);
+
+  useEffect(() => {
+    if (activeTab === 'print' && !hasVisitedPrintTab) {
+      setHasVisitedPrintTab(true);
+    }
+  }, [activeTab, hasVisitedPrintTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'print' || isPrintPaperReady) return;
+    let rafId = 0;
+    rafId = requestAnimationFrame(() => {
+      setIsPrintPaperReady(true);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [activeTab, isPrintPaperReady]);
 
   useEffect(() => {
     endUiTransition('open-omr-mode', { testId: test?.id, questionCount: test?.questions?.length || 0 });
@@ -759,7 +778,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
 
   return (
     <div 
-      className="fixed inset-0 bg-[#e5e9f0] dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 h-[100dvh] max-h-screen pb-[calc(max(0.5rem,env(safe-area-inset-bottom,0px)))] overflow-hidden flex flex-col z-40 font-sans"
+      className="fixed inset-0 bg-white dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 h-[100dvh] max-h-screen pb-[calc(max(0.5rem,env(safe-area-inset-bottom,0px)))] overflow-hidden flex flex-col z-40 font-sans"
     >
       {/* Top Header Navigation (Clean & Simple: OMR Mode & Back Array Button) */}
       <header className="bg-transparent px-4 sm:px-6 md:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)] pb-2.5 flex items-center justify-between shrink-0 z-30">
@@ -767,7 +786,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
           <button
             type="button"
             onClick={onExit}
-            className="p-1 -ml-1 rounded-full text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
+            className="p-1 -ml-1 rounded-full text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
             title="Back to Tests"
           >
             <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
@@ -782,11 +801,11 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
       {/* Tab Segment Switcher & Scan Action Bar */}
       <div className="px-3.5 sm:px-6 pt-1 pb-1 max-w-[1400px] mx-auto w-full">
         {/* Fixed Center Mode Segment Switcher (Print / Timer / Scan) */}
-        <div className="flex items-center justify-center gap-1.5 sm:gap-2 bg-white dark:bg-[#1e2024] p-1.5 rounded-full border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] max-w-md mx-auto">
+        <div className="flex items-center justify-center gap-1.5 sm:gap-2 bg-[#f0f4f9] dark:bg-[#1e2024] p-1.5 rounded-full border-0 shadow-none max-w-md mx-auto">
           <button
             type="button"
             onClick={() => setActiveTab('print')}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all duration-150 cursor-pointer active:scale-95 border-0 outline-none shrink-0 ${
+            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] duration-150 cursor-pointer active:scale-95 border-0 outline-none shrink-0 ${
               activeTab === 'print'
                 ? 'bg-[#0b57d0] text-white shadow-none'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
@@ -799,7 +818,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('timer')}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all duration-150 cursor-pointer active:scale-95 border-0 outline-none shrink-0 ${
+            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] duration-150 cursor-pointer active:scale-95 border-0 outline-none shrink-0 ${
               activeTab === 'timer'
                 ? 'bg-[#0b57d0] text-white shadow-none'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
@@ -812,7 +831,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('scan')}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-all duration-150 cursor-pointer active:scale-95 border-0 outline-none shrink-0 ${
+            className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] duration-150 cursor-pointer active:scale-95 border-0 outline-none shrink-0 ${
               activeTab === 'scan'
                 ? 'bg-[#0b57d0] text-white shadow-none'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
@@ -825,14 +844,18 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
       </div>
 
       {/* Main Content Body */}
-      <main className="flex-1 overflow-y-auto [webkit-overflow-scrolling:touch] touch-auto overscroll-y-contain mx-auto w-full transition-all p-1.5 sm:p-3 max-w-[1400px]">
+      <main className="flex-1 overflow-y-auto [webkit-overflow-scrolling:touch] touch-auto overscroll-y-contain mx-auto w-full transition-[transform,opacity,background-color,color] p-1.5 sm:p-3 max-w-[1400px]">
         {/* ========================================================
-            TAB 1: PRINT QUESTION PAPER & OMR BUBBLE SHEET
+            TAB 1: PRINT QUESTION PAPER & OMR BUBBLE SHEET (Cached once visited)
             ======================================================== */}
-        {activeTab === 'print' && (
-          <div className="space-y-4 animate-in fade-in duration-200">
+        {(activeTab === 'print' || hasVisitedPrintTab) && (
+          <div
+            className={activeTab === 'print' ? 'space-y-4 animate-in fade-in duration-150' : 'spa-tab-cached-hidden'}
+            aria-hidden={activeTab !== 'print'}
+            {...(activeTab !== 'print' ? ({ inert: '' } as any) : {})}
+          >
             {/* Unified Container for Test Details (Title, Portion, Marks, Minutes, Question Details) */}
-            <div className="p-5 sm:p-6 rounded-[24px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all duration-200 print:hidden">
+            <div className="px-2 py-3 sm:px-3 sm:py-4 bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none transition-[transform,opacity,background-color,color] duration-200 print:hidden">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white truncate">
@@ -866,18 +889,25 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     const cleanTitle = (test.title || 'Question_Paper_OMR').replace(/[^a-zA-Z0-9_-]/g, '_');
                     await triggerSystemPrint('question-paper-printable-root', `${cleanTitle}_Question_Paper_OMR_A4`, 210, 297);
                   }}
-                  className="flex items-center gap-1.5 px-4 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-full text-xs font-bold transition-all duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] shadow-xs hover:shadow-sm border-0 ring-0 cursor-pointer active:scale-[0.97]"
+                  className="flex items-center gap-1.5 px-4 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] shadow-xs hover:shadow-sm border-0 ring-0 cursor-pointer active:scale-[0.97]"
                   title="Print Unified Question Paper & OMR Sheet"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print / Save PDF</span>
                 </button>
               </div>
-              <OmrQuestionPaper test={test} hideHeaderContainer={true} embedOmrSheet={true} continuousPages={true} />
+              {isPrintPaperReady ? (
+                <OmrQuestionPaper test={test} hideHeaderContainer={true} embedOmrSheet={true} continuousPages={true} />
+              ) : (
+                <div className="bg-transparent p-6 sm:p-8 min-h-[55vh] flex flex-col items-center justify-center gap-3 shadow-none">
+                  <div className="w-8 h-8 rounded-full border-[3px] border-[#d3e3fd] dark:border-[#1f2937] border-t-[#0b57d0] dark:border-t-[#a8c7fa] animate-spin" />
+                  <p className="text-xs font-semibold text-slate-600 dark:text-zinc-300">Preparing A4 Question Paper &amp; OMR Sheet…</p>
+                </div>
+              )}
             </div>
 
             {/* Bottom Next Action Helper Banner */}
-            <div className="p-5 sm:p-6 rounded-[28px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] flex flex-wrap items-center justify-between gap-3 print:hidden">
+            <div className="px-2 py-4 sm:px-3 sm:py-5 bg-transparent border-0 border-t border-slate-100 dark:border-zinc-800/70 shadow-none flex flex-wrap items-center justify-between gap-3 print:hidden">
               <div className="space-y-0.5">
                 <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-zinc-100">
                   Ready to begin your physical pen & paper exam?
@@ -890,7 +920,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('timer')}
-                className="flex items-center gap-2 px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-[28px] transition-all shadow-xs hover:shadow-sm border-0 active:scale-95 cursor-pointer"
+                className="flex items-center gap-2 px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-[28px] transition-[transform,opacity,background-color,color] shadow-xs hover:shadow-sm border-0 active:scale-95 cursor-pointer"
               >
                 <span>Proceed to Exam Timer</span>
                 <ChevronRight className="w-4 h-4" />
@@ -906,7 +936,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
           <div className="max-w-5xl mx-auto py-3 sm:py-6 animate-in fade-in duration-200">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
               {/* Left Column (Desktop): Timer Card */}
-              <div className="lg:col-span-7 xl:col-span-7 bg-white dark:bg-[#1e2024] p-6 sm:p-7 rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] text-center flex flex-col items-center justify-between space-y-5">
+              <div className="lg:col-span-7 xl:col-span-7 bg-transparent px-2 py-4 sm:px-4 sm:py-5 border-0 border-b lg:border-b-0 lg:border-r border-slate-100 dark:border-zinc-800/70 lg:pr-6 shadow-none text-center flex flex-col items-center justify-between space-y-5">
                 <div className="w-full space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="text-left">
@@ -960,7 +990,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                       if (timerSeconds === 0) return;
                       setIsTimerRunning(!isTimerRunning);
                     }}
-                    className={`flex items-center justify-center gap-2 px-6 py-3 rounded-[28px] text-xs sm:text-sm font-extrabold text-white transition-all shadow-sm border-0 ${
+                    className={`flex items-center justify-center gap-2 px-6 py-3 rounded-[28px] text-xs sm:text-sm font-extrabold text-white transition-[transform,opacity,background-color,color] shadow-sm border-0 ${
                       timerSeconds === 0
                         ? 'bg-slate-300 dark:bg-zinc-800 text-slate-500 dark:text-zinc-500 opacity-60 cursor-not-allowed shadow-none'
                         : isTimerRunning
@@ -985,7 +1015,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setTimerSeconds((prev) => prev + 300)}
-                    className="px-5 py-3 rounded-[28px] bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-200 text-xs font-extrabold transition-all border-0 outline-none active:scale-95 cursor-pointer"
+                    className="px-5 py-3 rounded-[28px] bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-200 text-xs font-extrabold transition-[transform,opacity,background-color,color] border-0 outline-none active:scale-95 cursor-pointer"
                     title="Add 5 Minutes"
                   >
                     +5 Min
@@ -1000,7 +1030,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                       accumulatedTimerSecondsRef.current = 0;
                       timerEverStartedRef.current = false;
                     }}
-                    className="w-11 h-11 rounded-[28px] bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-200 flex items-center justify-center transition-all border-0 outline-none active:scale-95 cursor-pointer"
+                    className="w-11 h-11 rounded-[28px] bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-200 flex items-center justify-center transition-[transform,opacity,background-color,color] border-0 outline-none active:scale-95 cursor-pointer"
                     title="Reset Timer"
                   >
                     <RotateCcw className="w-4 h-4" />
@@ -1009,7 +1039,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setSoundEnabled(!soundEnabled)}
-                    className="w-11 h-11 rounded-[28px] bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-200 flex items-center justify-center transition-all border-0 outline-none active:scale-95 cursor-pointer"
+                    className="w-11 h-11 rounded-[28px] bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-200 flex items-center justify-center transition-[transform,opacity,background-color,color] border-0 outline-none active:scale-95 cursor-pointer"
                     title={soundEnabled ? 'Mute Alert Sound' : 'Enable Alert Sound'}
                   >
                     {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
@@ -1024,7 +1054,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     setActiveTab('scan');
                     setIsLiveScannerOpen(true);
                   }}
-                  className="w-full px-8 py-3.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-[28px] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all shadow-sm border-0 active:scale-95 cursor-pointer"
+                  className="w-full px-8 py-3.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-[28px] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-[transform,opacity,background-color,color] shadow-sm border-0 active:scale-95 cursor-pointer"
                 >
                   <Camera className="w-4 h-4" />
                   <span>Exam Completed &bull; Scan Sheet</span>
@@ -1032,7 +1062,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
               </div>
 
               {/* Right Column (Desktop): Offline Exam Instructions Card */}
-              <div className="lg:col-span-5 xl:col-span-5 bg-white dark:bg-[#1e2024] p-5 sm:p-6 rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3.5">
+              <div className="lg:col-span-5 xl:col-span-5 bg-transparent px-2 py-4 sm:px-3 space-y-3.5 shadow-none border-0">
                 <h4 className="text-xs font-black uppercase tracking-wider text-[#0b57d0] dark:text-[#a8c7fa] flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Offline Exam Instructions</span>
@@ -1086,7 +1116,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
 
             {/* Scanning Loader */}
             {isScanning && (
-              <div className="p-8 text-center space-y-3 bg-white dark:bg-[#1e2024] rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+              <div className="p-8 text-center space-y-3 bg-transparent border-0 shadow-none">
                 <RefreshCw className="w-8 h-8 text-[#0b57d0] dark:text-[#a8c7fa] animate-spin mx-auto" />
                 <h4 className="text-sm font-black text-slate-900 dark:text-zinc-100">
                   {scanStatusMessage}
@@ -1130,10 +1160,10 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     processSelectedPhotoFile(file);
                   }
                 }}
-                className={`p-10 text-center space-y-4 rounded-[28px] max-w-lg mx-auto my-6 transition-all ${
+                className={`p-10 text-center space-y-4 rounded-[28px] max-w-lg mx-auto my-6 transition-[transform,opacity,background-color,color] ${
                   isDraggingOmr
-                    ? 'border-2 border-dashed border-[#0b57d0] dark:border-[#a8c7fa] bg-blue-50/70 dark:bg-blue-950/40 shadow-lg scale-[1.01]'
-                    : 'bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
+                    ? 'border-2 border-dashed border-[#0b57d0] dark:border-[#a8c7fa] bg-blue-50/70 dark:bg-blue-950/40 scale-[1.01]'
+                    : 'bg-[#f6f8fc]/70 dark:bg-[#16181d]/70 border border-dashed border-slate-200 dark:border-zinc-800 shadow-none'
                 }`}
               >
                 <div className={`w-14 h-14 rounded-[28px] flex items-center justify-center mx-auto border-0 shadow-none transition-colors ${
@@ -1157,7 +1187,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsLiveScannerOpen(true)}
-                    className="flex items-center gap-2 px-6 py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-[28px] text-xs font-extrabold transition-all shadow-sm border-0 cursor-pointer active:scale-95"
+                    className="flex items-center gap-2 px-6 py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-[28px] text-xs font-extrabold transition-[transform,opacity,background-color,color] shadow-sm border-0 cursor-pointer active:scale-95"
                   >
                     <Camera className="w-4 h-4" />
                     <span>Live Scan</span>
@@ -1165,7 +1195,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-2 px-6 py-2.5 bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-100 rounded-[28px] text-xs font-extrabold transition-all cursor-pointer active:scale-95 border-0 outline-none"
+                    className="flex items-center gap-2 px-6 py-2.5 bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-100 rounded-[28px] text-xs font-extrabold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none"
                   >
                     <Upload className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
                     <span>Upload</span>
@@ -1176,7 +1206,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
 
             {/* Loaded Image Preview if not yet evaluated or after error */}
             {capturedImageUrl && !scanResult && !isScanning && (
-              <div className="p-5 sm:p-6 rounded-[28px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all duration-200 space-y-3">
+              <div className="px-2 py-4 sm:px-3 bg-transparent border-0 shadow-none transition-[transform,opacity,background-color,color] duration-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="space-y-0.5">
                     <h4 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
@@ -1190,7 +1220,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     <button
                       type="button"
                       onClick={handleRetakeSession}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#d3e3fd] hover:bg-[#c2e7ff] text-[#041e49] dark:bg-[#004a77] dark:hover:bg-[#00385a] dark:text-[#c2e7ff] rounded-[28px] text-xs font-bold transition-all shadow-xs hover:shadow-sm border-0 cursor-pointer active:scale-95"
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#d3e3fd] hover:bg-[#c2e7ff] text-[#041e49] dark:bg-[#004a77] dark:hover:bg-[#00385a] dark:text-[#c2e7ff] rounded-[28px] text-xs font-bold transition-[transform,opacity,background-color,color] shadow-xs hover:shadow-sm border-0 cursor-pointer active:scale-95"
                       title="Retake photo with camera"
                     >
                       <Camera className="w-3.5 h-3.5" />
@@ -1199,7 +1229,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-100 rounded-[28px] text-xs font-bold transition-all cursor-pointer active:scale-95 shadow-xs hover:shadow-sm border-0"
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#f0f4f9] hover:bg-slate-200 dark:bg-[#141619] dark:hover:bg-[#282a30] text-slate-800 dark:text-zinc-100 rounded-[28px] text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 shadow-xs hover:shadow-sm border-0"
                       title="Upload a different image"
                     >
                       <Upload className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1208,7 +1238,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsCropModalOpen(true)}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-[28px] text-xs font-bold transition-all shadow-xs hover:shadow-sm border-0 cursor-pointer active:scale-95"
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-[28px] text-xs font-bold transition-[transform,opacity,background-color,color] shadow-xs hover:shadow-sm border-0 cursor-pointer active:scale-95"
                       title="Adjust boundary lines"
                     >
                       <Crop className="w-3.5 h-3.5" />
@@ -1231,7 +1261,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                           runEval();
                         }
                       }}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[28px] text-xs font-bold transition-all shadow-xs hover:shadow-sm border-0 cursor-pointer active:scale-95"
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[28px] text-xs font-bold transition-[transform,opacity,background-color,color] shadow-xs hover:shadow-sm border-0 cursor-pointer active:scale-95"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>Evaluate Now</span>
@@ -1248,7 +1278,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     <img
                       src={capturedImageUrl}
                       alt="Loaded OMR Preview"
-                      className="w-full h-auto object-contain block rounded-none bg-white shadow-none group-hover:opacity-90 transition-all"
+                      className="w-full h-auto object-contain block rounded-none bg-white shadow-none group-hover:opacity-90 transition-[transform,opacity,background-color,color]"
                     />
                   ) : null}
                   <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity rounded-none pointer-events-none">
@@ -1269,7 +1299,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                   {/* Left Column (Desktop Sticky): Scorecard & Scanned OMR Sheet Page (Matching Size & Smooth Width) */}
                   <div className="lg:col-span-5 xl:col-span-5 space-y-4 lg:sticky lg:top-4">
                     {/* 1. Score Card */}
-                    <div className="w-full p-5 sm:p-6 rounded-[28px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all duration-200 space-y-4">
+                    <div className="w-full px-1 py-3 sm:px-2 bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none transition-[transform,opacity,background-color,color] duration-200 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-zinc-800/80">
                         <div>
                           <span className="text-[10px] font-extrabold tracking-widest text-slate-400 dark:text-zinc-500 uppercase font-mono block">
@@ -1294,7 +1324,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                           <button
                             type="button"
                             onClick={handleFinalizeAndSubmit}
-                            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[28px] text-xs sm:text-sm font-bold shadow-xs hover:shadow-sm border-0 flex items-center gap-2 active:scale-95 cursor-pointer transition-all ml-auto sm:ml-0"
+                            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-[28px] text-xs sm:text-sm font-bold shadow-xs hover:shadow-sm border-0 flex items-center gap-2 active:scale-95 cursor-pointer transition-[transform,opacity,background-color,color] ml-auto sm:ml-0"
                           >
                             <Check className="w-4 h-4" />
                             <span>Save & Sync</span>
@@ -1344,7 +1374,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
 
                     {/* 2. Scanned OMR Sheet Card (Exact same width & styling for smooth alignment) */}
                     {(scanResult.processedImageDataUrl || capturedImageUrl) && (
-                      <div className="w-full space-y-3 bg-white dark:bg-[#1e2024] p-5 sm:p-6 rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all duration-200">
+                      <div className="w-full space-y-3 bg-transparent px-1 py-3 sm:px-2 border-0 shadow-none transition-[transform,opacity,background-color,color] duration-200">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
@@ -1358,7 +1388,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                               <button
                                 type="button"
                                 onClick={handleRetakeSession}
-                                className="px-3 py-1 bg-[#d3e3fd] hover:bg-[#c2e7ff] text-[#041e49] dark:bg-[#004a77] dark:hover:bg-[#00385a] dark:text-[#c2e7ff] rounded-[28px] text-xs font-bold flex items-center gap-1 cursor-pointer transition-all active:scale-95 shadow-xs border-0"
+                                className="px-3 py-1 bg-[#d3e3fd] hover:bg-[#c2e7ff] text-[#041e49] dark:bg-[#004a77] dark:hover:bg-[#00385a] dark:text-[#c2e7ff] rounded-[28px] text-xs font-bold flex items-center gap-1 cursor-pointer transition-[transform,opacity,background-color,color] active:scale-95 shadow-xs border-0"
                                 title="Take new photo with camera"
                               >
                                 <Camera className="w-3 h-3" />
@@ -1368,7 +1398,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                               <button
                                 type="button"
                                 onClick={() => fileInputRef.current?.click()}
-                                className="px-3 py-1 bg-[#f0f4f9] dark:bg-[#141619] hover:bg-slate-200 dark:hover:bg-[#282a30] text-slate-700 dark:text-zinc-300 rounded-[28px] text-xs font-bold flex items-center gap-1 cursor-pointer transition-all active:scale-95 shadow-xs border-0"
+                                className="px-3 py-1 bg-[#f0f4f9] dark:bg-[#141619] hover:bg-slate-200 dark:hover:bg-[#282a30] text-slate-700 dark:text-zinc-300 rounded-[28px] text-xs font-bold flex items-center gap-1 cursor-pointer transition-[transform,opacity,background-color,color] active:scale-95 shadow-xs border-0"
                                 title="Upload a different sheet image"
                               >
                                 <Upload className="w-3 h-3 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1378,7 +1408,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setIsCropModalOpen(true)}
-                                className="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 rounded-[28px] text-xs font-bold flex items-center gap-1 cursor-pointer transition-all active:scale-95 shadow-xs border-0"
+                                className="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 dark:text-emerald-300 rounded-[28px] text-xs font-bold flex items-center gap-1 cursor-pointer transition-[transform,opacity,background-color,color] active:scale-95 shadow-xs border-0"
                                 title="Re-crop Sheet Image"
                               >
                                 <Crop className="w-3.5 h-3.5" />
@@ -1420,7 +1450,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                   {/* Right Column: OMR Evaluation & Solutions Table Card */}
                   <div className="lg:col-span-7 xl:col-span-7 space-y-4">
                     {/* Evaluation Table in White Background Card */}
-                    <div className="w-full bg-white dark:bg-[#1e2024] p-5 sm:p-6 rounded-[28px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all duration-200 space-y-4">
+                    <div className="w-full bg-transparent px-1 py-3 sm:px-2 border-0 shadow-none transition-[transform,opacity,background-color,color] duration-200 space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-100 dark:border-zinc-800/80">
                         <div>
                           <h4 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
@@ -1439,7 +1469,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                           <button
                             type="button"
                             onClick={toggleAllDropdowns}
-                            className="flex items-center gap-1 px-3.5 py-1.5 rounded-[28px] bg-[#f0f4f9] dark:bg-[#141619] hover:bg-slate-200 dark:hover:bg-[#282a30] text-slate-700 dark:text-zinc-300 text-xs font-bold transition-all cursor-pointer shrink-0 shadow-xs border-0"
+                            className="flex items-center gap-1 px-3.5 py-1.5 rounded-[28px] bg-[#f0f4f9] dark:bg-[#141619] hover:bg-slate-200 dark:hover:bg-[#282a30] text-slate-700 dark:text-zinc-300 text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer shrink-0 shadow-xs border-0"
                           >
                             {expandedDropdownRows.size === editableDetections.length ? (
                               <>
@@ -1542,7 +1572,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => toggleRowSolutionDropdown(idx)}
-                                    className={`inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-[28px] text-[10.5px] sm:text-xs font-bold transition-all active:scale-95 cursor-pointer shadow-xs border-0 ${
+                                    className={`inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-[28px] text-[10.5px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] active:scale-95 cursor-pointer shadow-xs border-0 ${
                                       isExpanded
                                         ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49]'
                                         : 'bg-[#d3e3fd] hover:bg-[#c2e7ff] text-[#041e49] dark:bg-[#004a77] dark:hover:bg-[#00385a] dark:text-[#c2e7ff]'
@@ -1603,7 +1633,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                                               return (
                                                 <div
                                                   key={optIdx}
-                                                  className={`p-3 rounded-[28px] text-xs flex items-start gap-2.5 transition-all text-left border-0 ${
+                                                  className={`p-3 rounded-[28px] text-xs flex items-start gap-2.5 transition-[transform,opacity,background-color,color] text-left border-0 ${
                                                     isActualCorrect
                                                       ? 'bg-blue-100/90 dark:bg-blue-950/80 text-slate-900 dark:text-blue-100 font-bold shadow-xs'
                                                       : isUserMarked && !isActualCorrect
@@ -1710,7 +1740,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => setSolutionModalQIndex(null)}
-                        className="p-1 -ml-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-300 flex items-center justify-center transition-all cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
+                        className="p-1 -ml-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-700 dark:text-zinc-300 flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer shrink-0 border-none border-0 bg-transparent shadow-none outline-none"
                         title="Back"
                       >
                         <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
@@ -1754,7 +1784,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                               return (
                                 <div
                                   key={optIdx}
-                                  className={`p-3 rounded-[28px] text-xs flex items-start gap-3 transition-all border-0 ${
+                                  className={`p-3 rounded-[28px] text-xs flex items-start gap-3 transition-[transform,opacity,background-color,color] border-0 ${
                                     isActualCorrect
                                       ? 'bg-blue-100/90 dark:bg-blue-950/80 text-slate-900 dark:text-blue-100 font-bold shadow-xs'
                                       : isUserMarked
@@ -1815,12 +1845,12 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     </div>
 
                     {/* Modal Footer Navigation */}
-                    <div className="px-6 py-4 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-between gap-3 shrink-0 bg-[#e5e9f0] dark:bg-[#141619]">
+                    <div className="px-6 py-4 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#141619]">
                       <button
                         type="button"
                         onClick={() => setSolutionModalQIndex((prev) => (prev !== null && prev > 0 ? prev - 1 : prev))}
                         disabled={solutionModalQIndex === 0}
-                        className="flex items-center gap-1.5 px-5 py-2 rounded-[28px] text-xs font-bold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] disabled:opacity-40 disabled:pointer-events-none transition-all cursor-pointer border-0 shadow-xs"
+                        className="flex items-center gap-1.5 px-5 py-2 rounded-[28px] text-xs font-bold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] disabled:opacity-40 disabled:pointer-events-none transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-xs"
                       >
                         <ChevronLeft className="w-4 h-4" />
                         <span>Previous</span>
@@ -1834,7 +1864,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                         type="button"
                         onClick={() => setSolutionModalQIndex((prev) => (prev !== null && prev < totalQCount - 1 ? prev + 1 : prev))}
                         disabled={solutionModalQIndex === totalQCount - 1}
-                        className="flex items-center gap-1.5 px-5 py-2 rounded-[28px] text-xs font-bold text-white dark:text-[#041e49] bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] disabled:opacity-40 disabled:pointer-events-none transition-all cursor-pointer border-0 shadow-xs"
+                        className="flex items-center gap-1.5 px-5 py-2 rounded-[28px] text-xs font-bold text-white dark:text-[#041e49] bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] disabled:opacity-40 disabled:pointer-events-none transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-xs"
                       >
                         <span>Next</span>
                         <ChevronRight className="w-4 h-4" />
@@ -1867,7 +1897,7 @@ export const OmrExamStudio: React.FC<OmrExamStudioProps> = ({
                     type="button"
                     onClick={() => setIsImageFullscreen(false)}
                     title="Back"
-                    className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center transition-all cursor-pointer border-0 ring-0 shadow-none shrink-0"
+                    className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 shadow-none shrink-0"
                   >
                     <ChevronLeft className="w-5 h-5 stroke-[2.2]" />
                   </button>

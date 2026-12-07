@@ -1,5 +1,7 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, startTransition } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
+import { useLazyList } from '../hooks/useLazyList';
 import { 
   studioStaggerContainer, 
   studioStaggerItem, 
@@ -712,7 +714,21 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, []);
 
-  if (selectedReportAttempt) {
+  const [isViewReady, setIsViewReady] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      startTransition(() => setIsViewReady(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const {
+    visibleItems: visibleHistoryGroups,
+    hasMore: hasMoreHistoryGroups,
+    sentinelRef: historySentinelRef,
+  } = useLazyList(groupedTestHistory, { initialCount: 6, step: 6 });
+
+  const reportAnalysisOverlay = selectedReportAttempt ? (() => {
     const parentGroup = groupedTestHistory.find(g => 
       g.attempts.some(a => a.id === selectedReportAttempt.id) ||
       (g.testId === selectedReportAttempt.testId && (g.paperRevision || 1) === (selectedReportAttempt.paperRevision || 1))
@@ -726,25 +742,49 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
       tests.find((t) => doesAttemptBelongToTestPaper(selectedReportAttempt, t)) ||
       tests.find((t) => t && t.id && t.id === selectedReportAttempt.testId);
 
+    const node = (
+      <div className="fixed inset-0 z-[120] overflow-y-auto bg-white dark:bg-[#0b0c10]">
+        <TestReportAnalysisView
+          attempt={selectedReportAttempt}
+          test={reportTest}
+          allTests={tests}
+          isFirstAttempt={isFirst}
+          onClose={() => setSelectedReportAttempt(null)}
+          onRetakeTest={onRetakeTest}
+          onViewRawSolutions={onViewAttemptResult}
+          onGenerateThetaCourse={onGenerateThetaCourse}
+          onNavigateTab={onNavigateTab}
+        />
+      </div>
+    );
+    return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
+  })() : null;
+
+  if (!isViewReady) {
     return (
-      <TestReportAnalysisView
-        attempt={selectedReportAttempt}
-        test={reportTest}
-        allTests={tests}
-        isFirstAttempt={isFirst}
-        onClose={() => setSelectedReportAttempt(null)}
-        onRetakeTest={onRetakeTest}
-        onViewRawSolutions={onViewAttemptResult}
-        onGenerateThetaCourse={onGenerateThetaCourse}
-        onNavigateTab={onNavigateTab}
-      />
+      <div className={`${APP_STYLES.analytics.container} pt-3 md:pt-6 space-y-4 pb-28`}>
+        <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0b57d0] dark:text-[#a8c7fa]" />
+          <span>Loading Performance Analytics...</span>
+        </div>
+        <div className="h-44 rounded-[28px] bg-[#f6f8fc] dark:bg-[#16181d] animate-pulse ring-1 ring-black/[0.03] dark:ring-white/[0.05]" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {[0, 1].map((i) => (
+            <div
+              key={i}
+              className="h-32 rounded-[24px] bg-[#f6f8fc] dark:bg-[#16181d] animate-pulse ring-1 ring-black/[0.03] dark:ring-white/[0.05]"
+            />
+          ))}
+        </div>
+      </div>
     );
   }
 
   return (
+    <>
     <div className={`${APP_STYLES.analytics.container} pt-3 md:pt-6`}>
       {/* Merged Performance Analytics & Student Activity Card */}
-      <div id="analytics-student-activity-section" className="bg-white dark:bg-[#1e2024] rounded-[24px] p-3.5 sm:p-6 pt-4 sm:pt-6 pb-5 sm:pb-6 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-4 sm:space-y-5 transition-all duration-200">
+      <div id="analytics-student-activity-section" className="bg-transparent p-0 pb-6 border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none space-y-4 sm:space-y-5 transition-all duration-200">
         
         {/* Row 1: KPI Metrics Grid (Tests, Accuracy, Precision, Active Time, Videos, Streak) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
@@ -912,7 +952,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
       </div>
 
       {/* Chronological Score Progression Curve (360° View Style with Range Filter & Auto-Aggregation) */}
-      <div className="p-4 sm:p-6 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 sm:space-y-4">
+      <div className="p-0 pb-6 bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none space-y-3 sm:space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-zinc-100 flex items-center gap-2 tracking-tight">
@@ -1039,7 +1079,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
 
       {/* Analytics Insights Row: Question Distribution (360° Donut) & Topic Mastery */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
-        <div className="p-4 sm:p-6 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 flex flex-col justify-between">
+        <div className="p-0 pb-6 lg:pb-0 bg-transparent border-0 border-b lg:border-b-0 lg:border-r border-slate-100 dark:border-zinc-800/70 lg:pr-6 shadow-none space-y-3 flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-zinc-100 flex items-center gap-2 tracking-tight">
@@ -1089,10 +1129,10 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
 
             {/* Center Ring Metric */}
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-xl font-black text-slate-900 dark:text-zinc-100 tabular-nums">
+              <span className="text-base sm:text-xl font-black text-slate-900 dark:text-zinc-100 tabular-nums leading-tight">
                 {aggregatedStats.overallAccuracy}%
               </span>
-              <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase">
+              <span className="text-[9px] sm:text-[10px] font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-tight">
                 Accuracy
               </span>
             </div>
@@ -1110,7 +1150,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-2 bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-4 sm:p-6 space-y-3 flex flex-col justify-between">
+        <div className="lg:col-span-2 bg-transparent border-0 shadow-none p-0 pb-2 space-y-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1214,7 +1254,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                   id="analytics-topic-filter-select"
                   value={selectedTopicFilter}
                   onChange={(e) => setSelectedTopicFilter(e.target.value)}
-                  className="appearance-none h-8 sm:h-9 pl-3 sm:pl-4 pr-7 sm:pr-8 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold border-0 ring-0 focus:ring-0 focus:outline-none cursor-pointer w-full sm:min-w-[130px] transition-all shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] outline-none truncate"
+                  className="appearance-none h-8 sm:h-9 pl-3 sm:pl-4 pr-7 sm:pr-8 rounded-full bg-[#f0f4f9] dark:bg-[#1e2024] hover:bg-[#e6ecf5] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold border-0 ring-0 focus:ring-0 focus:outline-none cursor-pointer w-full sm:min-w-[130px] transition-all shadow-none outline-none truncate"
                 >
                   <option value="all">All Topics</option>
                   {availableTopics.map((t) => (
@@ -1230,7 +1270,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                 id="analytics-sort-by-select"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="appearance-none h-8 sm:h-9 pl-3 sm:pl-4 pr-7 sm:pr-8 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold border-0 ring-0 focus:ring-0 focus:outline-none cursor-pointer w-full sm:min-w-[130px] transition-all shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] outline-none truncate"
+                className="appearance-none h-8 sm:h-9 pl-3 sm:pl-4 pr-7 sm:pr-8 rounded-full bg-[#f0f4f9] dark:bg-[#1e2024] hover:bg-[#e6ecf5] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold border-0 ring-0 focus:ring-0 focus:outline-none cursor-pointer w-full sm:min-w-[130px] transition-all shadow-none outline-none truncate"
               >
                 <option value="recent">Most Recent</option>
                 <option value="online">Online Mode</option>
@@ -1244,7 +1284,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
         </div>
 
         {groupedTestHistory.length === 0 ? (
-          <div className="bg-white dark:bg-[#1e2024] border-0 ring-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] rounded-[24px] text-center py-12 px-4">
+          <div className="bg-transparent border-0 shadow-none text-center py-12 px-4">
             <div className="w-12 h-12 rounded-full bg-[#d3e3fd]/60 dark:bg-[#004a77]/40 text-[#0b57d0] dark:text-[#a8c7fa] mx-auto flex items-center justify-center mb-3">
               <Award className="w-6 h-6 stroke-[2.2]" />
             </div>
@@ -1257,7 +1297,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4 items-start">
-            {groupedTestHistory.map((group) => {
+            {visibleHistoryGroups.map((group) => {
               const latest = group.latestAttempt;
               const isExpanded = expandedGroupKeys.has(group.groupKey);
               const firstRank = getFirstAttemptRank(group);
@@ -1288,7 +1328,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                 <div
                   key={group.groupKey}
                   id={`history-test-card-${group.groupKey}`}
-                  className="bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all duration-200 flex flex-col justify-between p-4 sm:p-5"
+                  className="bg-transparent hover:bg-slate-50/80 dark:hover:bg-white/[0.03] rounded-2xl border-0 border-b border-slate-100 dark:border-zinc-800/70 ring-0 shadow-none transition-all duration-200 flex flex-col justify-between px-2 py-3.5 sm:px-3.5 sm:py-4"
                 >
                   <div className="space-y-2.5">
                     {/* Row 1: Test Title & Mode Tag at Top Right Corner */}
@@ -1608,6 +1648,9 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                     </div>
                   );
                 })}
+            {hasMoreHistoryGroups && (
+              <div ref={historySentinelRef} className="col-span-full h-8 w-full" aria-hidden="true" />
+            )}
 
             {hasMoreAttempts && onLoadMoreAttempts && (
               <div className="pt-2 text-center">
@@ -1615,7 +1658,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
                   id="load-more-attempts-btn"
                   onClick={() => onLoadMoreAttempts()}
                   disabled={isLoadingMoreAttempts}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-[28px] bg-white hover:bg-[#f0f4f9] dark:bg-[#1e2024] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-all shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] active:scale-95 cursor-pointer disabled:opacity-60 border-0"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-[28px] bg-[#f0f4f9] hover:bg-[#e6ecf5] dark:bg-[#1e2024] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-all shadow-none active:scale-95 cursor-pointer disabled:opacity-60 border-0"
                 >
                   {isLoadingMoreAttempts ? (
                     <>
@@ -1635,6 +1678,8 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
         )}
       </div>
     </div>
+    {reportAnalysisOverlay}
+    </>
   );
 };
 

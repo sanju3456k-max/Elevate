@@ -330,7 +330,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <header className={`${
         (activeTab === 'notifications' || isInsideBatch) && !isVideoPlaying
           ? 'bg-white dark:bg-[#0b0c10]'
-          : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
+          : 'bg-white dark:bg-[#0b0c10]'
       } sticky top-0 z-40 transition-colors duration-200 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5`}>
         <div className="max-w-[1750px] w-full mx-auto px-3 sm:px-6 lg:px-8 landscape:pl-[calc(max(0.75rem,var(--android-cutout-left,env(safe-area-inset-left,0px))))] landscape:pr-[calc(max(0.75rem,var(--android-cutout-right,env(safe-area-inset-right,0px))))]">
           <div className="flex items-center justify-between h-10 sm:h-11">
@@ -380,7 +380,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-home"
                 onClick={() => handleNavClick('home')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'home'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
@@ -394,7 +394,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-batches"
                 onClick={() => handleNavClick('batches')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'batches'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
@@ -408,7 +408,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-tests"
                 onClick={() => handleNavClick('tests')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'tests' || activeTab === 'results' || activeTab === 'create' || activeTab === 'custom-builder'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
@@ -422,7 +422,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-analytics"
                 onClick={() => handleNavClick('analytics')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'analytics'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'

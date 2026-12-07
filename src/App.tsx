@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense, lazy, startTransition } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { 
   onAuthStateChanged, 
@@ -97,8 +97,10 @@ import {
   androidBackdropVariants,
   androidDrawerRightVariants,
   gpuAcceleratedStyle, 
-  gpuTransformStyle 
+  gpuTransformStyle,
+  runViewTransition
 } from './lib/animationConfig';
+import { startUiTransition, endUiTransition } from './lib/uiPerfTelemetry';
 import { SAMPLE_MATH_TESTS } from './data/sampleTests';
 import {
   loadScopedTests,
@@ -124,20 +126,10 @@ import {
   type GuestDataSummary
 } from './lib/storage';
 
-// Subcomponents
+// Subcomponents (Primary views eager; heavy workspaces code-split for instant startup & transitions)
 import { Navbar } from './components/Navbar';
 import { TestList } from './components/TestList';
-import { TestRunner } from './components/TestRunner';
-import { TestResultView } from './components/TestResultView';
-import { TestEditor } from './components/TestEditor';
-import { CustomTestBuilder } from './components/CustomTestBuilder';
-import { OmrExamStudio } from './components/OmrExamStudio';
-import { PerformanceAnalytics } from './components/PerformanceAnalytics';
 import { ResumeTestModal } from './components/ResumeTestModal';
-import { GeminiChatbotView } from './components/GeminiChatbotView';
-import { NotesStudio } from './components/notesStudio/NotesStudio';
-import { BulkPrintStudio } from './components/BulkPrintStudio';
-import { MasterConsoleView } from './components/MasterConsoleView';
 import { SettingsModal } from './components/SettingsModal';
 import { InstallAppModal } from './components/InstallAppModal';
 import { GuestMigrationModal } from './components/auth/GuestMigrationModal';
@@ -145,10 +137,22 @@ import { WelcomeSplash } from './components/WelcomeSplash';
 import { BatchDetailView } from './components/lms/batches/BatchDetailView';
 import { CloakedVideoPlayer } from './components/lms/player/CloakedVideoPlayer';
 import { GlobalPersistentPlayer, type PersistentPlaybackData } from './components/lms/player/GlobalPersistentPlayer';
-import { BatchAdminStudio } from './components/lms/BatchAdminStudio';
-import { LiveClassRoom } from './components/lms/live/LiveClassRoom';
-import { LiveClassManagerPanel } from './components/lms/live/LiveClassManagerPanel';
 import { PullToRefreshWrapper } from './components/ui/PullToRefreshWrapper';
+import { StudioPageLoader } from './components/ui/StudioPageLoader';
+
+const TestRunner = lazy(() => import('./components/TestRunner').then((m) => ({ default: m.TestRunner })));
+const TestResultView = lazy(() => import('./components/TestResultView').then((m) => ({ default: m.TestResultView })));
+const TestEditor = lazy(() => import('./components/TestEditor').then((m) => ({ default: m.TestEditor })));
+const CustomTestBuilder = lazy(() => import('./components/CustomTestBuilder').then((m) => ({ default: m.CustomTestBuilder })));
+const OmrExamStudio = lazy(() => import('./components/OmrExamStudio').then((m) => ({ default: m.OmrExamStudio })));
+const PerformanceAnalytics = lazy(() => import('./components/PerformanceAnalytics').then((m) => ({ default: m.PerformanceAnalytics })));
+const GeminiChatbotView = lazy(() => import('./components/GeminiChatbotView').then((m) => ({ default: m.GeminiChatbotView })));
+const NotesStudio = lazy(() => import('./components/notesStudio/NotesStudio').then((m) => ({ default: m.NotesStudio })));
+const BulkPrintStudio = lazy(() => import('./components/BulkPrintStudio').then((m) => ({ default: m.BulkPrintStudio })));
+const MasterConsoleView = lazy(() => import('./components/MasterConsoleView').then((m) => ({ default: m.MasterConsoleView })));
+const BatchAdminStudio = lazy(() => import('./components/lms/BatchAdminStudio').then((m) => ({ default: m.BatchAdminStudio })));
+const LiveClassRoom = lazy(() => import('./components/lms/live/LiveClassRoom').then((m) => ({ default: m.LiveClassRoom })));
+const LiveClassManagerPanel = lazy(() => import('./components/lms/live/LiveClassManagerPanel').then((m) => ({ default: m.LiveClassManagerPanel })));
 
 const PersistentLiveClassHost: React.FC<{
   activeTab: string;
@@ -208,15 +212,17 @@ const PersistentLiveClassHost: React.FC<{
   if (!activeLive) return null;
 
   return (
-    <LiveClassRoom
-      liveClass={activeLive}
-      onBack={() => setActiveLiveClassId(null)}
-      isMinimized={isLiveClassMinimized}
-      onMinimize={() => setIsLiveClassMinimized(true)}
-      onExpand={() => setIsLiveClassMinimized(false)}
-      activeTab={activeTab}
-      isInsideBatch={isInsideBatch}
-    />
+    <Suspense fallback={null}>
+      <LiveClassRoom
+        liveClass={activeLive}
+        onBack={() => setActiveLiveClassId(null)}
+        isMinimized={isLiveClassMinimized}
+        onMinimize={() => setIsLiveClassMinimized(true)}
+        onExpand={() => setIsLiveClassMinimized(false)}
+        activeTab={activeTab}
+        isInsideBatch={isInsideBatch}
+      />
+    </Suspense>
   );
 };
 
@@ -504,6 +510,18 @@ const NotificationWatcherHost: React.FC<NotificationWatcherHostProps> = ({
 export default function App() {
   const [activeTab, setActiveTabState] = useState<ActiveTab>('home');
   const [tabHistory, setTabHistory] = useState<ActiveTab[]>([]);
+  const [visitedPrimaryTabs, setVisitedPrimaryTabs] = useState<Record<'home' | 'batches' | 'tests' | 'analytics', boolean>>({
+    home: true,
+    batches: false,
+    tests: false,
+    analytics: false,
+  });
+
+  useEffect(() => {
+    if (activeTab === 'home' || activeTab === 'batches' || activeTab === 'tests' || activeTab === 'analytics') {
+      setVisitedPrimaryTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
+    }
+  }, [activeTab]);
   const [isDesktopNotificationsOpen, setIsDesktopNotificationsOpen] = useState<boolean>(false);
   const [isDesktop, setIsDesktop] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -814,23 +832,59 @@ export default function App() {
   } = usePWAInstall();
 
   const setActiveTab = useCallback((newTab: ActiveTab | ((prev: ActiveTab) => ActiveTab)) => {
-    setActiveTabState((prev) => {
-      const resolvedTab = typeof newTab === 'function' ? newTab(prev) : newTab;
-      if (prev !== resolvedTab) {
-        if (typeof window !== 'undefined') {
-          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-          if (document.documentElement) document.documentElement.scrollTop = 0;
-          if (document.body) document.body.scrollTop = 0;
-        }
-        setTimeout(() => {
-          setTabHistory((history) => {
-            if (history[history.length - 1] === prev) return history;
-            return [...history, prev];
+    const prev = activeTabRef.current;
+    const resolvedTab = typeof newTab === 'function' ? newTab(prev) : newTab;
+    if (prev === resolvedTab) return;
+
+    const metricName = `tab:${resolvedTab}`;
+    startUiTransition(metricName);
+
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    }
+
+    const isPrimaryTabSwitch =
+      (prev === 'home' || prev === 'batches' || prev === 'tests' || prev === 'analytics') &&
+      (resolvedTab === 'home' || resolvedTab === 'batches' || resolvedTab === 'tests' || resolvedTab === 'analytics');
+
+    if (isPrimaryTabSwitch) {
+      runViewTransition(
+        () => {
+          flushSync(() => {
+            setActiveTabState(resolvedTab);
           });
-        }, 0);
-      }
-      return resolvedTab;
-    });
+        },
+        { type: 'fade-through' }
+      );
+    } else if (resolvedTab === 'omr-test' || resolvedTab === 'take-test' || resolvedTab === 'results') {
+      // Preloaded chunks: commit synchronously so previous page never flashes behind closing modal
+      flushSync(() => {
+        setActiveTabState(resolvedTab);
+      });
+    } else {
+      startTransition(() => {
+        setActiveTabState(resolvedTab);
+      });
+    }
+
+    setTimeout(() => {
+      setTabHistory((history) => {
+        if (history[history.length - 1] === prev) return history;
+        return [...history, prev];
+      });
+    }, 0);
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          endUiTransition(metricName, { from: prev, to: resolvedTab });
+        });
+      });
+    } else {
+      endUiTransition(metricName, { from: prev, to: resolvedTab });
+    }
   }, []);
 
   const goBack = useCallback(() => {
@@ -840,13 +894,26 @@ export default function App() {
       if (document.body) document.body.scrollTop = 0;
     }
     setTabHistory((history) => {
-      if (history.length === 0) {
-        setTimeout(() => setActiveTabState('home'), 0);
-        return [];
-      }
-      const newHistory = [...history];
-      const previous = newHistory.pop()!;
-      setTimeout(() => setActiveTabState(previous), 0);
+      const targetTab: ActiveTab = history.length === 0 ? 'home' : history[history.length - 1];
+      const newHistory = history.length === 0 ? [] : history.slice(0, -1);
+      setTimeout(() => {
+        const isPrimaryTarget =
+          targetTab === 'home' || targetTab === 'batches' || targetTab === 'tests' || targetTab === 'analytics';
+        if (isPrimaryTarget) {
+          runViewTransition(
+            () => {
+              flushSync(() => {
+                setActiveTabState(targetTab);
+              });
+            },
+            { type: 'shared-axis-back' }
+          );
+        } else {
+          startTransition(() => {
+            setActiveTabState(targetTab);
+          });
+        }
+      }, 0);
       return newHistory;
     });
   }, []);
@@ -1064,17 +1131,17 @@ export default function App() {
 
       // Dynamically update status bar theme-color to match app page header background exactly
       // Gemini Chatbot header: #ffffff (light) / #131314 (dark)
-      // Note Studio header: #e5e9f0 (light) / #0b0c10 (dark)
+      // Note Studio header: #ffffff (light) / #0b0c10 (dark)
       // Master Console header: #ffffff (light) / #16181f (dark)
       // Welcome Splash Screen: #ffffff (light) / #0b0c10 (dark)
       // Settings & Storage modal: #ffffff (light) / #0b0c10 (dark)
       // Inside batch / Chapter contents / Notifications: #ffffff (light) / #0b0c10 (dark)
-      // Standard page headers (home, batches catalog, tests, analytics): #e5e9f0 (light) / #0b0c10 (dark)
-      let statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+      // Standard page headers (home, batches catalog, tests, analytics): #ffffff (light) / #0b0c10 (dark)
+      let statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       if (!isAppLoaded) {
-        statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+        statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (isLiveRoomActive || isFullVideoPlayerActive) {
-        statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+        statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (activeTab === 'settings' || activeTab === 'broadcast-post') {
         statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else if (activeTab === 'master-console') {
@@ -1084,14 +1151,14 @@ export default function App() {
       } else if (activeTab === 'chatbot') {
         statusBarColor = isDarkMode ? '#131314' : '#ffffff';
       } else if (activeTab === 'html-notes' || activeTab === 'notes-repository') {
-        statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+        statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       } else {
-        statusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+        statusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
       }
 
       setAppThemeColor(statusBarColor);
       document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
-      document.documentElement.style.backgroundColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+      document.documentElement.style.backgroundColor = isDarkMode ? '#0b0c10' : '#ffffff';
       const metaScheme = document.getElementById('app-color-scheme-meta') || document.querySelector('meta[name="color-scheme"]');
       if (metaScheme) {
         metaScheme.setAttribute('content', isDarkMode ? 'dark' : 'light');
@@ -1242,6 +1309,13 @@ export default function App() {
   const [pendingStartTest, setPendingStartTest] = useState<{ test: MathTest; mode: 'timed' | 'practice' } | null>(null);
   const [showResumeModal, setShowResumeModal] = useState<boolean>(false);
   const [globalDetailTest, setGlobalDetailTest] = useState<MathTest | null>(null);
+
+  // Pre-warm TestRunner & OmrExamStudio chunks while user reads TestDetailModal
+  useEffect(() => {
+    if (!globalDetailTest) return;
+    void import('./components/TestRunner');
+    void import('./components/OmrExamStudio');
+  }, [globalDetailTest]);
 
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -2087,6 +2161,8 @@ export default function App() {
     setResumedSession(null);
     setCurrentTest(fullTest);
     setTestMode(mode);
+    // Ensure TestRunner chunk is loaded while button spinner is active so Test Library never flashes
+    await import('./components/TestRunner');
     setActiveTab('take-test');
   };
 
@@ -2145,6 +2221,8 @@ export default function App() {
     setCurrentTest(fullTest);
     setOmrInitialTab(initialTab);
     setOmrSessionKey(`omr_${test.id}_${Date.now()}`);
+    // Ensure OmrExamStudio chunk is loaded while button spinner is active so Test Library never flashes
+    await import('./components/OmrExamStudio');
     setActiveTab('omr-test');
   };
 
@@ -2898,10 +2976,12 @@ export default function App() {
 
     const isOmr = isAttemptOmrMode(attempt);
     if (isOmr) {
+      await import('./components/OmrExamStudio');
       setOmrInitialTab('scan');
       setOmrSessionKey(`omr_review_${attempt.id}`);
       setActiveTab('omr-test');
     } else {
+      await import('./components/TestResultView');
       setActiveTab('results');
     }
   };
@@ -3110,18 +3190,48 @@ export default function App() {
     } as MathTest;
   }, [isLocalBenchmark, benchmarkCase]);
 
+  const activeAppInstituteId = selectedInstituteId || PRIMARY_WORKSPACE_ID;
+  const activeAppWorkspace = getWorkspaceById(activeAppInstituteId);
+
+  // Complete per-institute isolation for student data in App View (memoized above early returns to keep hook order invariant)
+  const scopedAppTests = useMemo(
+    () => tests.filter((t) => belongsToInstitute(t, activeAppInstituteId)),
+    [tests, activeAppInstituteId]
+  );
+  const scopedAppAttempts = useMemo(
+    () => attempts.filter((a) => belongsToInstitute(a, activeAppInstituteId)),
+    [attempts, activeAppInstituteId]
+  );
+  const scopedAppSessionsMap = useMemo(
+    () => Object.fromEntries(
+      Object.entries(activeSessionsMap).filter(([, sess]) => belongsToInstitute(sess, activeAppInstituteId))
+    ),
+    [activeSessionsMap, activeAppInstituteId]
+  );
+  const publishedAppTests = useMemo(
+    () => mergePublishedMasterTests(
+      tests,
+      isMasterUser(currentUser || cachedUser),
+      isGuestUser(currentUser || cachedUser),
+      currentUser || cachedUser
+    ).filter((t) => belongsToInstitute(t, activeAppInstituteId)),
+    [tests, currentUser, cachedUser, activeAppInstituteId]
+  );
+
   if (isLocalBenchmark && omrBenchmarkTest) {
     return (
-      <OmrExamStudio
-        test={omrBenchmarkTest}
-        currentUser={null}
-        isDarkMode={false}
-        initialTab="print"
-        onFinishTest={() => {}}
-        onExit={() => {
-          window.location.href = '/';
-        }}
-      />
+      <Suspense fallback={<StudioPageLoader label="Opening OMR Studio…" />}>
+        <OmrExamStudio
+          test={omrBenchmarkTest}
+          currentUser={null}
+          isDarkMode={false}
+          initialTab="print"
+          onFinishTest={() => {}}
+          onExit={() => {
+            window.location.href = '/';
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -3191,23 +3301,14 @@ export default function App() {
     );
   }
 
-  const activeAppInstituteId = selectedInstituteId || PRIMARY_WORKSPACE_ID;
-  const activeAppWorkspace = getWorkspaceById(activeAppInstituteId);
-
-  // Complete per-institute isolation for student data in App View
-  const scopedAppTests = tests.filter((t) => belongsToInstitute(t, activeAppInstituteId));
-  const scopedAppAttempts = attempts.filter((a) => belongsToInstitute(a, activeAppInstituteId));
-  const scopedAppSessionsMap = Object.fromEntries(
-    Object.entries(activeSessionsMap).filter(([, sess]) => belongsToInstitute(sess, activeAppInstituteId))
-  );
-
   return (
     <MotionConfig reducedMotion="user">
     <LmsProvider>
+      <Suspense fallback={<StudioPageLoader />}>
       <div className={`min-h-screen w-full ${
         (activeTab === 'live-classes' || activeTab === 'notifications' || isInsideBatch) && !isFullVideoPlayerActive
           ? 'bg-white dark:bg-[#0b0c10]'
-          : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
+          : 'bg-white dark:bg-[#0b0c10]'
       } text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col font-sans antialiased selection:bg-[#0b57d0]/20 selection:text-[#0b57d0] dark:selection:text-[#a8c7fa] transition-colors duration-200`}>
       {/* Brand Welcome Screen on App Opening */}
       {!isAppLoaded && (
@@ -3287,7 +3388,7 @@ export default function App() {
           className={`sticky top-0 z-50 transition-all duration-200 shrink-0 ${
             ((activeTab === 'notifications' || activeTab === 'live-classes' || (activeTab === 'batches' && isInsideBatch)) && !isFullVideoPlayerActive)
               ? 'bg-white dark:bg-[#0b0c10]'
-              : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
+              : 'bg-white dark:bg-[#0b0c10]'
           } ${
             isLiveRoomActive
               ? (isNativeAndroid() ? 'hidden' : 'hidden md:sticky md:top-0 md:z-50 md:block')
@@ -3475,7 +3576,7 @@ export default function App() {
       )}
 
       {activeTab === 'custom-builder' && (
-        <div className="fixed inset-0 w-full h-full min-h-0 bg-[#e5e9f0] dark:bg-[#0b0c10] overflow-hidden flex flex-col z-40 font-sans">
+        <div className="fixed inset-0 w-full h-full min-h-0 bg-white dark:bg-[#0b0c10] overflow-hidden flex flex-col z-40 font-sans">
           <CustomTestBuilder
             tests={tests}
             attempts={attempts}
@@ -3501,7 +3602,7 @@ export default function App() {
         <main className={`flex-1 min-w-0 ${
           (isInsideBatch || activeTab === 'notifications' || activeTab === 'live-classes') && !isFullVideoPlayerActive
             ? 'bg-white dark:bg-[#0b0c10]'
-            : 'bg-[#e5e9f0] dark:bg-[#0b0c10]'
+            : 'bg-white dark:bg-[#0b0c10]'
         } ${
           isInsideBatch ? 'pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.35rem)] md:pt-3 px-3 sm:px-6' : ''
         } ${
@@ -3519,7 +3620,8 @@ export default function App() {
             <nav
               id="mobile-bottom-nav"
               aria-label="Mobile Bottom Navigation"
-              className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white dark:bg-[#0b0c10] border-0 border-none shadow-none outline-none ring-0 px-2 py-1.5 pb-[calc(max(0.65rem,env(safe-area-inset-bottom,0px)))] transition-colors duration-200"
+              style={{ viewTransitionName: 'bottom-nav' }}
+              className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white dark:bg-[#0b0c10] border-0 border-none shadow-none outline-none ring-0 px-2 py-1.5 pb-[calc(max(0.65rem,env(safe-area-inset-bottom,0px)))]"
             >
               <div className="grid grid-cols-4 items-center justify-around max-w-md mx-auto">
                 {/* 1. Home */}
@@ -3529,7 +3631,6 @@ export default function App() {
                   onClick={() => {
                     setSelectedLectureId(null);
                     setActiveTab('home');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className={`flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition active:scale-95 border-none outline-none cursor-pointer bg-transparent ${
                     activeTab === 'home'
@@ -3554,7 +3655,6 @@ export default function App() {
                     setSelectedFolderTab('videos');
                     setBatchesFilter('all');
                     setActiveTab('batches');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className={`flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition active:scale-95 border-none outline-none cursor-pointer bg-transparent ${
                     activeTab === 'batches'
@@ -3574,7 +3674,6 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setActiveTab('tests');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className={`flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition active:scale-95 border-none outline-none cursor-pointer bg-transparent ${
                     activeTab === 'tests'
@@ -3594,7 +3693,6 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setActiveTab('analytics');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className={`flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition active:scale-95 border-none outline-none cursor-pointer bg-transparent ${
                     activeTab === 'analytics'
@@ -3627,16 +3725,18 @@ export default function App() {
               ]);
             }}
           >
-          {/* Home Dashboard (Elevate Unified Coaching & Assessment Feed) */}
-          {activeTab === 'home' && (
+          <div className="relative" style={{ viewTransitionName: 'app-page' }}>
+          {/* Home Dashboard (Elevate Unified Coaching & Assessment Feed) - Cached via content-visibility for instant return */}
+          {(activeTab === 'home' || visitedPrimaryTabs.home) && (
+            <div
+              className={activeTab === 'home' ? 'm3-tab-active' : 'spa-tab-cached-hidden'}
+              aria-hidden={activeTab !== 'home'}
+              {...(activeTab !== 'home' ? ({ inert: '' } as any) : {})}
+            >
             <HomeLiveBannerSection>
               <div className={isLiveRoomActive || isFullVideoPlayerActive ? 'hidden' : 'contents'}>
                 <HomeDashboard
-              tests={mergePublishedMasterTests(
-                tests,
-                isMasterUser(currentUser || cachedUser),
-                isGuestUser(currentUser || cachedUser)
-              ).filter((t) => belongsToInstitute(t, activeAppInstituteId))}
+              tests={publishedAppTests}
               attempts={scopedAppAttempts}
               currentUser={currentUser}
               userProfile={userProfile}
@@ -3676,10 +3776,16 @@ export default function App() {
             />
               </div>
             </HomeLiveBannerSection>
+            </div>
           )}
 
-          {/* Video Batches & LMS Suite (Elevate Integrated Curriculum) */}
-          {activeTab === 'batches' && (
+          {/* Video Batches & LMS Suite (Elevate Integrated Curriculum) - Cached via content-visibility */}
+          {(activeTab === 'batches' || visitedPrimaryTabs.batches) && (
+            <div
+              className={activeTab === 'batches' ? 'm3-tab-active' : 'spa-tab-cached-hidden'}
+              aria-hidden={activeTab !== 'batches'}
+              {...(activeTab !== 'batches' ? ({ inert: '' } as any) : {})}
+            >
             <div className={`max-w-7xl mx-auto ${isLectureViewActive ? 'px-0 lg:px-6 py-0 lg:py-6' : 'px-3 sm:px-6 pt-1.5 sm:pt-4 pb-4 sm:pb-6'}`}>
               <BatchDetailView
                 batchId={selectedBatchId || undefined}
@@ -3746,17 +3852,18 @@ export default function App() {
                 onPlayLecture={handlePlayLecture}
               />
             </div>
+            </div>
           )}
 
-          {/* Mock Tests Library */}
-          {activeTab === 'tests' && (
+          {/* Mock Tests Library - Cached via content-visibility */}
+          {(activeTab === 'tests' || visitedPrimaryTabs.tests) && (
+            <div
+              className={activeTab === 'tests' ? 'm3-tab-active' : 'spa-tab-cached-hidden'}
+              aria-hidden={activeTab !== 'tests'}
+              {...(activeTab !== 'tests' ? ({ inert: '' } as any) : {})}
+            >
             <TestList
-              tests={mergePublishedMasterTests(
-                tests,
-                isMasterUser(currentUser || cachedUser),
-                isGuestUser(currentUser || cachedUser),
-                currentUser || cachedUser
-              ).filter((t) => belongsToInstitute(t, activeAppInstituteId))}
+              tests={publishedAppTests}
               attempts={scopedAppAttempts}
               currentUser={currentUser}
               userProfile={userProfile}
@@ -3786,6 +3893,7 @@ export default function App() {
                 setActiveTab('batches');
               }}
             />
+            </div>
           )}
 
       {/* Dedicated Full-Page Live Classes Management View (Plain White Formal Canvas) */}
@@ -3800,8 +3908,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Performance Analytics */}
-      {activeTab === 'analytics' && (
+      {/* Performance Analytics - Cached via content-visibility for instant return */}
+      {(activeTab === 'analytics' || visitedPrimaryTabs.analytics) && (
+        <div
+          className={activeTab === 'analytics' ? 'm3-tab-active' : 'spa-tab-cached-hidden'}
+          aria-hidden={activeTab !== 'analytics'}
+          {...(activeTab !== 'analytics' ? ({ inert: '' } as any) : {})}
+        >
         <PerformanceAnalytics
           tests={scopedAppTests}
           attempts={scopedAppAttempts}
@@ -3822,7 +3935,9 @@ export default function App() {
           }}
           onNavigateTab={(tab) => setActiveTab(tab as ActiveTab)}
         />
+        </div>
       )}
+          </div>
           </PullToRefreshWrapper>
 
           {/* Dedicated Gemini Multi-Turn Chatbot (Full-Screen Immersive Canvas without top header offset) */}
@@ -3847,7 +3962,7 @@ export default function App() {
 
           {/* Unified Notes Studio (Formula Notes, Study Repository & HTML Notes with Google Drive Sync) */}
           {activeTab === 'notes-repository' && (
-            <div className="fixed inset-0 w-full h-full bg-[#e5e9f0] dark:bg-[#0b0c10] overflow-hidden flex flex-col z-30">
+            <div className="fixed inset-0 w-full h-full bg-white dark:bg-[#0b0c10] overflow-hidden flex flex-col z-30">
               <NotesStudio
                 tests={scopedAppTests}
                 currentUser={currentUser}
@@ -3862,7 +3977,7 @@ export default function App() {
 
           {/* Unified Notes Studio - HTML Projects & Code Mode */}
           {activeTab === 'html-notes' && (
-            <div className="fixed inset-0 w-full h-full bg-[#e5e9f0] dark:bg-[#0b0c10] overflow-hidden flex flex-col z-30">
+            <div className="fixed inset-0 w-full h-full bg-white dark:bg-[#0b0c10] overflow-hidden flex flex-col z-30">
               <NotesStudio
                 tests={scopedAppTests}
                 currentUser={currentUser}
@@ -3926,33 +4041,21 @@ export default function App() {
       )}
 
       {/* Desktop Right-Side Slide-Over Notifications Drawer Panel matching navigation drawer animation */}
-      {isDesktop && typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>
-          {isDesktopNotificationsOpen && (
-            <motion.div
-              variants={androidBackdropVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              style={gpuAcceleratedStyle}
-              className="fixed inset-0 bg-black/40 z-50 flex justify-end select-none cursor-pointer"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setIsDesktopNotificationsOpen(false);
-              }}
-            >
-              {/* Right Slide-Over Panel matching navigation drawer animation and physics */}
-              <motion.div
-                variants={androidDrawerRightVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                style={gpuTransformStyle}
-                className="bg-white dark:bg-[#121316] w-full sm:w-[460px] md:w-[480px] max-w-full h-full flex flex-col shadow-2xl rounded-l-[24px] overflow-hidden touch-pan-y cursor-default drawer-panel relative z-10 text-[#1f1f1f] dark:text-[#e3e3e3] border-l border-slate-200/80 dark:border-zinc-800/80"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Notifications & Updates"
-                onClick={(e) => e.stopPropagation()}
-              >
+      {isDesktop && isDesktopNotificationsOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="m3-backdrop-enter fixed inset-0 bg-black/40 z-50 flex justify-end select-none cursor-pointer"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsDesktopNotificationsOpen(false);
+          }}
+        >
+          {/* Right Slide-Over Panel matching navigation drawer animation and physics */}
+          <div
+            className="m3-drawer-right-enter bg-white dark:bg-[#121316] w-full sm:w-[460px] md:w-[480px] max-w-full h-full flex flex-col shadow-2xl rounded-l-[24px] overflow-hidden touch-pan-y cursor-default drawer-panel relative z-10 text-[#1f1f1f] dark:text-[#e3e3e3] border-l border-slate-200/80 dark:border-zinc-800/80"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notifications & Updates"
+            onClick={(e) => e.stopPropagation()}
+          >
                 <NotificationsView
                   isDrawer={true}
                   onBack={() => setIsDesktopNotificationsOpen(false)}
@@ -3997,10 +4100,8 @@ export default function App() {
                     setActiveTab('broadcast-post');
                   }}
                 />
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
+          </div>
+        </div>,
         document.body
       )}
 
@@ -4127,24 +4228,13 @@ export default function App() {
       />
 
       {/* SHARED TEST IMPORT CONFIRMATION MODAL */}
-      <AnimatePresence>
-        {pendingImportedTest && (
-          <motion.div
-            variants={studioBackdropVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            style={gpuAcceleratedStyle}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+      {pendingImportedTest && (
+        <div
+          className="m3-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+        >
+          <div
+            className="m3-modal-enter bg-[#f8fafc] dark:bg-[#1a1c23] w-full max-w-md rounded-3xl shadow-2xl border border-slate-200/80 dark:border-[#272932] p-5 sm:p-6 space-y-4 text-slate-900 dark:text-zinc-100 text-left"
           >
-            <motion.div
-              variants={studioModalVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              style={gpuTransformStyle}
-              className="bg-[#f8fafc] dark:bg-[#1a1c23] w-full max-w-md rounded-3xl shadow-2xl border border-slate-200/80 dark:border-[#272932] p-5 sm:p-6 space-y-4 text-slate-900 dark:text-zinc-100 text-left"
-            >
               <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-[#272932]">
                 <div className="flex items-center gap-2.5">
                   <div className="w-10 h-10 rounded-full bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center font-bold shrink-0">
@@ -4209,10 +4299,9 @@ export default function App() {
                   <span>Save Test & Attempt</span>
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
       {/* Full-Page Master Broadcast Post Composer View (Zero-Lag On-Demand Mount) */}
       {activeTab === 'broadcast-post' && isMasterUser(currentUser || cachedUser) && (
         <CreatePostModal
@@ -4249,6 +4338,7 @@ export default function App() {
         />
       )}
     </div>
+      </Suspense>
     </LmsProvider>
     </MotionConfig>
   );

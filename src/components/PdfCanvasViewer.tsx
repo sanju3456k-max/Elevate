@@ -57,16 +57,20 @@ const ContinuousPageItem: React.FC<ContinuousPageItemProps> = ({
   const renderingRef = useRef<boolean>(false);
   const renderedRef = useRef<boolean>(false);
   const isNearViewportRef = useRef<boolean>(false);
+  const baseDimsRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const onEnterViewRef = useRef(onEnterView);
   onEnterViewRef.current = onEnterView;
 
-  // Measure base page dimensions at scale=1 ONCE so zoomed dimensions update synchronously
+  // Measure only the first 4 pages eagerly; defer remaining pages until near viewport so 200+ page PDFs open instantly
   useEffect(() => {
+    if (pageNumber > 4 && !isNearViewportRef.current) return;
     let active = true;
     pdfDoc.getPage(pageNumber).then((page) => {
       if (!active) return;
       const viewport = page.getViewport({ scale: 1, rotation });
-      setBaseDims({ width: viewport.width, height: viewport.height });
+      const dims = { width: viewport.width, height: viewport.height };
+      baseDimsRef.current = dims;
+      setBaseDims(dims);
     }).catch(() => {});
     return () => {
       active = false;
@@ -101,6 +105,12 @@ const ContinuousPageItem: React.FC<ContinuousPageItemProps> = ({
     setRendering(true);
     try {
       const page = await pdfDoc.getPage(pageNumber);
+      if (!baseDimsRef.current.width) {
+        const baseVp = page.getViewport({ scale: 1, rotation });
+        const dims = { width: baseVp.width, height: baseVp.height };
+        baseDimsRef.current = dims;
+        setBaseDims(dims);
+      }
       const canvas = canvasRef.current;
       if (!canvas) return;
       const context = canvas.getContext('2d');
@@ -176,11 +186,31 @@ const ContinuousPageItem: React.FC<ContinuousPageItemProps> = ({
       { rootMargin: '-35% 0px -35% 0px', threshold: 0 }
     );
 
+    // IntersectionObserver 3: Evict far-offscreen high-DPI canvases to keep GPU/bitmap memory bounded
+    const evictObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting && renderedRef.current && !renderingRef.current) {
+            const canvas = canvasRef.current;
+            if (canvas && (canvas.width > 0 || canvas.height > 0)) {
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+            renderedRef.current = false;
+            setRendered(false);
+          }
+        });
+      },
+      { rootMargin: '1800px 0px', threshold: 0 }
+    );
+
     renderObserver.observe(el);
     activeObserver.observe(el);
+    evictObserver.observe(el);
     return () => {
       renderObserver.disconnect();
       activeObserver.disconnect();
+      evictObserver.disconnect();
       if (activeTaskRef.current) {
         try {
           activeTaskRef.current.cancel();

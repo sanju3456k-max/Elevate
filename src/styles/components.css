@@ -23,6 +23,12 @@
   transition: opacity 0.25s ease;
 }
 
+body.is-native-android .app-drawer-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: rgba(15, 23, 42, 0.56);
+}
+
 .dark .app-drawer-overlay {
   background-color: rgba(0, 0, 0, 0.65);
 }
@@ -34,11 +40,20 @@
   z-index: 50;
   background-color: var(--app-bg-surface);
   border-color: var(--app-border);
-  box-shadow: 0 20px 80px -10px rgba(0, 0, 0, 0.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 8px 24px -4px rgba(0, 0, 0, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.06);
   display: flex;
   flex-direction: column;
   contain: layout style paint;
   transition: transform 0.34s var(--elevate-spring-ease, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.dark .app-drawer-content {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 28px -4px rgba(0, 0, 0, 0.5);
 }
 
 /* Modal Dialog Layouts */
@@ -55,6 +70,12 @@
   -webkit-backdrop-filter: blur(6px);
 }
 
+body.is-native-android .app-modal-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: rgba(15, 23, 42, 0.6);
+}
+
 .dark .app-modal-backdrop {
   background-color: rgba(0, 0, 0, 0.75);
 }
@@ -65,9 +86,18 @@
   background-color: var(--app-bg-surface);
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-lg);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 10px 28px -4px rgba(0, 0, 0, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.06);
   overflow: hidden;
   contain: layout style paint;
+}
+
+.dark .app-modal-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 32px -4px rgba(0, 0, 0, 0.55);
 }
 
 /* Page Section Headers */

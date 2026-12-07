@@ -282,9 +282,9 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
   useScrollLock(isQuestionPanelOpen || isSubmitModalOpen || showExitConfirm || isPaused);
 
-  // Status bar theme color synchronization for Test Runner header (#e5e9f0 light / #0b0c10 dark)
+  // Status bar theme color synchronization for Test Runner header (#ffffff light / #0b0c10 dark)
   useEffect(() => {
-    const testRunnerStatusBarColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+    const testRunnerStatusBarColor = isDarkMode ? '#0b0c10' : '#ffffff';
     setAppThemeColor(testRunnerStatusBarColor);
   }, [isDarkMode]);
 
@@ -829,9 +829,9 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
   // ==========================================
   if (!hasStarted) {
     return (
-      <div className="min-h-screen bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col justify-between transition-colors duration-200">
+      <div className="min-h-screen bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col justify-between transition-colors duration-200">
         {/* Top Header */}
-        <header className="bg-[#e5e9f0] dark:bg-[#0b0c10] border-b-0 px-4 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5 sm:pb-3 flex items-center justify-between gap-2.5 max-w-full shrink-0 sticky top-0 z-20 transition-colors">
+        <header className="bg-white dark:bg-[#0b0c10] border-b-0 px-4 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5 sm:pb-3 flex items-center justify-between gap-2.5 max-w-full shrink-0 sticky top-0 z-20 transition-colors">
           <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
             <span className="w-3 h-3 rounded-full bg-[#0b57d0] dark:bg-[#a8c7fa] shrink-0" />
             <h1 className="text-base sm:text-lg font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] truncate min-w-0" title={test.title}>
@@ -840,7 +840,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <div className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] font-mono text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+            <div className="px-3 py-1.5 rounded-none bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] font-mono text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0 border-0 ring-0 shadow-none">
               <span>{test.timeLimitMinutes > 0 ? `${test.timeLimitMinutes.toString().padStart(2, '0')}:00` : 'Untimed'}</span>
             </div>
 
@@ -848,7 +848,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               <button
                 onClick={onToggleTheme}
                 title="Toggle Theme"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center transition-all active:scale-95 shrink-0 cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 cursor-pointer shadow-none border-0 ring-0"
               >
                 {isDarkMode ? <Sun className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#0b57d0]" />}
               </button>
@@ -857,7 +857,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
             <button
               onClick={onExitTest}
               title="Exit to Dashboard"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center transition-all active:scale-95 shrink-0 cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 cursor-pointer shadow-none border-0 ring-0"
             >
               <X className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
             </button>
@@ -866,7 +866,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
         {/* Main Briefing Content */}
         <main className="max-w-md w-full mx-auto px-4 py-8 flex-1 flex flex-col justify-center items-center">
-          <div className="bg-white dark:bg-[#1e2024] rounded-[24px] p-8 sm:p-10 w-full text-center space-y-6 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0 ring-0">
+          <div className="bg-transparent p-4 sm:p-6 w-full text-center space-y-6 shadow-none border-0 ring-0">
             <div>
               <span className="inline-block px-4 py-1.5 rounded-full bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#c2e7ff] text-[11px] font-bold uppercase tracking-wider border-0 ring-0">
                 {test.topic || test.title}
@@ -882,7 +882,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
             </p>
 
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
-              <div className="bg-[#f0f4f9] dark:bg-[#141619] p-5 sm:p-6 rounded-[20px] border-0 ring-0 text-center flex flex-col items-center justify-center">
+              <div className="bg-white dark:bg-[#0b0c10] p-5 sm:p-6 rounded-[20px] border border-slate-200/80 dark:border-zinc-800/80 ring-0 text-center flex flex-col items-center justify-center">
                 <span className="text-[11px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider block mb-1">
                   QUESTIONS
                 </span>
@@ -891,7 +891,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                 </span>
               </div>
 
-              <div className="bg-[#f0f4f9] dark:bg-[#141619] p-5 sm:p-6 rounded-[20px] border-0 ring-0 text-center flex flex-col items-center justify-center">
+              <div className="bg-white dark:bg-[#0b0c10] p-5 sm:p-6 rounded-[20px] border border-slate-200/80 dark:border-zinc-800/80 ring-0 text-center flex flex-col items-center justify-center">
                 <span className="text-[11px] font-bold text-[#5e5e5e] dark:text-[#9aa0a6] uppercase tracking-wider block mb-1">
                   TIME
                 </span>
@@ -905,7 +905,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               <button
                 id="start-exam-btn"
                 onClick={handleStartExam}
-                className="w-full sm:w-auto px-9 py-3.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] active:scale-95 font-bold text-base rounded-full transition-all flex items-center justify-center gap-2 mx-auto cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.12)] border-0 ring-0 outline-none relative overflow-hidden group"
+                className="w-full sm:w-auto px-9 py-3.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] active:scale-95 font-bold text-base rounded-full transition-[transform,opacity,background-color,color] flex items-center justify-center gap-2 mx-auto cursor-pointer shadow-none border-0 ring-0 outline-none relative overflow-hidden group"
               >
                 <Play className="w-4 h-4 fill-current group-hover:scale-110 transition-transform" />
                 <span>Start</span>
@@ -926,7 +926,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
   // 11. RENDER: ACTIVE TEST SCREEN (VIEW 2)
   // ==========================================
   return (
-    <div className="fixed inset-0 z-30 bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col h-[100dvh] max-h-screen overflow-hidden transition-colors duration-200">
+    <div className="fixed inset-0 z-30 bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col h-[100dvh] max-h-screen overflow-hidden transition-colors duration-200">
       {/* Visual DRM & Mobile Anti-Screenshot: Focus Loss / 3-Finger / Hardware Screenshot Blackout Veil */}
       {isWindowObscured && securitySettings?.enableDrmScreenProtection !== false && (
         <div
@@ -951,7 +951,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
       )}
 
       {/* Top Active Header */}
-      <header className="bg-[#e5e9f0] dark:bg-[#0b0c10] px-4 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5 sm:pb-3 flex items-center justify-between gap-2.5 shrink-0 z-20 transition-colors max-w-full border-0">
+      <header className="bg-white dark:bg-[#0b0c10] px-4 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.5rem)] pb-2.5 sm:pb-3 flex items-center justify-between gap-2.5 shrink-0 z-20 transition-colors max-w-full border-0">
         <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
           <span className="w-3 h-3 rounded-full bg-[#0b57d0] dark:bg-[#a8c7fa] shrink-0" />
           <h2 className="text-base sm:text-lg font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] truncate min-w-0" title={test.title}>
@@ -961,11 +961,11 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           {mode === 'timed' && totalSeconds > 0 ? (
-            <div className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 font-mono text-xs sm:text-sm font-bold flex items-center justify-center shrink-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+            <div className="px-3 py-1.5 rounded-none bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 font-mono text-xs sm:text-sm font-bold flex items-center justify-center shrink-0 shadow-none">
               <span>{formatTime(timeLeft)}</span>
             </div>
           ) : (
-            <div className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 font-mono text-xs sm:text-sm font-bold flex items-center justify-center shrink-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+            <div className="px-3 py-1.5 rounded-none bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] border-0 ring-0 font-mono text-xs sm:text-sm font-bold flex items-center justify-center shrink-0 shadow-none">
               <span>{formatTime(elapsedTime)}</span>
             </div>
           )}
@@ -974,10 +974,10 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
             <button
               onClick={() => setIsPaused(!isPaused)}
               title={isPaused ? "Resume Test" : "Pause Test"}
-              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 cursor-pointer border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] ${
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 cursor-pointer shadow-none border-0 ring-0 ${
                 isPaused 
-                  ? 'bg-amber-500 text-white' 
-                  : 'bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
+                  ? 'bg-white dark:bg-[#0b0c10] text-amber-500 dark:text-amber-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]' 
+                  : 'bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
               }`}
             >
               {isPaused ? <Play className="w-4.5 h-4.5 sm:w-5 sm:h-5 fill-current ml-0.5" /> : <Pause className="w-4.5 h-4.5 sm:w-5 sm:h-5 fill-current" />}
@@ -988,7 +988,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
             <button
               onClick={onToggleTheme}
               title={isDarkMode ? "Light mode" : "Dark mode"}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center transition-all active:scale-95 shrink-0 cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 cursor-pointer shadow-none border-0 ring-0"
             >
               {isDarkMode ? <Sun className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#0b57d0]" />}
             </button>
@@ -997,7 +997,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
           <button
             onClick={() => setIsQuestionPanelOpen(true)}
             title="Open Question Palette & Settings"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] flex items-center justify-center transition-all active:scale-95 shrink-0 relative cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] border-0"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shrink-0 relative cursor-pointer shadow-none border-0 ring-0"
           >
             <Menu className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
           </button>
@@ -1033,7 +1033,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               <div className="flex gap-2.5 pt-1">
                 <button
                   onClick={() => setShowExitConfirm(false)}
-                  className="flex-1 py-2.5 bg-slate-100 dark:bg-[#222634] text-[#1d283a] dark:text-zinc-200 font-semibold text-xs rounded-full hover:bg-[#dedcd6] dark:hover:bg-[#282a39] transition-all cursor-pointer"
+                  className="flex-1 py-2.5 bg-slate-100 dark:bg-[#222634] text-[#1d283a] dark:text-zinc-200 font-semibold text-xs rounded-full hover:bg-[#dedcd6] dark:hover:bg-[#282a39] transition-[transform,opacity,background-color,color] cursor-pointer"
                 >
                   Continue Test
                 </button>
@@ -1053,7 +1053,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                     }, test.id);
                     onExitTest();
                   }}
-                  className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs rounded-full transition-all cursor-pointer"
+                  className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs rounded-full transition-[transform,opacity,background-color,color] cursor-pointer"
                 >
                   Exit & Save
                 </button>
@@ -1112,7 +1112,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               <button
                 id="resume-test-btn"
                 onClick={() => setIsPaused(false)}
-                className="w-full py-3 px-6 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-sm rounded-full transition-all flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                className="w-full py-3 px-6 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-sm rounded-full transition-[transform,opacity,background-color,color] flex items-center justify-center gap-2 cursor-pointer shadow-md"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>Resume Exam</span>
@@ -1126,7 +1126,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
       <main className={`web-exam-reading-container max-w-3xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-6 flex-1 overflow-y-auto min-h-0 flex flex-col justify-start overflow-x-hidden ${isPaused ? 'invisible pointer-events-none' : ''}`}>
         <div 
           id={`active-question-card-${currentIndex}`}
-          className="bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] p-4 sm:p-6 relative space-y-4 max-w-full"
+          className="bg-transparent border-0 shadow-none px-1 py-2 sm:px-2 relative space-y-4 max-w-full"
         >
           <div className="web-exam-question-text text-[#1f1f1f] dark:text-[#e3e3e3] text-[18px] sm:text-[19px] font-medium leading-relaxed max-w-full">
             <div className="flex items-start gap-1 sm:gap-1.5 max-w-full">
@@ -1161,8 +1161,8 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                   const isCorrectOpt = checkIsOptionCorrect(opt, idx, currentQuestion);
                   const isUserChoice = isSelected;
 
-                  let optionClasses = 'bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] font-medium border border-slate-300 dark:border-zinc-700 shadow-none';
-                  let badgeClasses = 'bg-white dark:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] border border-slate-300 dark:border-zinc-700';
+                  let optionClasses = 'bg-white dark:bg-[#0b0c10] hover:bg-slate-50/80 dark:hover:bg-white/[0.03] text-[#1f1f1f] dark:text-[#e3e3e3] font-medium border border-slate-200 dark:border-zinc-800 shadow-none';
+                  let badgeClasses = 'bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] border border-slate-200 dark:border-zinc-800';
                   let statusBadge = null;
 
                   if (isPractice && userSelectedOpt) {
@@ -1193,7 +1193,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                       key={`${currentQuestion.id || currentIndex}-opt-${idx}`}
                       onClick={() => handleSelectOption(opt)}
                       style={{ borderWidth: '1px' }}
-                      className={`w-full max-w-full box-border text-left px-4 py-3 min-h-[44px] rounded-[20px] transition-all flex items-start gap-3 cursor-pointer select-none active:scale-[0.99] ${optionClasses}`}
+                      className={`w-full max-w-full box-border text-left px-4 py-3 min-h-[44px] rounded-[20px] transition-[transform,opacity,background-color,color] flex items-start gap-3 cursor-pointer select-none active:scale-[0.99] ${optionClasses}`}
                     >
                       <div
                         className={`w-7.5 h-7.5 rounded-full flex items-center justify-center shrink-0 font-bold text-xs mt-0.5 ${badgeClasses}`}
@@ -1250,14 +1250,14 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
       </main>
 
       {/* Fixed Non-Scrollable Bottom Navigation Bar */}
-      <footer className="shrink-0 z-40 py-2.5 px-3 pb-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+0.25rem)] sm:pb-3 sm:px-4 bg-[#e5e9f0] dark:bg-[#0b0c10] border-0 shadow-none">
+      <footer className="shrink-0 z-40 py-2.5 px-3 pb-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+0.25rem)] sm:pb-3 sm:px-4 bg-white dark:bg-[#0b0c10] border-0 shadow-none">
         <div className="w-full max-w-md mx-auto flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
             id="test-prev-btn"
             onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
             disabled={currentIndex === 0}
-            className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] active:scale-[0.985] active:bg-[#f0f4f9] dark:active:bg-[#282a30] disabled:opacity-38 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
+            className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-slate-50 dark:hover:bg-white/[0.04] active:scale-[0.985] active:bg-slate-50 dark:active:bg-white/[0.04] disabled:opacity-38 disabled:pointer-events-none flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out select-none cursor-pointer shrink-0 border-0 ring-0 shadow-none"
           >
             <ChevronLeft className="w-4 h-4 shrink-0" />
             <span>Previous</span>
@@ -1270,10 +1270,10 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
             whileTap={{ scale: 0.92 }}
             title={answers[currentQuestion?.id]?.flagged ? "Marked for Review (Click to Unmark)" : "Mark for Review"}
             aria-label={answers[currentQuestion?.id]?.flagged ? "Marked for Review" : "Mark for Review"}
-            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer select-none border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] ${
+            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-[transform,opacity,background-color,color] duration-150 cursor-pointer select-none border-0 ring-0 shadow-none ${
               answers[currentQuestion?.id]?.flagged
-                ? 'bg-orange-500 hover:bg-orange-600 dark:bg-orange-500 dark:hover:bg-orange-600 text-white shadow-[0_2px_8px_rgba(249,115,22,0.35)]'
-                : 'bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
+                ? 'bg-white dark:bg-[#0b0c10] text-orange-500 dark:text-orange-400 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                : 'bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-slate-50 dark:hover:bg-white/[0.04]'
             }`}
           >
             <motion.div
@@ -1283,7 +1283,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               transition={{ duration: 0.15 }}
               className="flex items-center justify-center text-current"
             >
-              <Bookmark className={`w-4 h-4 shrink-0 ${answers[currentQuestion?.id]?.flagged ? 'fill-white text-white stroke-[2.2]' : 'stroke-[2.2]'}`} />
+              <Bookmark className={`w-4 h-4 shrink-0 ${answers[currentQuestion?.id]?.flagged ? 'fill-orange-500 text-orange-500 dark:fill-orange-400 dark:text-orange-400 stroke-[2.2]' : 'stroke-[2.2]'}`} />
             </motion.div>
           </motion.button>
 
@@ -1292,7 +1292,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               type="button"
               id="test-next-btn"
               onClick={() => setCurrentIndex((prev) => prev + 1)}
-              className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+              className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-none"
             >
               <span>Next</span>
               <ChevronRight className="w-4 h-4 shrink-0" />
@@ -1302,7 +1302,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
               type="button"
               id="test-submit-btn"
               onClick={() => setIsSubmitModalOpen(true)}
-              className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.12)]"
+              className="min-w-[125px] sm:min-w-[140px] w-auto h-10 px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] flex items-center justify-center gap-1.5 font-medium text-xs sm:text-sm transition-transform duration-75 ease-out active:scale-[0.985] select-none cursor-pointer shrink-0 border-0 shadow-none"
             >
               <Check className="w-4 h-4 shrink-0" />
               <span>Submit</span>
@@ -1375,7 +1375,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                   type="button"
                   disabled={isSubmittingTest}
                   onClick={handleSubmitTest}
-                  className="flex-1 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-full shadow-md transition-all active:scale-98 text-center cursor-pointer flex items-center justify-center gap-1.5"
+                  className="flex-1 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-full shadow-md transition-[transform,opacity,background-color,color] active:scale-98 text-center cursor-pointer flex items-center justify-center gap-1.5"
                 >
                   {isSubmittingTest ? (
                     <>
@@ -1470,7 +1470,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                 <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                   <button
                     onClick={() => setPanelFilter('all')}
-                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-all truncate cursor-pointer border-0 ring-0 outline-none ${
+                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-[transform,opacity,background-color,color] truncate cursor-pointer border-0 ring-0 outline-none ${
                       panelFilter === 'all'
                         ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-xs font-bold'
                         : 'bg-[#f0f4f9] dark:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#e2e8f0] dark:hover:bg-[#343740]'
@@ -1481,7 +1481,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
                   <button
                     onClick={() => setPanelFilter('attempted')}
-                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-all truncate cursor-pointer border-0 ring-0 outline-none ${
+                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-[transform,opacity,background-color,color] truncate cursor-pointer border-0 ring-0 outline-none ${
                       panelFilter === 'attempted'
                         ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-xs font-bold'
                         : 'bg-[#f0f4f9] dark:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#e2e8f0] dark:hover:bg-[#343740]'
@@ -1492,7 +1492,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
                   <button
                     onClick={() => setPanelFilter('unattempted')}
-                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-all truncate cursor-pointer border-0 ring-0 outline-none ${
+                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-[transform,opacity,background-color,color] truncate cursor-pointer border-0 ring-0 outline-none ${
                       panelFilter === 'unattempted'
                         ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-xs font-bold'
                         : 'bg-[#f0f4f9] dark:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#e2e8f0] dark:hover:bg-[#343740]'
@@ -1503,7 +1503,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
                   <button
                     onClick={() => setPanelFilter('marked')}
-                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-all truncate cursor-pointer border-0 ring-0 outline-none ${
+                    className={`py-1.5 px-2 rounded-full text-xs font-semibold text-center transition-[transform,opacity,background-color,color] truncate cursor-pointer border-0 ring-0 outline-none ${
                       panelFilter === 'marked'
                         ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-xs font-bold'
                         : 'bg-[#f0f4f9] dark:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#e2e8f0] dark:hover:bg-[#343740]'
@@ -1553,7 +1553,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                             setIsQuestionPanelOpen(false);
                             if (!hasStarted) setHasStarted(true);
                           }}
-                          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full font-bold text-xs sm:text-sm flex items-center justify-center transition-all cursor-pointer border-0 ring-0 ${circleColor} ${
+                          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full font-bold text-xs sm:text-sm flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 ${circleColor} ${
                             isCurrent 
                               ? 'font-extrabold scale-110 ring-2 ring-[#0b57d0] dark:ring-[#a8c7fa] ring-offset-2 ring-offset-white dark:ring-offset-[#1e2024] shadow-md' 
                               : 'hover:scale-105 shadow-xs'
@@ -1574,7 +1574,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
                     setIsQuestionPanelOpen(false);
                     setIsSubmitModalOpen(true);
                   }}
-                  className="w-full py-3.5 bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] font-bold text-sm rounded-full transition-all active:scale-98 text-center cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.12)] border-0 ring-0 outline-none"
+                  className="w-full py-3.5 bg-[#0b57d0] hover:bg-[#0842a0] active:bg-[#041e49] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#062e6f] font-bold text-sm rounded-full transition-[transform,opacity,background-color,color] active:scale-98 text-center cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.12)] border-0 ring-0 outline-none"
                 >
                   Submit ({attemptedCount}/{normalizedQuestions.length})
                 </button>

@@ -72,7 +72,7 @@ export const EditBatchModal: React.FC<EditBatchModalProps> = ({
     const isDark = document.documentElement.classList.contains('dark');
     setAppThemeColor(isDark ? '#0c0e12' : '#ffffff');
     return () => {
-      setAppThemeColor(isDark ? '#0b0c10' : '#e5e9f0');
+      setAppThemeColor(isDark ? '#0b0c10' : '#ffffff');
     };
   }, [isOpen]);
 
@@ -587,7 +587,7 @@ export const BatchRosterModal: React.FC<BatchRosterModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/20 dark:bg-black/60 backdrop-blur-md animate-fade-in">
       <div
-        className="w-full max-w-2xl bg-white/95 dark:bg-[#121316]/95 backdrop-blur-2xl rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.08),0_6px_20px_rgba(0,0,0,0.04)] dark:shadow-[0_25px_60px_rgba(0,0,0,0.65)] border border-slate-100 dark:border-white/10 overflow-hidden flex flex-col max-h-[90vh]"
+        className="w-full max-w-2xl bg-white/95 dark:bg-[#121316]/95 backdrop-blur-2xl rounded-3xl shadow-[0_10px_28px_rgba(0,0,0,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)] border border-slate-100 dark:border-white/10 overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

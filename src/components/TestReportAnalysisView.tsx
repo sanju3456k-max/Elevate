@@ -33,7 +33,8 @@ import {
   Minimize2,
   Trophy,
   AlertCircle,
-  ChevronLeft
+  ChevronLeft,
+  Loader2
 } from 'lucide-react';
 import type { TestAttempt, MathTest, MathQuestion, TestLeaderboardSummary } from '../types';
 import { getQuestionExplanation } from '../types';
@@ -46,6 +47,8 @@ import { MathRenderer } from './MathRenderer';
 import { interpolateQuestionWithFixedVars } from '../lib/dynamicMathEngine/localMathEngine';
 import { QuestionDiagramViewer } from './QuestionDiagramViewer';
 import { initFocusLossProtector, enableContentSecurityDeterrence } from '../lms/security';
+import { useApp } from '../lms/LmsContext';
+import { isMasterUser } from '../lib/masterAccount';
 
 export interface TestReportAnalysisViewProps {
   attempt: TestAttempt;
@@ -297,6 +300,22 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
   onGenerateThetaCourse,
   onNavigateTab,
 }) => {
+  const [isLaunchingSolutions, setIsLaunchingSolutions] = useState(false);
+
+  // Pre-warm TestResultView chunk while user reads the Analysis page
+  useEffect(() => {
+    void import('./TestResultView');
+  }, []);
+
+  let isThetaAiEnabled = true;
+  try {
+    const appCtx = useApp();
+    const isMaster = isMasterUser(appCtx.user);
+    isThetaAiEnabled = isMaster || Boolean(appCtx.studentFeatureAccess?.enableThetaAiChatbot);
+  } catch {
+    // Graceful fallback if rendered outside LmsProvider
+  }
+
   const effectiveIsFirst = useMemo(() => {
     if (typeof isFirstAttempt === 'boolean') {
       return isFirstAttempt;
@@ -448,7 +467,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
   // Synchronize status bar theme-color for web app / mobile PWA to match page body in both light and dark modes
   useEffect(() => {
     const isDark = document.documentElement.classList.contains('dark');
-    const targetColor = isDark ? '#0b0c10' : '#e5e9f0';
+    const targetColor = isDark ? '#0b0c10' : '#ffffff';
     setAppThemeColor(targetColor);
   }, [fullScreenChapterId, selectedSubtopicQuestionsModal]);
 
@@ -1275,7 +1294,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
   return (
     <div
       data-no-pull-refresh="true"
-      className={`fixed inset-0 z-50 ${APP_STYLES.page} overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin]`}
+      className={`m3-tab-active fixed inset-0 z-50 ${APP_STYLES.page} overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin]`}
     >
       {/* Anti-Screenshot & Screen Blackout Veil */}
       {isWindowObscured && (
@@ -1300,7 +1319,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         </div>
       )}
       {/* Transparent Clean Sticky Header Banner (Fixed, No border line, plain surface) */}
-      <header className="sticky top-0 z-30 bg-[#e5e9f0] dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0 transition-colors">
+      <header className="sticky top-0 z-30 bg-white dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0 transition-colors">
         <div className="max-w-[1750px] w-full mx-auto px-3 sm:px-6 lg:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)] pb-2.5 sm:pb-3">
           <div className="flex items-center justify-between gap-3 px-0.5 py-1">
             {/* Left: Back Arrow ("back array") & Test Title */}
@@ -1346,7 +1365,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   id="report-top-leaderboard-btn"
                   type="button"
                   onClick={() => setIsLeaderboardOpen(true)}
-                  className="w-9 h-9 sm:w-auto sm:h-9 sm:px-3.5 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] font-bold text-xs border-0 ring-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all outline-none"
+                  className="w-9 h-9 sm:w-auto sm:h-9 sm:px-3.5 rounded-full bg-[#f0f4f9] dark:bg-[#1e2024] hover:bg-[#e6ecf5] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] font-bold text-xs border-0 ring-0 shadow-none flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-[transform,opacity,background-color,color] outline-none"
                   title="View Test Leaderboard & Rankings"
                 >
                   <Trophy className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-orange-500 dark:text-orange-400 stroke-[2.2]" />
@@ -1357,17 +1376,33 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                 <button
                   id="report-top-view-solutions-btn"
                   type="button"
-                  onClick={() => {
-                    const attWithTest = (resolvedTest && Array.isArray(resolvedTest.questions) && resolvedTest.questions.length > 0)
-                      ? { ...attempt, test: resolvedTest }
-                      : attempt;
-                    onViewRawSolutions(attWithTest);
+                  disabled={isLaunchingSolutions}
+                  onClick={async () => {
+                    if (isLaunchingSolutions) return;
+                    setIsLaunchingSolutions(true);
+                    try {
+                      const attWithTest = (resolvedTest && Array.isArray(resolvedTest.questions) && resolvedTest.questions.length > 0)
+                        ? { ...attempt, test: resolvedTest }
+                        : attempt;
+                      await onViewRawSolutions(attWithTest);
+                    } finally {
+                      setIsLaunchingSolutions(false);
+                    }
                   }}
-                  className="w-9 h-9 sm:w-auto sm:h-9 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white font-bold text-xs shadow-xs border-0 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all outline-none"
+                  className="w-9 h-9 sm:w-auto sm:h-9 sm:px-4 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] text-white font-bold text-xs shadow-xs border-0 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-[transform,opacity,background-color,color] outline-none disabled:opacity-75"
                   title="View full step-by-step solutions"
                 >
-                  <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[2.2]" />
-                  <span className="hidden sm:inline">View Solutions</span>
+                  {isLaunchingSolutions ? (
+                    <>
+                      <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin shrink-0" />
+                      <span className="hidden sm:inline">Opening...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[2.2]" />
+                      <span className="hidden sm:inline">View Solutions</span>
+                    </>
+                  )}
                 </button>
               )}
             </div>
@@ -1380,23 +1415,18 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         {/* ==================================================================== */}
         {/* 1. SCORECARD & PRIMARY KPI HERO SECTION                              */}
         {/* ==================================================================== */}
-        <div className={`${APP_STYLES.card.base} p-5 sm:p-6 space-y-4`}>
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#2c3040]">
-            <div>
-              <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
-                Test Scorecard
-              </span>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                Performance Overview
-              </h2>
-            </div>
+        <div className="bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none px-1 py-2 pb-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap pb-3 border-b border-slate-100 dark:border-[#2c3040]">
+            <h2 className="text-[15px] sm:text-lg font-bold text-slate-900 dark:text-zinc-100 tracking-tight whitespace-nowrap">
+              Test Performance Overview
+            </h2>
 
             {/* Global Rank Tag strictly at the top-right corner without border ring or hash - Strictly for 1st ever attempt on standard tests */}
             {!isRemedial && effectiveIsFirst && leaderboardSummary?.currentUserRank ? (
               <button
                 type="button"
                 onClick={() => setIsLeaderboardOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-orange-500/15 text-orange-700 dark:text-orange-300 hover:bg-orange-500/25 active:scale-95 transition-all cursor-pointer border-0 ring-0 shadow-none shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-orange-500/15 text-orange-700 dark:text-orange-300 hover:bg-orange-500/25 active:scale-95 transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 shadow-none shrink-0"
                 title={`Leaderboard Rank ${leaderboardSummary.currentUserRank}${leaderboardSummary.totalParticipants > 0 ? ` of ${leaderboardSummary.totalParticipants}` : ''} - Click to view leaderboard`}
               >
                 <Trophy className="w-3.5 h-3.5 text-orange-500 dark:text-orange-400 stroke-[2.2]" />
@@ -1408,7 +1438,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
           {/* KPI Grid - Minimal Surfaces with Thin Border Ring */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5">
             {/* KPI 1: Score & Points */}
-            <div className="bg-white dark:bg-[#181a20] rounded-[24px] p-4 ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none flex flex-col justify-between transition-all">
+            <div className="bg-transparent px-1 py-2.5 border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none flex flex-col justify-between">
               <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400 mb-1">
                 <span className="text-xs font-bold">Total Score</span>
                 <Award className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1424,7 +1454,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
             </div>
 
             {/* KPI 2: Accuracy */}
-            <div className="bg-white dark:bg-[#181a20] rounded-[24px] p-4 ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none flex flex-col justify-between transition-all">
+            <div className="bg-transparent px-1 py-2.5 border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none flex flex-col justify-between">
               <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400 mb-1">
                 <span className="text-xs font-bold">Accuracy</span>
                 <Target className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1440,7 +1470,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
             </div>
 
             {/* KPI 3: Precision / Efficiency */}
-            <div className="bg-white dark:bg-[#181a20] rounded-[24px] p-4 ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none flex flex-col justify-between transition-all">
+            <div className="bg-transparent px-1 py-2.5 border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none flex flex-col justify-between">
               <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400 mb-1">
                 <span className="text-xs font-bold">Precision</span>
                 <Compass className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1456,7 +1486,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
             </div>
 
             {/* KPI 4: Time Spent & Pacing */}
-            <div className="bg-white dark:bg-[#181a20] rounded-[24px] p-4 ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none flex flex-col justify-between transition-all">
+            <div className="bg-transparent px-1 py-2.5 border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none flex flex-col justify-between">
               <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400 mb-1">
                 <span className="text-xs font-bold">Avg. Speed</span>
                 <Clock className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1473,7 +1503,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
           </div>
 
           {/* Response Distribution Strip with Thin Border Ring */}
-          <div className="bg-white dark:bg-[#181a20] rounded-[24px] p-4 sm:p-5 ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none space-y-2.5 transition-all">
+          <div className="bg-transparent px-1 py-3 pb-4 border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-900 dark:text-zinc-100">
               <span className="flex items-center gap-1.5">
                 <BarChart2 className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -1501,18 +1531,18 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
               />
             </div>
 
-            {/* Count Pills */}
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
-              <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#0b57d0]/10 text-[#0b57d0] dark:text-[#a8c7fa] font-bold border-0 ring-0">
-                <CheckCircle2 className="w-3 h-3" />
+            {/* Count Pills (Single row on mobile) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5 text-[11px] sm:text-xs flex-nowrap overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <div className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full bg-[#0b57d0]/10 text-[#0b57d0] dark:text-[#a8c7fa] font-bold border-0 ring-0 whitespace-nowrap shrink-0">
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
                 <span>{correctCount} Correct</span>
               </div>
-              <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold border-0 ring-0">
-                <XCircle className="w-3 h-3" />
+              <div className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold border-0 ring-0 whitespace-nowrap shrink-0">
+                <XCircle className="w-3 h-3 shrink-0" />
                 <span>{wrongCount} Incorrect</span>
               </div>
-              <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-500/10 text-slate-700 dark:text-zinc-300 font-bold border-0 ring-0">
-                <MinusCircle className="w-3 h-3" />
+              <div className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full bg-slate-500/10 text-slate-700 dark:text-zinc-300 font-bold border-0 ring-0 whitespace-nowrap shrink-0">
+                <MinusCircle className="w-3 h-3 shrink-0" />
                 <span>{skippedCount} Skipped</span>
               </div>
             </div>
@@ -1522,7 +1552,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         {/* ==================================================================== */}
         {/* 2. TOPIC-WISE PERFORMANCE & ACTIONABLE INSIGHTS (ADAPTIVE SECTION)   */}
         {/* ==================================================================== */}
-        <div className={`${APP_STYLES.card.base} p-5 sm:p-6 space-y-4`}>
+        <div className="bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none px-1 py-2 pb-6 space-y-4">
           {/* Section Header */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#2c3040]">
             <div className="flex items-center gap-2.5">
@@ -1531,10 +1561,10 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-zinc-100 tracking-tight">
-                    {isSingleChapter ? 'Topic-Wise Performance & Actionable Insights' : 'Curriculum & Chapter-Wise Performance'}
+                  <h3 className="text-[15px] sm:text-lg font-semibold text-slate-900 dark:text-zinc-100 tracking-tight whitespace-nowrap">
+                    {isSingleChapter ? 'Topic-Wise Performance' : 'Chapter-Wise Performance'}
                   </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0b57d0]/10 text-[#0b57d0] dark:text-[#a8c7fa]">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0b57d0]/10 text-[#0b57d0] dark:text-[#a8c7fa] whitespace-nowrap shrink-0">
                     {isSingleChapter ? 'Single-Chapter Diagnostic' : 'Multi-Chapter Mock'}
                   </span>
                 </div>
@@ -1556,7 +1586,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                       setMultiChapterViewMode('chapters');
                       setPerformanceFilter('all');
                     }}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
                       multiChapterViewMode === 'chapters'
                         ? 'bg-white dark:bg-[#282a30] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1571,7 +1601,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                       setMultiChapterViewMode('concepts');
                       setPerformanceFilter('all');
                     }}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
                       multiChapterViewMode === 'concepts'
                         ? 'bg-white dark:bg-[#282a30] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1589,7 +1619,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPerformanceFilter('all')}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       performanceFilter === 'all'
                         ? 'bg-white dark:bg-[#282a30] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1600,7 +1630,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPerformanceFilter('strong')}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       performanceFilter === 'strong'
                         ? 'bg-emerald-500 text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1611,7 +1641,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPerformanceFilter('practice')}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       performanceFilter === 'practice'
                         ? 'bg-amber-500 text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1623,7 +1653,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setPerformanceFilter('unattempted')}
-                      className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                      className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                         performanceFilter === 'unattempted'
                           ? 'bg-slate-600 dark:bg-zinc-600 text-white shadow-xs'
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1638,7 +1668,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPerformanceFilter('all')}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       performanceFilter === 'all'
                         ? 'bg-white dark:bg-[#282a30] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1649,7 +1679,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPerformanceFilter('strong')}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       performanceFilter === 'strong'
                         ? 'bg-emerald-500 text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1660,7 +1690,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPerformanceFilter('actionable')}
-                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       performanceFilter === 'actionable'
                         ? 'bg-amber-500 text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -1713,7 +1743,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                           handleOpenSubtopicQuestions(sub);
                         }
                       }}
-                      className="bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-all duration-200 p-3.5 space-y-2 text-xs text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col justify-between cursor-pointer select-none"
+                      className="m3-tap-card virtual-card-render bg-transparent hover:bg-slate-50/80 dark:hover:bg-white/[0.03] rounded-2xl border-0 border-b border-slate-100 dark:border-zinc-800/70 ring-0 shadow-none px-2.5 py-3 space-y-2 text-xs text-[#1f1f1f] dark:text-[#e3e3e3] flex flex-col justify-between cursor-pointer select-none"
                       title={`Click to view questions & step-by-step solutions for ${sub.subtopic}`}
                     >
                       <div className="space-y-1.5">
@@ -1785,7 +1815,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   );
                 })
               ) : (
-                <div className="col-span-full p-8 text-center text-xs text-slate-500 dark:text-zinc-400 bg-white dark:bg-[#181a20] rounded-[24px] ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none">
+                <div className="col-span-full p-8 text-center text-xs text-slate-500 dark:text-zinc-400 bg-transparent border-0 shadow-none">
                   No concepts match the selected filter.
                 </div>
               )}
@@ -1828,13 +1858,13 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className="bg-white dark:bg-[#181a20] rounded-[24px] ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none overflow-hidden flex flex-col h-fit self-start transition-all"
+                      className="rounded-[24px] bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 ring-0 shadow-none overflow-hidden flex flex-col h-fit self-start transition-[transform,opacity,background-color,color]"
                     >
                       <div>
                         {/* Main Clickable Topic Row */}
                         <div
                           onClick={() => togglePerformanceTopic(item.id)}
-                          className="p-3.5 sm:p-4 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50/80 dark:hover:bg-white/5 transition-colors select-none"
+                          className="rounded-[24px] p-3.5 sm:p-4 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50/80 dark:hover:bg-white/5 transition-colors select-none"
                         >
                           <div className="min-w-0 flex-1">
                             {/* Row 1: Chapter Name & Subtopics Count */}
@@ -1913,7 +1943,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                                 setFullScreenSubtopicFilter('all');
                                 setFullScreenChapterId(item.id);
                               }}
-                              className="w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#252830] dark:hover:bg-[#34374a] border-0 ring-0 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer"
+                              className="w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#252830] dark:hover:bg-[#34374a] border-0 ring-0 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white transition-[transform,opacity,background-color,color] cursor-pointer"
                               title="Open Full Screen Chapter View"
                               aria-label="Open Full Screen Chapter View"
                             >
@@ -1982,7 +2012,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                                           handleOpenSubtopicQuestions(sub);
                                         }
                                       }}
-                                      className="bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-all duration-200 p-3 space-y-1.5 text-xs text-[#1f1f1f] dark:text-[#e3e3e3] cursor-pointer select-none"
+                                      className="m3-tap-card virtual-card-render bg-transparent hover:bg-slate-50/80 dark:hover:bg-white/[0.03] rounded-2xl border-0 border-b border-slate-100 dark:border-zinc-800/70 ring-0 shadow-none px-2.5 py-2.5 space-y-1.5 text-xs text-[#1f1f1f] dark:text-[#e3e3e3] cursor-pointer select-none"
                                       title={`Click to view questions & step-by-step solutions for ${sub.subtopic}`}
                                     >
                                       <div className="flex items-center justify-between gap-1">
@@ -2065,7 +2095,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                       </div>
 
                       {/* Stats Bar Footer */}
-                      <div className="p-2.5 sm:px-4 py-2 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400 bg-slate-50/50 dark:bg-white/[0.02] flex-wrap">
+                      <div className="p-2.5 sm:px-4 py-2 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400 bg-transparent flex-wrap">
                         {/* Enlarged Score on the Left */}
                         <div className="flex items-center gap-1.5" title="Chapter Score">
                           <Award className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] stroke-[2.2] shrink-0" />
@@ -2113,7 +2143,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   );
                 })
               ) : (
-                <div className="col-span-full p-8 text-center text-xs text-slate-500 dark:text-zinc-400 bg-white dark:bg-[#181a20] rounded-[24px] ring-1 ring-slate-400 dark:ring-zinc-600 border-0 shadow-none">
+                <div className="col-span-full p-8 text-center text-xs text-slate-500 dark:text-zinc-400 bg-transparent border-0 shadow-none">
                   No items match the selected filter tab.
                 </div>
               )}
@@ -2123,7 +2153,8 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         {/* ==================================================================== */}
         {/* 5. THETA AI DIAGNOSTIC REMEDIAL COURSE & STUDY GENERATOR             */}
         {/* ==================================================================== */}
-        <div className={`${APP_STYLES.card.base} p-5 sm:p-6 space-y-4`}>
+        {isThetaAiEnabled && (
+        <div className="bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none px-1 py-2 pb-6 space-y-4">
           {/* Header Banner */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3">
@@ -2148,7 +2179,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
             <button
               type="button"
               onClick={handleGenerateThetaMaterial}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] active:scale-95 text-xs sm:text-sm font-bold rounded-full border-0 ring-0 shadow-xs hover:shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] active:scale-95 text-xs sm:text-sm font-bold rounded-full border-0 ring-0 shadow-xs hover:shadow-sm transition-[transform,opacity,background-color,color] cursor-pointer whitespace-nowrap shrink-0"
             >
               <Sparkles className="w-4 h-4" />
               <span>Start Theta Study Session</span>
@@ -2192,14 +2223,14 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   }
                 }}
                 placeholder="Describe your needs / extra add-ons (optional)..."
-                className="w-full pl-4 pr-12 py-2.5 rounded-full bg-[#eaedf3] dark:bg-[#2c3040] text-xs sm:text-sm text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 border border-slate-300 dark:border-zinc-700 outline-none shadow-xs transition-all"
+                className="w-full pl-4 pr-12 py-2.5 rounded-full bg-[#eaedf3] dark:bg-[#2c3040] text-xs sm:text-sm text-slate-900 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 border border-slate-300 dark:border-zinc-700 outline-none shadow-xs transition-[transform,opacity,background-color,color]"
               />
 
               <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
                 <button
                   type="button"
                   onClick={handleGenerateThetaMaterial}
-                  className="w-8 h-8 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] flex items-center justify-center transition-all active:scale-95 shadow-xs cursor-pointer shrink-0 border-0 ring-0"
+                  className="w-8 h-8 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 shadow-xs cursor-pointer shrink-0 border-0 ring-0"
                   title="Send prompt to Theta"
                   aria-label="Generate Course with Theta"
                 >
@@ -2209,6 +2240,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
             </div>
           </div>
         </div>
+        )}
       </main>
 
       {/* ==================================================================== */}
@@ -2218,10 +2250,10 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         <div
           role="region"
           aria-label={`Full Page Analysis for ${fullScreenChapter.topic}`}
-          className="fixed inset-0 z-[60] bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
+          className="fixed inset-0 z-[60] bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
         >
           {/* Transparent Clean Header Banner - Seamless with Page Body (No border line, plain surface) */}
-          <header className="sticky top-0 z-30 bg-[#e5e9f0] dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0">
+          <header className="sticky top-0 z-30 bg-white dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0">
             <div className="max-w-[1750px] w-full mx-auto px-3 sm:px-6 lg:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] pb-2.5 sm:pb-3.5">
               <div className="flex items-center justify-between gap-3 px-0.5 py-1">
                 {/* Left: Back Arrow ("back array"), Chapter Title & Badges */}
@@ -2266,7 +2298,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
           {/* Main Full-Page Body Container with Pure White Background */}
           <main className="flex-1 max-w-[1750px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] md:pb-12 space-y-4">
             {/* 1. Mastery Breakdown & Filter Controls Card */}
-            <div className="p-4 sm:p-5 rounded-[24px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3">
+            <div className="px-1 py-2.5 pb-4 bg-transparent border-0 border-b border-slate-100 dark:border-zinc-800/70 shadow-none space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 {/* Multi-Segment Concept Progress Bar & Mastery Counters */}
                 <div className="flex-1 max-w-lg">
@@ -2325,7 +2357,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenSubtopicFilter('all')}
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       fullScreenSubtopicFilter === 'all'
                         ? 'bg-white dark:bg-[#282a30] text-slate-900 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -2336,7 +2368,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenSubtopicFilter('strong')}
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       fullScreenSubtopicFilter === 'strong'
                         ? 'bg-emerald-500 text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -2347,7 +2379,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenSubtopicFilter('practice')}
-                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                    className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                       fullScreenSubtopicFilter === 'practice'
                         ? 'bg-amber-500 text-white shadow-xs'
                         : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -2359,7 +2391,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setFullScreenSubtopicFilter('unattempted')}
-                      className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
+                      className={`px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 whitespace-nowrap shrink-0 ${
                         fullScreenSubtopicFilter === 'unattempted'
                           ? 'bg-slate-600 dark:bg-zinc-600 text-white shadow-xs'
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -2374,7 +2406,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
 
             {/* 2. Actionable Revision / AI Recommendation with Solid High-Contrast Card */}
             {fullScreenChapter.recommendation && (
-              <div className="p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] border border-[#0b57d0]/25 dark:border-[#a8c7fa]/25 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] flex items-start gap-3">
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f0f4f9]/70 dark:bg-[#16181d] border-0 shadow-none flex items-start gap-3">
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0 mt-0.5 shadow-none">
                   <Sparkles className="w-4 h-4 stroke-[2.2]" />
                 </div>
@@ -2404,7 +2436,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                         handleOpenSubtopicQuestions(sub);
                       }
                     }}
-                    className="bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-all duration-200 p-4 flex flex-col justify-between gap-3 cursor-pointer select-none"
+                    className="m3-tap-card virtual-card-render bg-transparent hover:bg-slate-50/80 dark:hover:bg-white/[0.03] rounded-2xl border-0 border-b border-slate-100 dark:border-zinc-800/70 ring-0 shadow-none px-2.5 py-3 flex flex-col justify-between gap-3 cursor-pointer select-none"
                     title={`Click to view questions & step-by-step solutions for ${sub.subtopic}`}
                   >
                     <div className="space-y-2">
@@ -2487,10 +2519,10 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
         <div
           role="dialog"
           aria-label={`Questions & Solutions for ${selectedSubtopicQuestionsModal.subtopic}`}
-          className="fixed inset-0 z-[70] bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
+          className="fixed inset-0 z-[70] bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] overflow-y-auto overscroll-y-contain flex flex-col font-sans select-text [scrollbar-width:thin] animate-in fade-in duration-150"
         >
           {/* Header Bar - Seamless with Page Body (No border line, plain surface) */}
-          <header className="sticky top-0 z-30 bg-[#e5e9f0] dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0">
+          <header className="sticky top-0 z-30 bg-white dark:bg-[#0b0c10] shadow-none border-none border-0 shrink-0">
             <div className="max-w-5xl w-full mx-auto px-3 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] pb-2.5 sm:pb-3.5">
               <div className="flex items-center justify-between gap-3 px-0.5 py-1">
                 {/* Left: Back Arrow ("back array"), Subtopic Title & Metrics */}
@@ -2549,7 +2581,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
           <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] md:pb-12 space-y-4">
             {/* Quick Diagnostic / Recommendation Banner with Solid High-Contrast Card */}
             {selectedSubtopicQuestionsModal.subtopicItem.recommendation && (
-              <div className="p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] border border-[#0b57d0]/25 dark:border-[#a8c7fa]/25 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] flex items-start gap-3">
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-[#f0f4f9]/70 dark:bg-[#16181d] border-0 shadow-none flex items-start gap-3">
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0 mt-0.5 shadow-none">
                   <Sparkles className="w-4 h-4 stroke-[2.2]" />
                 </div>
@@ -2566,7 +2598,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
 
             {/* Quick Question Jump Pill Bar (if multiple questions in subtopic) */}
             {selectedSubtopicQuestionsModal.subtopicItem.questions.length > 1 && (
-              <div className="p-3 rounded-[24px] bg-white dark:bg-[#1e2024] shadow-[0_2px_6px_rgba(0,0,0,0.06)] border-0 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <div className="px-2 py-2.5 bg-[#f0f4f9] dark:bg-[#1e2024] rounded-full shadow-none border-0 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                 <span className="text-xs font-bold text-slate-500 dark:text-zinc-400 shrink-0 ml-1">
                   Questions ({selectedSubtopicQuestionsModal.subtopicItem.questions.length}):
                 </span>
@@ -2589,7 +2621,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                         const el = document.getElementById(`subtopic-q-${qMeta.questionNumber}`);
                         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                       }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs cursor-pointer border-0 ring-0 hover:scale-105 active:scale-95 transition-all shrink-0 ${chipStyle}`}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs cursor-pointer border-0 ring-0 hover:scale-105 active:scale-95 transition-[transform,opacity,background-color,color] shrink-0 ${chipStyle}`}
                       title={`Jump to Question ${qMeta.questionNumber}`}
                     >
                       <span className="w-3.5 h-3.5 rounded-full bg-black/5 dark:bg-white/10 flex items-center justify-center shrink-0">
@@ -2615,7 +2647,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                   <div
                     key={qNum}
                     id={`subtopic-q-${qNum}`}
-                    className="bg-white dark:bg-[#1e2024] p-4 sm:p-6 space-y-4 rounded-[28px] scroll-mt-24 shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.25)] border-0"
+                    className="bg-transparent px-1 py-4 pb-6 space-y-4 scroll-mt-24 ring-0 shadow-none border-0 border-b border-slate-100 dark:border-zinc-800/70"
                   >
                     {/* Question Statement Header */}
                     <div className="space-y-2">
@@ -2693,7 +2725,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
                               <div
                                 key={optIdx}
                                 style={{ borderWidth: '1px' }}
-                                className={`p-3 sm:p-3.5 rounded-[20px] sm:rounded-[24px] flex items-start gap-3 transition-all text-left ${optionClasses}`}
+                                className={`p-3 sm:p-3.5 rounded-[20px] sm:rounded-[24px] flex items-start gap-3 transition-[transform,opacity,background-color,color] text-left ${optionClasses}`}
                               >
                                 <div
                                   className={`w-7 h-7 sm:w-7.5 sm:h-7.5 rounded-full font-mono font-bold flex items-center justify-center shrink-0 text-xs mt-0.5 ${badgeClasses}`}

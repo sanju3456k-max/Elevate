@@ -19,15 +19,27 @@ export function useSplitResizer(options: UseSplitResizerOptions = {}) {
   const latestClientXRef = useRef<number>(0);
   const isRafPendingRef = useRef<boolean>(false);
 
-  // Start resizing split view handler
-  const handleStartResize = useCallback((e: React.MouseEvent | React.TouchEvent) => {
-    // Only call preventDefault on mouse events to prevent text selection
-    if ('button' in e || (e.nativeEvent && 'button' in e.nativeEvent)) {
-      e.preventDefault();
+  const activePointerIdRef = useRef<number | null>(null);
+
+  // Start resizing split view handler (Mouse, Touch & Pointer Capture for Android Tablets)
+  const handleStartResize = useCallback((e: React.MouseEvent | React.TouchEvent | React.PointerEvent) => {
+    if (isResizingRef.current) return;
+    // Prevent default on mouse & pointer events so Android WebView doesn't hijack as scroll/selection
+    if ('pointerId' in e || 'button' in e || (e.nativeEvent && 'button' in e.nativeEvent)) {
+      try {
+        e.preventDefault();
+      } catch {}
     }
     e.stopPropagation();
     isResizingRef.current = true;
     setIsResizing(true);
+
+    if ('pointerId' in e && typeof e.pointerId === 'number') {
+      activePointerIdRef.current = e.pointerId;
+      try {
+        (e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId);
+      } catch {}
+    }
 
     // Cache container rect once at drag start to eliminate all reflows during movement
     const container = splitContainerRef.current;
@@ -72,6 +84,19 @@ export function useSplitResizer(options: UseSplitResizerOptions = {}) {
       }
     };
 
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!isResizingRef.current) return;
+      if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        handleEnd();
+        return;
+      }
+      try {
+        e.preventDefault();
+      } catch {}
+      updateRatio(e.clientX);
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizingRef.current) return;
       if (e.buttons === 0) {
@@ -91,6 +116,7 @@ export function useSplitResizer(options: UseSplitResizerOptions = {}) {
     const handleEnd = () => {
       if (isResizingRef.current) {
         isResizingRef.current = false;
+        activePointerIdRef.current = null;
         containerRectRef.current = null;
         isRafPendingRef.current = false;
         setIsResizing(false);
@@ -113,6 +139,7 @@ export function useSplitResizer(options: UseSplitResizerOptions = {}) {
       }
     };
 
+    window.addEventListener('pointermove', handlePointerMove, { passive: false });
     window.addEventListener('mousemove', handleMouseMove, { passive: false });
     window.addEventListener('mouseup', handleEnd);
     window.addEventListener('pointerup', handleEnd);
@@ -126,6 +153,7 @@ export function useSplitResizer(options: UseSplitResizerOptions = {}) {
     window.addEventListener('click', handleSafetyCheck, { passive: true });
 
     return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleEnd);
       window.removeEventListener('pointerup', handleEnd);

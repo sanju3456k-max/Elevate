@@ -17,12 +17,12 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
   onFinishRef.current = onFinish;
 
   useEffect(() => {
-    // Synchronize status bar theme-color directly with the app launch theme (#e5e9f0 light / #0b0c10 dark)
+    // Synchronize status bar theme-color directly with the app launch theme (#ffffff light / #0b0c10 dark)
     const isDark = typeof document !== 'undefined' && (
       document.documentElement.classList.contains('dark') ||
       window.matchMedia('(prefers-color-scheme: dark)').matches
     );
-    const targetColor = isDark ? '#0b0c10' : '#e5e9f0';
+    const targetColor = isDark ? '#0b0c10' : '#ffffff';
     setAppThemeColor(targetColor);
 
     const timer = setTimeout(() => {
@@ -40,7 +40,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
           key="elevate-welcome-splash"
           initial={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.25, ease: 'easeInOut' } }}
-          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#0f172a] dark:text-[#f8fafc] select-none pointer-events-none transition-colors"
+          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white dark:bg-[#0b0c10] text-[#0f172a] dark:text-[#f8fafc] select-none pointer-events-none transition-colors"
         >
           <motion.div
             initial={{ scale: 0.95, opacity: 0, y: 2 }}

@@ -226,9 +226,14 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
   });
   const [availableQualityLevels, setAvailableQualityLevels] = useState<string[]>([]);
 
+  useEffect(() => {
+    setAvailableQualityLevels([]);
+  }, [encryptedVideoId]);
+
   const visibleQualityOptions = React.useMemo(() => {
     if (!availableQualityLevels || availableQualityLevels.length === 0) {
-      return QUALITY_OPTIONS;
+      // Never show 4K/2K unless YouTube explicitly reports them for the active video
+      return QUALITY_OPTIONS.filter((q) => q.value !== 'hd2160' && q.value !== 'hd1440');
     }
     const levelSet = new Set(availableQualityLevels);
     return QUALITY_OPTIONS.filter((q) => q.value === 'default' || levelSet.has(q.value));
@@ -899,6 +904,15 @@ export const CloakedVideoPlayer: React.FC<CloakedVideoPlayerProps> = ({
                       const levels = event.target.getAvailableQualityLevels();
                       if (Array.isArray(levels) && levels.length > 0) {
                         setAvailableQualityLevels(levels);
+                      } else {
+                        setTimeout(() => {
+                          try {
+                            const delayed = event.target?.getAvailableQualityLevels?.();
+                            if (Array.isArray(delayed) && delayed.length > 0) {
+                              setAvailableQualityLevels(delayed);
+                            }
+                          } catch {}
+                        }, 800);
                       }
                     }
 

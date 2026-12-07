@@ -9,7 +9,7 @@
           var savedTheme = localStorage.getItem('math_mock_theme_v1') || localStorage.getItem('elevatelabs_theme_mode_v2');
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
           var isDark = savedTheme === 'dark' || (!savedTheme && prefersDark);
-          var bg = isDark ? '#0b0c10' : '#e5e9f0';
+          var bg = isDark ? '#0b0c10' : '#ffffff';
           if (isDark) {
             document.documentElement.classList.add('dark');
           } else {
@@ -160,7 +160,7 @@
     
     <!-- Chrome / Android PWA APK & Theme Colors (Matching Welcome Splash and Theme Colors Seamlessly) -->
     <meta name="color-scheme" id="app-color-scheme-meta" content="light dark" />
-    <meta name="theme-color" id="app-theme-color-meta" content="#e5e9f0" />
+    <meta name="theme-color" id="app-theme-color-meta" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -173,8 +173,8 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400;1,9..40,600&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Roboto:ital,wght@0,300;0,400;0,500;0,700;1,400&family=JetBrains+Mono:wght@400;500;600;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" crossorigin="anonymous" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
   </head>
-  <body class="bg-[#e5e9f0] dark:bg-[#0b0c10]">
-    <div id="root" class="min-h-screen bg-[#e5e9f0] dark:bg-[#0b0c10]"></div>
+  <body class="bg-white dark:bg-[#0b0c10]">
+    <div id="root" class="min-h-screen bg-white dark:bg-[#0b0c10]"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

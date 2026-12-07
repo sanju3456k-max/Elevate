@@ -895,7 +895,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 onClick={() => {
                   handleSelectLectureItem(latestLecture.batchId, latestLecture.id);
                 }}
-                className="cv-auto-card group cursor-pointer rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-[transform,opacity,background-color] duration-150 overflow-hidden flex flex-row p-0 justify-between items-stretch relative"
+                className="cv-auto-card group cursor-pointer rounded-[24px] bg-[#f6f8fc] hover:bg-[#edf1f7] dark:bg-[#16181d] dark:hover:bg-[#1e2026] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none transition-[transform,opacity,background-color] duration-150 overflow-hidden flex flex-row p-0 justify-between items-stretch relative"
               >
                 <md-ripple />
                 {/* Video Thumbnail (Edge-to-edge flush on left corner) */}
@@ -947,7 +947,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 onClick={() => {
                   setDetailedTest(latestTest);
                 }}
-                className="cv-auto-card p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-[transform,opacity,background-color] duration-150 relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-2.5"
+                className="cv-auto-card p-3.5 sm:p-4 rounded-[24px] bg-[#f6f8fc] hover:bg-[#edf1f7] dark:bg-[#16181d] dark:hover:bg-[#1e2026] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none transition-[transform,opacity,background-color] duration-150 relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-2.5"
               >
                 <md-ripple />
                 {/* Row 1: Topic tag above title & Title */}
@@ -1105,7 +1105,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 )}
               </div>
             ) : (
-              <div className="p-8 text-center bg-white dark:bg-[#1e2024] rounded-3xl border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3">
+              <div className="p-8 text-center bg-[#f6f8fc] dark:bg-[#16181d] rounded-3xl border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none space-y-3">
                 <BookOpen className="w-10 h-10 text-[var(--md-sys-color-outline)] mx-auto opacity-50" />
                 <h3 className="text-base font-bold text-[var(--md-sys-color-on-surface)]">
                   No Enrolled Batches
@@ -1129,7 +1129,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         )}
 
         {/* 3. STUDENT ACTIVITY & DAY-WISE GRAPH SECTION (After Batches) */}
-        <div id="student-activity-section" className="bg-white dark:bg-[#1e2024] rounded-3xl p-3.5 sm:p-7 pt-4 sm:pt-6 pb-4 sm:pb-7 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-4 sm:space-y-6">
+        <div id="student-activity-section" className="bg-[#f6f8fc] dark:bg-[#16181d] rounded-3xl p-3.5 sm:p-7 pt-4 sm:pt-6 pb-4 sm:pb-7 border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none space-y-4 sm:space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 pb-2 border-b border-[var(--md-sys-color-outline-variant)]/20">
             <div className="flex items-center justify-between w-full sm:w-auto">
               <div className="flex items-center space-x-2">
@@ -1352,7 +1352,7 @@ const M3BatchCard: React.FC<{ batch: Batch; onSelect: () => void; isEnrolled: bo
   return (
     <div
       onClick={onSelect}
-      className="bg-white dark:bg-[#1e2024] rounded-3xl border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] overflow-hidden group cursor-pointer transition-[transform,opacity,box-shadow] duration-200 flex flex-col justify-between"
+      className="bg-[#f6f8fc] hover:bg-[#edf1f7] dark:bg-[#16181d] dark:hover:bg-[#1e2026] rounded-3xl border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none overflow-hidden group cursor-pointer transition-[transform,opacity,background-color] duration-200 flex flex-col justify-between"
     >
       <div
         className="relative w-full aspect-[1200/500] shrink-0 overflow-hidden bg-slate-900/10 dark:bg-black/40"

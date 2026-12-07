@@ -629,7 +629,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
       {/* Mobile & Tablet Status Bar Background Guard (Matches Video Player top safe-area) */}
       {!isMinimized && !isInNativePip && !isTheatreFullscreen && (
         <div
-          className={`fixed top-0 inset-x-0 h-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] bg-white dark:bg-[#0b0c10] lg:bg-[#e5e9f0] lg:dark:bg-[#0b0c10] z-50 pointer-events-none transition-colors ${
+          className={`fixed top-0 inset-x-0 h-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#0b0c10] z-50 pointer-events-none transition-colors ${
             isNativeAndroid() ? 'block' : 'lg:hidden'
           }`}
         />
@@ -671,7 +671,7 @@ export const LiveClassRoom: React.FC<LiveClassRoomProps> = ({
                   : 'top-[var(--android-status-bar-height,env(safe-area-inset-top,0px))] lg:top-[62px] lg:h-[calc(100vh-62px)] lg:pt-2.5'
               } z-[48] flex flex-col w-full lg:max-w-[1760px] lg:mx-auto px-0 lg:px-8 pb-0 lg:pb-24 ${
                 isKeyboardOpen ? 'overflow-hidden' : 'overflow-hidden lg:overflow-y-auto lg:overscroll-contain'
-              } bg-white dark:bg-[#0b0c10] lg:bg-[#e5e9f0] lg:dark:bg-[#0b0c10]`
+              } bg-white dark:bg-[#0b0c10] lg:bg-white lg:dark:bg-[#0b0c10]`
         }
       >
       {/* Main Split Container (Desktop: Video scales diagonally to max viewport fit; Live Chat optimizes remaining width) */}

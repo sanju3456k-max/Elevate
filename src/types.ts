@@ -91,6 +91,8 @@ export interface MathTest {
   remedialAssignment?: AssignedRemedialTest;
   batchId?: string;
   batchTitle?: string;
+  folderName?: string;
+  chapterId?: string;
   isDynamic?: boolean;
   _syncStatus?: 'synced' | 'pending' | 'failed';
   workspaceId?: string;

@@ -1,6 +1,8 @@
 import React, { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { APP_BRAND } from '../config/appBrand';
+
+let cachedTextZoomValue: number | null = null;
 import {
   Printer,
   CheckCircle2,
@@ -1198,10 +1200,10 @@ export const OmrQuestionPaper: React.FC<OmrQuestionPaperProps> = ({
   });
 
   const effectiveScale = scale * userZoom;
-  const [textZoom, setTextZoom] = useState<number>(1);
+  const [textZoom, setTextZoom] = useState<number>(() => cachedTextZoomValue ?? 1);
 
   useLayoutEffect(() => {
-    if (typeof document === 'undefined' || !document.body) return;
+    if (cachedTextZoomValue !== null || typeof document === 'undefined' || !document.body) return;
     const probe = document.createElement('span');
     probe.style.cssText =
       'position:fixed;left:-9999px;top:-9999px;visibility:hidden;pointer-events:none;font-size:100px;line-height:1;';
@@ -1210,7 +1212,9 @@ export const OmrQuestionPaper: React.FC<OmrQuestionPaperProps> = ({
     const computedPx = parseFloat(getComputedStyle(probe).fontSize) || 100;
     document.body.removeChild(probe);
     const ratio = computedPx / 100;
-    setTextZoom(ratio > 1.01 || ratio < 0.99 ? ratio : 1);
+    const normalized = ratio > 1.01 || ratio < 0.99 ? ratio : 1;
+    cachedTextZoomValue = normalized;
+    setTextZoom(normalized);
   }, []);
 
   useLayoutEffect(() => {

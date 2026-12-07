@@ -619,7 +619,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
 
   return (
     <div 
-      className="fixed inset-0 bg-[#e5e9f0] dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 h-[100dvh] max-h-screen pb-[calc(max(0.5rem,env(safe-area-inset-bottom,0px)))] overflow-hidden flex flex-col z-40 font-sans"
+      className="fixed inset-0 bg-white dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 h-[100dvh] max-h-screen pb-[calc(max(0.5rem,env(safe-area-inset-bottom,0px)))] overflow-hidden flex flex-col z-40 font-sans"
     >
       {/* Top Bar Navigation - Matched with Attempt OMR Mode */}
       <header className="px-4 sm:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)] pb-2 flex items-center justify-between shrink-0 z-30 bg-transparent">
@@ -627,7 +627,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
           <button
             type="button"
             onClick={onExit}
-            className="p-1 -ml-1 rounded-full text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-all active:scale-95 border-none border-0 bg-transparent shadow-none ring-0 outline-none cursor-pointer shrink-0"
+            className="p-1 -ml-1 rounded-full text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-[transform,opacity,background-color,color] active:scale-95 border-none border-0 bg-transparent shadow-none ring-0 outline-none cursor-pointer shrink-0"
             title="Back to Tests"
           >
             <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
@@ -645,7 +645,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('papers')}
-            className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-all duration-150 cursor-pointer active:scale-[0.97] border-0 ring-0 outline-none shrink-0 ${
+            className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-[transform,opacity,background-color,color] duration-150 cursor-pointer active:scale-[0.97] border-0 ring-0 outline-none shrink-0 ${
               activeTab === 'papers'
                 ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-none'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#222634]'
@@ -658,7 +658,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('omr-sheets')}
-            className={`flex-[1.2] sm:flex-1 min-w-0 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-all duration-150 cursor-pointer active:scale-[0.97] border-0 ring-0 outline-none shrink-0 ${
+            className={`flex-[1.2] sm:flex-1 min-w-0 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-[transform,opacity,background-color,color] duration-150 cursor-pointer active:scale-[0.97] border-0 ring-0 outline-none shrink-0 ${
               activeTab === 'omr-sheets'
                 ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-none'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#222634]'
@@ -671,7 +671,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('scan-launcher')}
-            className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-all duration-150 cursor-pointer active:scale-[0.97] border-0 ring-0 outline-none shrink-0 ${
+            className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-[transform,opacity,background-color,color] duration-150 cursor-pointer active:scale-[0.97] border-0 ring-0 outline-none shrink-0 ${
               activeTab === 'scan-launcher'
                 ? 'bg-emerald-600 text-white shadow-none'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#222634]'
@@ -710,7 +710,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                   <button
                     type="button"
                     onClick={toggleSelectAllFiltered}
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-800 dark:text-zinc-200 rounded-full text-xs font-extrabold transition-all cursor-pointer active:scale-95 shrink-0 border-0 ring-0 outline-none shadow-none"
+                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-800 dark:text-zinc-200 rounded-full text-xs font-extrabold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 shrink-0 border-0 ring-0 outline-none shadow-none"
                   >
                     <CheckSquare className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
                     <span>Select All</span>
@@ -723,7 +723,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsSearchExpanded(true)}
-                      className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-200 flex items-center justify-center cursor-pointer transition-all border-0 ring-0 outline-none shrink-0 shadow-none"
+                      className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-200 flex items-center justify-center cursor-pointer transition-[transform,opacity,background-color,color] border-0 ring-0 outline-none shrink-0 shadow-none"
                       title="Search tests"
                     >
                       <Search className="w-4 h-4" />
@@ -786,7 +786,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     type="button"
                     onClick={handleBulkPrintPapers}
                     disabled={selectedTests.length === 0 || isPrinting}
-                    className="flex items-center gap-1.5 px-5 py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] disabled:opacity-50 rounded-full text-xs font-extrabold transition-all duration-150 border-0 ring-0 outline-none shadow-sm shadow-[#0b57d0]/25 active:scale-[0.97] cursor-pointer"
+                    className="flex items-center gap-1.5 px-5 py-2.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] disabled:opacity-50 rounded-full text-xs font-extrabold transition-[transform,opacity,background-color,color] duration-150 border-0 ring-0 outline-none shadow-sm shadow-[#0b57d0]/25 active:scale-[0.97] cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>{isPrinting ? 'Preparing...' : `Print Papers (${selectedTests.length})`}</span>
@@ -806,7 +806,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                   <div
                     key={test.id}
                     onClick={() => toggleTestSelection(test.id)}
-                    className={`p-3.5 sm:p-4 rounded-[28px] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 border-0 ring-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-md ${
+                    className={`p-3.5 sm:p-4 rounded-[28px] transition-[transform,opacity,background-color,color] duration-200 cursor-pointer flex flex-col justify-between gap-2.5 border-0 ring-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-md ${
                       isSelected
                         ? 'bg-blue-50/90 dark:bg-blue-950/40 text-blue-950 dark:text-blue-200 ring-2 ring-[#0b57d0]'
                         : 'bg-white dark:bg-[#1e2024] hover:bg-[#f8f9fc] dark:hover:bg-[#25282e]'
@@ -841,7 +841,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                             e.stopPropagation();
                             setPreviewingPaperTest(test);
                           }}
-                          className="w-8 h-8 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 flex items-center justify-center transition-all cursor-pointer border-0 ring-0 outline-none shrink-0 shadow-none"
+                          className="w-8 h-8 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 outline-none shrink-0 shadow-none"
                           title="View Question Paper"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -854,7 +854,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                             e.stopPropagation();
                             toggleTestSelection(test.id);
                           }}
-                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all border-0 ring-0 outline-none cursor-pointer ${
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-[transform,opacity,background-color,color] border-0 ring-0 outline-none cursor-pointer ${
                             isSelected 
                               ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-xs' 
                               : 'bg-[#eaedf3] dark:bg-[#222634] text-slate-400 hover:bg-slate-200 dark:hover:bg-[#2c3245]'
@@ -893,7 +893,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     transition={{ duration: 0.25, ease: 'easeInOut' }}
                     className="overflow-hidden print:hidden"
                   >
-                    <div className="p-4 sm:p-5 bg-white dark:bg-[#21222e] rounded-2xl sm:rounded-3xl border-0 ring-0 shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-xl transition-all duration-200 space-y-5">
+                    <div className="p-4 sm:p-5 bg-white dark:bg-[#21222e] rounded-2xl sm:rounded-3xl border-0 ring-0 shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-xl transition-[transform,opacity,background-color,color] duration-200 space-y-5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-zinc-800/80">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-full bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center shrink-0">
@@ -971,7 +971,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => setOmrMode('selected')}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border-0 ring-0 shadow-none outline-none ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 shadow-none outline-none ${
                         omrMode === 'selected'
                           ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-none'
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
@@ -982,7 +982,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => setOmrMode('universal')}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border-0 ring-0 shadow-none outline-none ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 shadow-none outline-none ${
                         omrMode === 'universal'
                           ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-none'
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
@@ -996,7 +996,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsOmrConfigOpen(prev => !prev)}
-                    className="flex items-center gap-1 px-3.5 py-1.5 bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 rounded-full text-xs font-bold transition-all cursor-pointer border-0 ring-0 shadow-none"
+                    className="flex items-center gap-1 px-3.5 py-1.5 bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 shadow-none"
                     title={isOmrConfigOpen ? "Collapse options" : "Expand options"}
                   >
                     <span>{isOmrConfigOpen ? 'Hide' : 'Options'}</span>
@@ -1076,7 +1076,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                               key={cnt}
                               type="button"
                               onClick={() => handlePresetQuestionClick(cnt)}
-                              className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer border-0 ring-0 outline-none shadow-none ${
+                              className={`px-3 py-1 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 outline-none shadow-none ${
                                 universalQuestionCount === cnt
                                   ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-none'
                                   : 'bg-white dark:bg-[#21222e] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#2c3245]'
@@ -1099,7 +1099,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                   <button
                     type="button"
                     onClick={addOmrItem}
-                    className="flex items-center gap-1 px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-full text-xs font-bold cursor-pointer transition-all shadow-sm shadow-[#0b57d0]/25 active:scale-95 shrink-0 border-0 ring-0"
+                    className="flex items-center gap-1 px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-full text-xs font-bold cursor-pointer transition-[transform,opacity,background-color,color] shadow-sm shadow-[#0b57d0]/25 active:scale-95 shrink-0 border-0 ring-0"
                     title={`Add new ${universalQuestionCount}-question OMR Sheet`}
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1109,7 +1109,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                   <button
                     type="button"
                     onClick={autoStackVerticallyOnActivePage}
-                    className="flex items-center gap-1 px-4 py-2 bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 rounded-full text-xs font-bold cursor-pointer transition-all shrink-0 border-0 ring-0 shadow-none"
+                    className="flex items-center gap-1 px-4 py-2 bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 rounded-full text-xs font-bold cursor-pointer transition-[transform,opacity,background-color,color] shrink-0 border-0 ring-0 shadow-none"
                     title="Evenly auto-distribute spacing between sheets"
                   >
                     <Layout className="w-3.5 h-3.5" />
@@ -1129,7 +1129,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     type="button"
                     onClick={handleMultiUpPrintAction}
                     disabled={isPrinting || customOmrItems.length === 0}
-                    className="flex items-center gap-1 sm:gap-1.5 px-5 py-2 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] disabled:opacity-50 text-white dark:text-[#041e49] rounded-full text-xs font-bold transition-all active:scale-95 cursor-pointer shadow-sm shadow-[#0b57d0]/25 shrink-0 border-0 ring-0"
+                    className="flex items-center gap-1 sm:gap-1.5 px-5 py-2 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] disabled:opacity-50 text-white dark:text-[#041e49] rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] active:scale-95 cursor-pointer shadow-sm shadow-[#0b57d0]/25 shrink-0 border-0 ring-0"
                     title="Print OMR Sheets"
                   >
                     <Printer className="w-3.5 h-3.5" />
@@ -1162,7 +1162,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                       key={pNum}
                       type="button"
                       onClick={() => setActivePreviewPage(pNum)}
-                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border-0 ring-0 outline-none cursor-pointer shrink-0 shadow-none ${
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] border-0 ring-0 outline-none cursor-pointer shrink-0 shadow-none ${
                         isCurrent
                           ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-none'
                           : 'bg-white dark:bg-[#21222e] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#20222e]'
@@ -1184,7 +1184,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     const newPage = maxPageNumber + 1;
                     setActivePreviewPage(newPage);
                   }}
-                  className="flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#21222e] text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#20222e] transition-all border-0 ring-0 shadow-none outline-none cursor-pointer shrink-0"
+                  className="flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-bold bg-white dark:bg-[#21222e] text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#20222e] transition-[transform,opacity,background-color,color] border-0 ring-0 shadow-none outline-none cursor-pointer shrink-0"
                   title="Create a new A4 page"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1201,7 +1201,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                     maxWidth: '680px',
                     touchAction: draggingItemId ? 'none' : 'auto',
                   }}
-                  className={`bg-white text-slate-900 rounded-none p-0 relative overflow-hidden transition-all duration-300 border border-slate-300 dark:border-zinc-800 shadow-none ring-0 aspect-[210/297] ${
+                  className={`bg-white text-slate-900 rounded-none p-0 relative overflow-hidden transition-[transform,opacity,background-color,color] duration-300 border border-slate-300 dark:border-zinc-800 shadow-none ring-0 aspect-[210/297] ${
                     draggingItemId ? 'touch-none select-none' : ''
                   }`}
                 >
@@ -1221,7 +1221,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                       <button
                         type="button"
                         onClick={addOmrItem}
-                        className="mt-3 px-4 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-xl text-xs font-bold cursor-pointer border-0 shadow-none ring-0 transition-all"
+                        className="mt-3 px-4 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] rounded-xl text-xs font-bold cursor-pointer border-0 shadow-none ring-0 transition-[transform,opacity,background-color,color]"
                       >
                         Add {universalQuestionCount} Qs OMR Sheet to Page {activePreviewPage}
                       </button>
@@ -1287,7 +1287,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                                     e.stopPropagation();
                                     nudgeOmrItem(cItem.id, -2);
                                   }}
-                                  className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-slate-700 active:scale-90 transition-all cursor-pointer border-0 shadow-none ring-0 text-white text-xs"
+                                  className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-slate-700 active:scale-90 transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-none ring-0 text-white text-xs"
                                   title="Nudge Up 2%"
                                 >
                                   ▲
@@ -1301,7 +1301,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                                     e.stopPropagation();
                                     nudgeOmrItem(cItem.id, 2);
                                   }}
-                                  className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-slate-700 active:scale-90 transition-all cursor-pointer border-0 shadow-none ring-0 text-white text-xs"
+                                  className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-slate-700 active:scale-90 transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-none ring-0 text-white text-xs"
                                   title="Nudge Down 2%"
                                 >
                                   ▼
@@ -1318,7 +1318,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                                     e.stopPropagation();
                                     moveOmrToPage(cItem.id, curPage - 1);
                                   }}
-                                  className="px-2 py-0.5 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white text-[10px] font-bold backdrop-blur-xs transition-all cursor-pointer border-0 shadow-none ring-0"
+                                  className="px-2 py-0.5 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white text-[10px] font-bold backdrop-blur-xs transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-none ring-0"
                                   title={`Shift to Page ${curPage - 1}`}
                                 >
                                   &lsaquo; P{curPage - 1}
@@ -1331,7 +1331,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                                   e.stopPropagation();
                                   moveOmrToPage(cItem.id, curPage + 1);
                                 }}
-                                className="px-2 py-0.5 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white text-[10px] font-bold backdrop-blur-xs transition-all cursor-pointer border-0 shadow-none ring-0"
+                                className="px-2 py-0.5 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white text-[10px] font-bold backdrop-blur-xs transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-none ring-0"
                                 title={`Shift to Page ${curPage + 1}`}
                               >
                                 P{curPage + 1} &rsaquo;
@@ -1343,7 +1343,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                                   e.stopPropagation();
                                   removeOmrItem(cItem.id);
                                 }}
-                                className="w-5 h-5 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center transition-all cursor-pointer border-0 shadow-none ring-0"
+                                className="w-5 h-5 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-none ring-0"
                                 title="Remove Sheet"
                               >
                                 <Trash2 className="w-3 h-3" />
@@ -1388,7 +1388,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsScanSearchExpanded(true)}
-                    className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-200 flex items-center justify-center cursor-pointer transition-all border-0 ring-0 shrink-0 shadow-none outline-none"
+                    className="w-8.5 h-8.5 sm:w-9 sm:h-9 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-200 flex items-center justify-center cursor-pointer transition-[transform,opacity,background-color,color] border-0 ring-0 shrink-0 shadow-none outline-none"
                     title="Search tests for scanning"
                   >
                     <Search className="w-4 h-4" />
@@ -1429,7 +1429,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                   <div
                     key={test.id}
                     onClick={() => onLaunchOmrScan && onLaunchOmrScan(test, 'scan')}
-                    className="p-3.5 sm:p-4 rounded-[28px] bg-white dark:bg-[#1e2024] hover:bg-[#f8f9fc] dark:hover:bg-[#25282e] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 border-0 ring-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-md group"
+                    className="p-3.5 sm:p-4 rounded-[28px] bg-white dark:bg-[#1e2024] hover:bg-[#f8f9fc] dark:hover:bg-[#25282e] transition-[transform,opacity,background-color,color] duration-200 cursor-pointer flex flex-col justify-between gap-2.5 border-0 ring-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-md group"
                   >
                     <div className="space-y-0.5 min-w-0">
                       <span className="text-[10.5px] sm:text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] uppercase tracking-wider truncate block">
@@ -1461,7 +1461,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                             e.stopPropagation();
                             setPreviewingPaperTest(test);
                           }}
-                          className="w-8 h-8 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 flex items-center justify-center transition-all cursor-pointer border-0 ring-0 outline-none shrink-0 shadow-none"
+                          className="w-8 h-8 rounded-full bg-[#eaedf3] hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#2c3245] text-slate-700 dark:text-zinc-300 flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 outline-none shrink-0 shadow-none"
                           title="View Question Paper"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -1473,7 +1473,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                             e.stopPropagation();
                             onLaunchOmrScan && onLaunchOmrScan(test, 'scan');
                           }}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-bold transition-all shadow-2xs border-0 ring-0 shrink-0 cursor-pointer"
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] shadow-2xs border-0 ring-0 shrink-0 cursor-pointer"
                           title={`Launch camera scanner for ${test.title}`}
                         >
                           <Camera className="w-3.5 h-3.5" />
@@ -1505,15 +1505,15 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-50 w-screen h-screen flex flex-col bg-[#e5e9f0] dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 overflow-hidden"
+            className="fixed inset-0 z-50 w-screen h-screen flex flex-col bg-white dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 overflow-hidden"
           >
             {/* Clean Top Navigation Bar - Matching main body background without white header & no duplicate X button */}
-            <header className="px-3 sm:px-6 py-3 bg-[#e5e9f0] dark:bg-[#0b0c10] border-0 flex items-center justify-between gap-3 shrink-0 z-20 shadow-none">
+            <header className="px-3 sm:px-6 py-3 bg-white dark:bg-[#0b0c10] border-0 flex items-center justify-between gap-3 shrink-0 z-20 shadow-none">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => setPreviewingPaperTest(null)}
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-slate-900 dark:text-zinc-100 flex items-center justify-center transition-all cursor-pointer border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] active:scale-95 shrink-0"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-slate-900 dark:text-zinc-100 flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] active:scale-95 shrink-0"
                   title="Back to Studio Cards"
                 >
                   <ArrowLeft className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
@@ -1541,7 +1541,7 @@ export const BulkPrintStudio: React.FC<BulkPrintStudioProps> = ({
                       297
                     );
                   }}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] active:scale-95 text-white dark:text-[#041e49] rounded-full text-xs font-bold transition-all cursor-pointer border-0 ring-0 shadow-xs"
+                  className="flex items-center gap-1.5 px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] active:scale-95 text-white dark:text-[#041e49] rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer border-0 ring-0 shadow-xs"
                   title="Print this question paper (A4)"
                 >
                   <Printer className="w-3.5 h-3.5" />

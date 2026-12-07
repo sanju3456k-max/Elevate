@@ -663,7 +663,7 @@ export const GeminiCanvasPanel: React.FC<GeminiCanvasPanelProps> = ({
   return (
     <div className="w-full h-full bg-[#f8fafc] dark:bg-[#12141d] border-l border-[#e5e2db] dark:border-zinc-800/60 flex flex-col overflow-hidden animate-in fade-in duration-200">
       {/* Canvas Top Bar */}
-      <div className="px-4 py-3 bg-[#e5e9f0] dark:bg-[#21222e] border-b border-[#e5e2db] dark:border-zinc-800/60 flex items-center justify-between gap-3 shrink-0">
+      <div className="px-4 py-3 bg-[#f6f8fc] dark:bg-[#21222e] border-b border-[#e5e2db] dark:border-zinc-800/60 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-[#0084ff] text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
             <Sparkles className="w-4.5 h-4.5" />
@@ -1110,7 +1110,7 @@ export const GeminiCanvasPanel: React.FC<GeminiCanvasPanelProps> = ({
       {onSendCanvasCommand && (
         <form
           onSubmit={handleSendPrompt}
-          className="p-3 bg-[#e5e9f0] dark:bg-[#21222e] border-t border-[#e5e2db] dark:border-zinc-800/60 shrink-0 flex items-center gap-2"
+          className="p-3 bg-[#f6f8fc] dark:bg-[#21222e] border-t border-[#e5e2db] dark:border-zinc-800/60 shrink-0 flex items-center gap-2"
         >
           <div className="relative flex-1">
             <input

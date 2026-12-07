@@ -89,7 +89,7 @@ export const Student360Modal: React.FC<Student360ModalProps> = ({
     const targetColor = isDarkMode ? '#0b0c10' : '#ffffff';
     setAppThemeColor(targetColor);
     return () => {
-      const restoreColor = isDarkMode ? '#0b0c10' : '#e5e9f0';
+      const restoreColor = isDarkMode ? '#0b0c10' : '#ffffff';
       setAppThemeColor(restoreColor);
     };
   }, [isOpen, isDarkMode]);

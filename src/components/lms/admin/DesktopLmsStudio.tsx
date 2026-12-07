@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { APP_BRAND } from '../../../config/appBrand';
+import { useLazyList } from '../../../hooks/useLazyList';
 import {
   Layers,
   Folder,
@@ -314,6 +315,16 @@ export const DesktopLmsStudio: React.FC<DesktopLmsStudioProps> = ({
     }
     return batchLectures.filter((l) => l.chapterId === selectedFolderId);
   }, [batchLectures, selectedFolderId]);
+
+  const {
+    visibleItems: visibleFolderLectures,
+    hasMore: hasMoreFolderLectures,
+    sentinelRef: folderLecturesSentinelRef,
+  } = useLazyList(currentFolderLectures, {
+    initialCount: 12,
+    step: 12,
+    resetKey: `${selectedBatchId}:${selectedFolderId || 'root'}:${viewMode}`,
+  });
 
   // Current folder node if nested
   const currentFolder = useMemo(() => {
@@ -1098,8 +1109,9 @@ export const DesktopLmsStudio: React.FC<DesktopLmsStudioProps> = ({
                     </button>
                   </div>
                 ) : viewMode === 'grid' ? (
+                  <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {currentFolderLectures.map((lec) => {
+                    {visibleFolderLectures.map((lec) => {
                       const isInspected = inspectedEntity?.type === 'lecture' && inspectedEntity.id === lec.id;
                       return (
                         <div
@@ -1162,6 +1174,8 @@ export const DesktopLmsStudio: React.FC<DesktopLmsStudioProps> = ({
                       );
                     })}
                   </div>
+                  {hasMoreFolderLectures && <div ref={folderLecturesSentinelRef} className="h-8 w-full" aria-hidden="true" />}
+                  </>
                 ) : (
                   /* Dense Table View for Lectures */
                   <div className="rounded-2xl overflow-hidden bg-[var(--md-sys-color-surface-container)] border border-[var(--md-sys-color-outline-variant)]/20 shadow-xs">
@@ -1176,7 +1190,7 @@ export const DesktopLmsStudio: React.FC<DesktopLmsStudioProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--md-sys-color-outline-variant)]/10 font-medium">
-                        {currentFolderLectures.map((lec) => (
+                        {visibleFolderLectures.map((lec) => (
                           <tr
                             key={lec.id}
                             onClick={() => selectEntity({ type: 'lecture', id: lec.id })}
@@ -1223,6 +1237,7 @@ export const DesktopLmsStudio: React.FC<DesktopLmsStudioProps> = ({
                         ))}
                       </tbody>
                     </table>
+                    {hasMoreFolderLectures && <div ref={folderLecturesSentinelRef} className="h-8 w-full" aria-hidden="true" />}
                   </div>
                 )}
               </div>

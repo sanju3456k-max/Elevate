@@ -214,7 +214,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
     const targetColor = isDark ? '#0c0e12' : '#ffffff';
     setAppThemeColor(targetColor);
     return () => {
-      const restoreColor = isDark ? '#0b0c10' : '#e5e9f0';
+      const restoreColor = isDark ? '#0b0c10' : '#ffffff';
       setAppThemeColor(restoreColor);
     };
   }, [isOpen]);

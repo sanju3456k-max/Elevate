@@ -623,7 +623,10 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   });
 
   // Test Code Text State (.txt sequential format)
+  // Defer synchronous serialization for large tests (>15 questions) so Studio shell paints in <16ms
+  const shouldDeferInitialFormat = Boolean(initialTest?.questions && initialTest.questions.length > 15);
   const [jsonText, setJsonText] = useState<string>(() => {
+    if (shouldDeferInitialFormat) return '';
     const rawQuestions = initialTest?.questions && initialTest.questions.length > 0 ? initialTest.questions : DEFAULT_QUESTIONS;
     const initialTime = initialTest?.time ?? initialTest?.timeLimitMinutes ?? 15;
     const initialTitle = initialTest?.title || 'Untitled Assessment';
@@ -635,6 +638,33 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       questions: rawQuestions,
     });
   });
+
+  useEffect(() => {
+    if (!shouldDeferInitialFormat) return;
+    let cancelled = false;
+    const rafId = requestAnimationFrame(() => {
+      setTimeout(() => {
+        if (cancelled) return;
+        const rawQuestions = initialTest?.questions && initialTest.questions.length > 0 ? initialTest.questions : DEFAULT_QUESTIONS;
+        const initialTime = initialTest?.time ?? initialTest?.timeLimitMinutes ?? 15;
+        const initialTitle = initialTest?.title || 'Untitled Assessment';
+        const initialTopic = (initialTest?.topic as MathTopic) || 'General Mathematics';
+        const formatted = formatTestToText({
+          title: initialTitle,
+          topic: initialTopic,
+          timeLimitMinutes: initialTime,
+          questions: rawQuestions,
+        });
+        if (!cancelled) {
+          setJsonText(formatted);
+        }
+      }, 0);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
+  }, [shouldDeferInitialFormat, initialTest]);
 
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [copiedQuestionCode, setCopiedQuestionCode] = useState<boolean>(false);
@@ -728,6 +758,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
   // Split view resizer state
   const [leftWidthPercent, setLeftWidthPercent] = useState<number>(50);
+  const [isResizingActive, setIsResizingActive] = useState<boolean>(false);
   const isResizing = useRef<boolean>(false);
 
   // Zoom Level
@@ -878,7 +909,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         const isDark = document.documentElement.classList.contains('dark');
         const targetHeaderColor = isPromptDialogOpen
           ? (isDark ? '#0b0c10' : '#ffffff')
-          : (isDark ? '#0b0c10' : '#e5e9f0');
+          : (isDark ? '#0b0c10' : '#ffffff');
         setAppThemeColor(targetHeaderColor);
         syncNativeStatusBarTheme(isDark);
       } catch {
@@ -2696,27 +2727,95 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     }
   };
 
-  const handleMouseDownResize = (e: React.MouseEvent) => {
-    e.preventDefault();
+  const handleStartResize = (e: React.PointerEvent | React.MouseEvent | React.TouchEvent) => {
+    if (isResizing.current) return;
+    if ('button' in e && typeof e.button === 'number' && e.button !== 0 && !('touches' in e)) {
+      return;
+    }
+    try {
+      e.preventDefault();
+    } catch {
+      // Passive touchstart cannot call preventDefault; touchAction: 'none' handles scroll suppression
+    }
+    e.stopPropagation();
+
     isResizing.current = true;
-    const handleMouseMove = (moveEvent: MouseEvent) => {
+    setIsResizingActive(true);
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+
+    let activePointerId: number | null = null;
+    if ('pointerId' in e && typeof e.pointerId === 'number') {
+      activePointerId = e.pointerId;
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable
+      }
+    }
+
+    const updateWidthFromClientX = (clientX: number) => {
       if (!isResizing.current) return;
       const container = document.getElementById('split-editor-container');
       if (!container) return;
       const rect = container.getBoundingClientRect();
-      const x = moveEvent.clientX - rect.left;
+      if (rect.width <= 0) return;
+      const x = clientX - rect.left;
       const percent = (x / rect.width) * 100;
-      if (percent >= 25 && percent <= 75) {
-        setLeftWidthPercent(percent);
+      const clamped = Math.max(25, Math.min(75, percent));
+      setLeftWidthPercent(clamped);
+    };
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      if (!isResizing.current) return;
+      if (activePointerId !== null && moveEvent.pointerId !== activePointerId) return;
+      try {
+        moveEvent.preventDefault();
+      } catch {
+        // Ignore
       }
+      updateWidthFromClientX(moveEvent.clientX);
     };
-    const handleMouseUp = () => {
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      if (!isResizing.current) return;
+      updateWidthFromClientX(moveEvent.clientX);
+    };
+
+    const handleTouchMove = (moveEvent: TouchEvent) => {
+      if (!isResizing.current || moveEvent.touches.length === 0) return;
+      try {
+        moveEvent.preventDefault();
+      } catch {
+        // Ignore
+      }
+      updateWidthFromClientX(moveEvent.touches[0].clientX);
+    };
+
+    const handleEnd = () => {
+      if (!isResizing.current) return;
       isResizing.current = false;
+      setIsResizingActive(false);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handleEnd);
+      window.removeEventListener('pointercancel', handleEnd);
       window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('mouseup', handleEnd);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleEnd);
+      window.removeEventListener('touchcancel', handleEnd);
     };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: false });
+    window.addEventListener('pointerup', handleEnd);
+    window.addEventListener('pointercancel', handleEnd);
     window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('mouseup', handleEnd);
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleEnd);
+    window.addEventListener('touchcancel', handleEnd);
   };
 
   const handleCreateNewBlankTest = () => {
@@ -2803,7 +2902,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
 
   return (
     <div 
-      className={`fixed inset-0 bg-[#e5e9f0] dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 h-[100dvh] max-h-screen px-2 sm:px-4 md:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] pb-[calc(max(0.5rem,env(safe-area-inset-bottom,0px))+0.25rem)] overflow-hidden flex flex-col z-40 font-sans transition-colors ${
+      className={`fixed inset-0 bg-white dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 h-[100dvh] max-h-screen px-2 sm:px-4 md:px-6 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] pb-[calc(max(0.5rem,env(safe-area-inset-bottom,0px))+0.25rem)] overflow-hidden flex flex-col z-40 font-sans transition-colors ${
         isDraggingImport ? 'ring-4 ring-[#0b57d0] ring-inset bg-blue-50/40 dark:bg-blue-950/20' : ''
       }`}
       onDragOver={handleImportDragOver}
@@ -2869,7 +2968,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 onClick={() => {
                   setLayoutMode('split');
                 }}
-                className={`hidden lg:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full transition-all cursor-pointer ${
+                className={`hidden lg:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer ${
                   isDesktop && layoutMode === 'split'
                     ? 'bg-[#0b57d0] text-white shadow-2xs font-bold' 
                     : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] font-bold'
@@ -2888,7 +2987,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                     setMobileTab('canvas');
                   }
                 }}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer ${
                   (isDesktop ? layoutMode === 'canvas' : mobileTab === 'canvas')
                     ? 'bg-[#0b57d0] text-white shadow-2xs font-bold' 
                     : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] font-bold'
@@ -2907,7 +3006,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                     setMobileTab('editor');
                   }
                 }}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer ${
                   (isDesktop ? layoutMode === 'editor' : mobileTab === 'editor')
                     ? 'bg-[#0b57d0] text-white shadow-2xs font-bold' 
                     : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] font-bold'
@@ -2933,7 +3032,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 onOpenCustomPanel();
               }
             }}
-            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 whitespace-nowrap"
             title="Open Custom Test Generator"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
@@ -2951,7 +3050,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 setTimeout(() => aiPromptInputRef.current?.focus(), 150);
               }
             }}
-            className={`w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
+            className={`w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 whitespace-nowrap ${
               isAiPromptOpen
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff]'
                 : 'hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3]'
@@ -2967,7 +3066,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             type="button"
             id="test-editor-action-copy-ai-prompt-btn"
             onClick={() => setIsPromptDialogOpen(true)}
-            className={`w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
+            className={`w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 whitespace-nowrap ${
               isPromptDialogOpen
                 ? 'bg-[#d3e3fd] text-[#041e49] dark:bg-[#004a77] dark:text-[#c2e7ff]'
                 : 'hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3]'
@@ -2983,7 +3082,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             type="button"
             id="test-editor-action-export-json-btn"
             onClick={() => handleExportCurrentTest('txt')}
-            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 whitespace-nowrap"
             title="Export current test as plain text (.txt) file"
           >
             <Download className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
@@ -2998,7 +3097,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             onDragOver={handleImportDragOver}
             onDragLeave={handleImportDragLeave}
             onDrop={handleImportDrop}
-            className={`w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
+            className={`w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 whitespace-nowrap ${
               isDraggingImport ? 'ring-2 ring-[#0b57d0] bg-blue-50 dark:bg-blue-950/40' : ''
             }`}
             title="Import JSON assessment file (Click or Drag & Drop)"
@@ -3012,7 +3111,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             type="button"
             id="test-editor-action-create-new-test-btn"
             onClick={handleLoadSampleJsonInEditor}
-            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 whitespace-nowrap"
             title="Load New Test Template in Editor"
           >
             <Plus className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
@@ -3024,7 +3123,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             type="button"
             id="test-editor-action-test-history-btn"
             onClick={handleOpenHistoryDrawer}
-            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap sm:ml-auto"
+            className="w-full sm:w-auto flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-full hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 whitespace-nowrap sm:ml-auto"
             title="Open Test History and Saved Assessments"
           >
             <History className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
@@ -3193,7 +3292,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             type="button"
             id="test-editor-strip-save-btn"
             onClick={handleRequestSave}
-            className="flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 text-white text-xs font-bold rounded-full transition-all cursor-pointer shrink-0 shadow-2xs"
+            className="flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 text-white text-xs font-bold rounded-full transition-[transform,opacity,background-color,color] cursor-pointer shrink-0 shadow-2xs"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Save</span>
@@ -3205,7 +3304,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               type="button"
               id="test-editor-actions-menu-btn"
               onClick={() => setIsActionsMenuOpen(!isActionsMenuOpen)}
-              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[#1d283a] dark:text-zinc-200 bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] active:scale-95 cursor-pointer transition-all ${
+              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[#1d283a] dark:text-zinc-200 bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] active:scale-95 cursor-pointer transition-[transform,opacity,background-color,color] ${
                 isActionsMenuOpen ? 'ring-2 ring-[#0b57d0] text-[#0b57d0] dark:text-[#a8c7fa]' : ''
               }`}
               title="More Options"
@@ -3377,7 +3476,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         {/* LEFT COLUMN / MOBILE CANVAS PREVIEW */}
         {((isDesktop && layoutMode !== 'editor') || (!isDesktop && mobileTab === 'canvas')) && (
           <div 
-            className={`flex flex-col justify-between overflow-hidden transition-all min-w-0 relative p-3 sm:p-4 lg:p-5 ${
+            className={`flex flex-col justify-between overflow-hidden ${isResizingActive ? '' : 'transition-[transform,opacity,background-color,color] '}min-w-0 relative p-3 sm:p-4 lg:p-5 ${
               isDesktop && layoutMode === 'split'
                 ? 'h-full shrink-0 bg-transparent'
                 : 'w-full flex-1 h-full bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -3432,7 +3531,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                                 setQuestionCodeDraft(formatQuestionToText(questions[idx], idx));
                               }
                             }}
-                            className={`h-8 rounded-xl font-bold text-xs flex items-center justify-center transition-all cursor-pointer relative ${
+                            className={`h-8 rounded-xl font-bold text-xs flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer relative ${
                               currentQIndex === idx 
                                 ? 'bg-[#0b57d0] text-white' 
                                 : (qItem as any)?._hasSyntaxError
@@ -3461,7 +3560,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                       }
                       setCardMode('rendered');
                     }}
-                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold transition-[transform,opacity,background-color,color] cursor-pointer flex items-center gap-1 ${
                       cardMode === 'rendered'
                         ? 'bg-[#0b57d0] text-white shadow-2xs'
                         : 'text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
@@ -3481,7 +3580,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                       }
                       setCardMode('paper');
                     }}
-                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold transition-[transform,opacity,background-color,color] cursor-pointer flex items-center gap-1 ${
                       cardMode === 'paper'
                         ? 'bg-[#0b57d0] text-white shadow-2xs'
                         : 'text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
@@ -3501,7 +3600,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                       }
                       setCardMode('code');
                     }}
-                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-bold transition-[transform,opacity,background-color,color] cursor-pointer flex items-center gap-1 ${
                       cardMode === 'code'
                         ? 'bg-[#0b57d0] text-white shadow-2xs'
                         : 'text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
@@ -3650,7 +3749,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleOpenQuestionDiagram(undefined, (currentQuestion.imageUrl || (currentQuestion as any).paperLayout?.imageUrl) ? true : false)}
-                          className="text-xs px-3.5 py-1.5 rounded-full bg-[#d3e3fd]/60 hover:bg-[#d3e3fd] dark:bg-[#004a77]/50 dark:hover:bg-[#004a77]/80 text-[#0b57d0] dark:text-[#c2e7ff] border-0 ring-0 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer font-bold"
+                          className="text-xs px-3.5 py-1.5 rounded-full bg-[#d3e3fd]/60 hover:bg-[#d3e3fd] dark:bg-[#004a77]/50 dark:hover:bg-[#004a77]/80 text-[#0b57d0] dark:text-[#c2e7ff] border-0 ring-0 shadow-xs flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer font-bold"
                         >
                           <ImageIcon className="w-3.5 h-3.5" />
                           <span>
@@ -3674,7 +3773,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                             <div key={optIdx} className="space-y-2">
                               <div
                                 onClick={() => handleSelectCorrectOption(optIdx)}
-                                className={`w-full max-w-full box-border text-left px-3.5 py-2.5 sm:px-4 sm:py-3 min-h-[44px] rounded-[20px] transition-all duration-100 active:scale-[0.99] flex items-start gap-2.5 sm:gap-3 cursor-pointer select-none ${
+                                className={`w-full max-w-full box-border text-left px-3.5 py-2.5 sm:px-4 sm:py-3 min-h-[44px] rounded-[20px] transition-[transform,opacity,background-color,color] duration-100 active:scale-[0.99] flex items-start gap-2.5 sm:gap-3 cursor-pointer select-none ${
                                   isCorrect 
                                     ? 'bg-[#d3e3fd]/60 dark:bg-[#004a77]/50 text-[#041e49] dark:text-[#c2e7ff] font-bold ring-2 ring-[#0b57d0] dark:ring-[#a8c7fa] shadow-xs' 
                                     : 'bg-white dark:bg-[#1e2024] text-[#1f1f1f] dark:text-[#e3e3e3] font-medium ring-1 ring-[#0b57d0]/25 dark:ring-[#a8c7fa]/30 hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] shadow-xs'
@@ -3769,7 +3868,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenExplanationDiagram(undefined, currentQuestion.explanationImageUrl ? true : false)}
-                            className="text-xs px-2.5 py-1 rounded-full bg-[#d3e3fd]/60 hover:bg-[#d3e3fd] dark:bg-[#004a77]/40 text-[#0b57d0] dark:text-[#c2e7ff] border border-dashed border-[#0b57d0]/30 flex items-center gap-1 transition-all cursor-pointer font-bold"
+                            className="text-xs px-2.5 py-1 rounded-full bg-[#d3e3fd]/60 hover:bg-[#d3e3fd] dark:bg-[#004a77]/40 text-[#0b57d0] dark:text-[#c2e7ff] border border-dashed border-[#0b57d0]/30 flex items-center gap-1 transition-[transform,opacity,background-color,color] cursor-pointer font-bold"
                             title="Attach a step-by-step diagram or visual proof to this explanation"
                           >
                             <ImageIcon className="w-3 h-3" />
@@ -3944,7 +4043,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                           const ok = handleUpdateQuestionCode();
                           if (ok) setCardMode('rendered');
                         }}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-2xs transition-all cursor-pointer h-7"
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-2xs transition-[transform,opacity,background-color,color] cursor-pointer h-7"
                         title="Apply changes and switch to Card view"
                       >
                         <Check className="w-3 h-3" />
@@ -4096,7 +4195,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                   }
                 }}
                 disabled={currentQIndex === 0}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-100 hover:bg-[#dedcd6] dark:bg-[#222634] dark:hover:bg-[#282a39] text-[#1d283a] dark:text-zinc-100 disabled:opacity-30 text-xs sm:text-sm font-bold cursor-pointer transition-all active:scale-95 min-h-[38px]"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-slate-100 hover:bg-[#dedcd6] dark:bg-[#222634] dark:hover:bg-[#282a39] text-[#1d283a] dark:text-zinc-100 disabled:opacity-30 text-xs sm:text-sm font-bold cursor-pointer transition-[transform,opacity,background-color,color] active:scale-95 min-h-[38px]"
                 title="Go to previous question"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
@@ -4111,7 +4210,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                   id="test-editor-delete-question-btn"
                   onClick={handleDeleteCurrentQuestion}
                   disabled={questions.length <= 1}
-                  className="p-2.5 rounded-full bg-transparent hover:bg-rose-50 dark:hover:bg-rose-950/80 text-rose-600 dark:text-rose-400 disabled:opacity-30 text-xs font-bold transition-all active:scale-95 cursor-pointer"
+                  className="p-2.5 rounded-full bg-transparent hover:bg-rose-50 dark:hover:bg-rose-950/80 text-rose-600 dark:text-rose-400 disabled:opacity-30 text-xs font-bold transition-[transform,opacity,background-color,color] active:scale-95 cursor-pointer"
                   title={questions.length <= 1 ? 'Assessment must have at least 1 question' : 'Delete current question'}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -4133,7 +4232,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                   }
                 }}
                 disabled={currentQIndex >= questions.length - 1}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-30 text-white text-xs sm:text-sm font-bold cursor-pointer transition-all active:scale-95 shadow-2xs min-h-[38px]"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] disabled:opacity-30 text-white text-xs sm:text-sm font-bold cursor-pointer transition-[transform,opacity,background-color,color] active:scale-95 shadow-2xs min-h-[38px]"
                 title="Go to next question"
               >
                 <span>Next</span>
@@ -4146,13 +4245,32 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         {/* RESIZABLE DIVIDER HANDLE */}
         {isDesktop && layoutMode === 'split' && (
           <div
-            onMouseDown={handleMouseDownResize}
-            className="relative flex w-4 h-full items-center justify-center cursor-col-resize group shrink-0 select-none"
+            onPointerDown={handleStartResize}
+            onMouseDown={handleStartResize}
+            onTouchStart={handleStartResize}
+            style={{ touchAction: 'none' }}
+            className={`relative z-30 flex w-4 h-full items-center justify-center cursor-col-resize group shrink-0 select-none ${
+              isResizingActive ? 'bg-[#0b57d0]/10 dark:bg-[#a8c7fa]/10' : ''
+            }`}
             title="Drag to resize columns"
           >
-            <div className="w-px h-[calc(100%-24px)] bg-slate-200/80 dark:bg-zinc-800/80 group-hover:bg-[#0b57d0]/50 transition-colors" />
-            <div className="absolute flex items-center justify-center w-4 h-12 rounded-full bg-white dark:bg-[#1e2024] group-hover:bg-[#edf2f9] dark:group-hover:bg-[#282a30] transition-colors">
-              <GripVertical className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa]" />
+            {/* Expanded invisible touch hit-area for tablet fingers/styli */}
+            <div aria-hidden="true" className="absolute inset-y-0 -left-2 -right-2 z-30" style={{ touchAction: 'none' }} />
+            <div className={`w-px h-[calc(100%-24px)] transition-colors ${
+              isResizingActive
+                ? 'bg-[#0b57d0] dark:bg-[#a8c7fa]'
+                : 'bg-slate-200/80 dark:bg-zinc-800/80 group-hover:bg-[#0b57d0]/50'
+            }`} />
+            <div className={`absolute flex items-center justify-center w-4 h-12 rounded-full transition-colors ${
+              isResizingActive
+                ? 'bg-[#edf2f9] dark:bg-[#282a30]'
+                : 'bg-white dark:bg-[#1e2024] group-hover:bg-[#edf2f9] dark:group-hover:bg-[#282a30]'
+            }`}>
+              <GripVertical className={`w-3.5 h-3.5 ${
+                isResizingActive
+                  ? 'text-[#0b57d0] dark:text-[#a8c7fa]'
+                  : 'text-slate-400 group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa]'
+              }`} />
             </div>
           </div>
         )}
@@ -4160,7 +4278,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         {/* RIGHT COLUMN / MOBILE EDITOR VIEW */}
         {((isDesktop && layoutMode !== 'canvas') || (!isDesktop && mobileTab === 'editor')) && (
           <div 
-            className={`flex flex-col justify-between overflow-hidden transition-all min-w-0 p-3 sm:p-4 lg:p-5 ${
+            className={`flex flex-col justify-between overflow-hidden ${isResizingActive ? '' : 'transition-[transform,opacity,background-color,color] '}min-w-0 p-3 sm:p-4 lg:p-5 ${
               isDesktop && layoutMode === 'split'
                 ? 'h-full shrink-0 bg-transparent'
                 : 'w-full flex-1 h-full bg-white dark:bg-[#1e2024] rounded-[24px] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
@@ -4442,7 +4560,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               <button
                 type="submit"
                 disabled={!aiPromptText.trim() || isAiLoading}
-                className="px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-white text-xs sm:text-sm font-bold rounded-full border-0 outline-none ring-0 shadow-none focus:ring-0 transition-all cursor-pointer shrink-0"
+                className="px-4 py-2 bg-[#0b57d0] hover:bg-[#0842a0] active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-white text-xs sm:text-sm font-bold rounded-full border-0 outline-none ring-0 shadow-none focus:ring-0 transition-[transform,opacity,background-color,color] cursor-pointer shrink-0"
               >
                 {isAiLoading ? (
                   <div className="flex items-center gap-1.5">
@@ -4510,11 +4628,11 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             exit={{ opacity: 0, transform: 'scale3d(0.99, 0.99, 1)' }}
             transition={{ duration: 0.12, ease: [0.0, 0.0, 0.2, 1.0] }}
             style={gpuAcceleratedStyle}
-            className="fixed inset-0 z-50 bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] w-full h-full flex flex-col overflow-hidden font-sans" 
+            className="fixed inset-0 z-50 bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] w-full h-full flex flex-col overflow-hidden font-sans" 
             onClick={(e) => e.stopPropagation()}
           >
-              {/* Full-View Header (Matching App Header Background #e5e9f0 / #0b0c10 with Safe-Area Inset) */}
-              <div className="px-4 py-2.5 sm:px-6 sm:py-3 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] border-0 flex items-center justify-between gap-4 bg-[#e5e9f0] dark:bg-[#0b0c10] shrink-0 transition-colors duration-200">
+              {/* Full-View Header (Matching App Header Background #ffffff / #0b0c10 with Safe-Area Inset) */}
+              <div className="px-4 py-2.5 sm:px-6 sm:py-3 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.45rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] border-0 flex items-center justify-between gap-4 bg-white dark:bg-[#0b0c10] shrink-0 transition-colors duration-200">
                 <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
                   <button
                     type="button"
@@ -4538,7 +4656,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               </div>
 
             {/* Compact Top Metrics Row & Search Icon Button (Plain Background, No Lines) */}
-            <div className="px-4 sm:px-6 py-2.5 bg-[#e5e9f0] dark:bg-[#0b0c10] border-0 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 sm:px-6 py-2.5 bg-white dark:bg-[#0b0c10] border-0 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar shrink min-w-0 pr-1">
                 <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#1e2024] border-0 ring-0 outline-none text-xs font-bold text-[#1f1f1f] dark:text-[#e3e3e3] shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] shrink-0 whitespace-nowrap">
                   <BookOpen className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
@@ -4592,7 +4710,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                       setIsHistorySearchOpen(true);
                       setTimeout(() => historySearchInputRef.current?.focus(), 50);
                     }}
-                    className="w-8 h-8 rounded-full bg-white dark:bg-[#1e2024] border-0 ring-0 outline-none hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-all cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] shrink-0 active:scale-95"
+                    className="w-8 h-8 rounded-full bg-white dark:bg-[#1e2024] border-0 ring-0 outline-none hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] shrink-0 active:scale-95"
                     title="Search history"
                   >
                     <Search className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa]" />
@@ -4602,14 +4720,14 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             </div>
 
             {/* Next Row: Small Topic Dropdown (Left) & Sort Pills Shifted Rightwards (Plain Background, No Lines) */}
-            <div className="px-3 sm:px-6 py-2 border-0 bg-[#e5e9f0] dark:bg-[#0b0c10] shrink-0 overflow-visible relative z-30">
+            <div className="px-3 sm:px-6 py-2 border-0 bg-white dark:bg-[#0b0c10] shrink-0 overflow-visible relative z-30">
               <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 w-full">
                 {/* Custom Topic Filter Dropdown */}
                 <div className="relative shrink-0" ref={historyTopicDropdownRef}>
                   <button
                     type="button"
                     onClick={() => setIsHistoryTopicDropdownOpen(!isHistoryTopicDropdownOpen)}
-                    className="h-8 flex items-center gap-1.5 bg-white dark:bg-[#1e2024] border-0 ring-0 outline-none hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] px-3 rounded-full transition-all cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] active:scale-95"
+                    className="h-8 flex items-center gap-1.5 bg-white dark:bg-[#1e2024] border-0 ring-0 outline-none hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] px-3 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] active:scale-95"
                     title="Filter assessments by topic"
                   >
                     <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
@@ -4683,7 +4801,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => setHistorySortBy('recent')}
-                    className={`h-6 px-2 sm:px-3 rounded-full flex items-center justify-center transition-all cursor-pointer text-[11px] sm:text-xs font-bold ${
+                    className={`h-6 px-2 sm:px-3 rounded-full flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer text-[11px] sm:text-xs font-bold ${
                       historySortBy === 'recent' ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] shadow-xs' : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
                     }`}
                   >
@@ -4692,7 +4810,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => setHistorySortBy('title')}
-                    className={`h-6 px-2 sm:px-3 rounded-full flex items-center justify-center transition-all cursor-pointer text-[11px] sm:text-xs font-bold ${
+                    className={`h-6 px-2 sm:px-3 rounded-full flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer text-[11px] sm:text-xs font-bold ${
                       historySortBy === 'title' ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] shadow-xs' : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
                     }`}
                   >
@@ -4701,7 +4819,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => setHistorySortBy('questions')}
-                    className={`h-6 px-2 sm:px-3 rounded-full flex items-center justify-center transition-all cursor-pointer text-[11px] sm:text-xs font-bold ${
+                    className={`h-6 px-2 sm:px-3 rounded-full flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer text-[11px] sm:text-xs font-bold ${
                       historySortBy === 'questions' ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49] shadow-xs' : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30]'
                     }`}
                   >
@@ -4712,7 +4830,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             </div>
 
             {/* Assessment Cards Grid Container (Matching Main Body Color) */}
-            <div className="p-4 sm:p-6 pb-28 sm:pb-36 overflow-y-auto flex-1 bg-[#e5e9f0] dark:bg-[#0b0c10] overscroll-contain select-text [scrollbar-width:thin]">
+            <div className="p-4 sm:p-6 pb-28 sm:pb-36 overflow-y-auto flex-1 bg-white dark:bg-[#0b0c10] overscroll-contain select-text [scrollbar-width:thin]">
               {filteredAllTests.length === 0 ? (
                 <div className="py-16 px-4 text-center space-y-3">
                   <div className="w-14 h-14 rounded-full bg-blue-50 dark:bg-blue-950/60 text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center mx-auto border border-blue-500/20 shadow-xs">
@@ -4735,7 +4853,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                         setHistorySearchQuery('');
                         setHistoryTopicFilter('all');
                       }}
-                      className="mt-2 px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"
+                      className="mt-2 px-5 py-2 rounded-full bg-[#0b57d0] hover:bg-[#0842a0] dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] text-white dark:text-[#041e49] text-xs font-bold transition-[transform,opacity,background-color,color] cursor-pointer shadow-2xs active:scale-95"
                     >
                       Reset Search & Filters
                     </button>
@@ -4755,7 +4873,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                       <div 
                         key={t.id} 
                         onClick={() => handleLoadPreviousTest(t)}
-                        className={`p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-all duration-200 relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-2.5 ${
+                        className={`p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.12)] dark:hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)] transition-[transform,opacity,background-color,color] duration-200 relative overflow-hidden cursor-pointer group flex flex-col justify-between gap-2.5 ${
                           isCurrent ? 'ring-2 ring-[#0b57d0] dark:ring-[#a8c7fa]' : ''
                         }`}
                       >
@@ -4806,7 +4924,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                                 e.stopPropagation();
                                 handleShareTest(t);
                               }}
-                              className="w-7 h-7 rounded-full bg-[#f0f4f9] hover:bg-[#e2e7f0] dark:bg-[#282a30] dark:hover:bg-[#34374a] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center transition-all cursor-pointer border-0 active:scale-95"
+                              className="w-7 h-7 rounded-full bg-[#f0f4f9] hover:bg-[#e2e7f0] dark:bg-[#282a30] dark:hover:bg-[#34374a] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 active:scale-95"
                               title="Share test link"
                             >
                               {copiedShareTestId === t.id ? (
@@ -4823,7 +4941,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                                   e.stopPropagation();
                                   onExportJson(t, 'txt');
                                 }}
-                                className="w-7 h-7 rounded-full bg-[#f0f4f9] hover:bg-[#e2e7f0] dark:bg-[#282a30] dark:hover:bg-[#34374a] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center transition-all cursor-pointer border-0 active:scale-95"
+                                className="w-7 h-7 rounded-full bg-[#f0f4f9] hover:bg-[#e2e7f0] dark:bg-[#282a30] dark:hover:bg-[#34374a] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 active:scale-95"
                                 title="Export this test (.txt)"
                               >
                                 <Download className="w-3.5 h-3.5" />
@@ -4836,7 +4954,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                                 e.stopPropagation();
                                 setTestToDeleteId(t.id);
                               }}
-                              className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 flex items-center justify-center transition-all cursor-pointer border-0 active:scale-95"
+                              className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 flex items-center justify-center transition-[transform,opacity,background-color,color] cursor-pointer border-0 active:scale-95"
                               title="Delete test"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -4913,7 +5031,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                 <button
                   type="button"
                   onClick={handleConfirmSave}
-                  className="flex-1 py-2.5 text-xs font-bold text-white bg-[#0b57d0] hover:bg-[#0842a0] rounded-full shadow-md cursor-pointer transition-all"
+                  className="flex-1 py-2.5 text-xs font-bold text-white bg-[#0b57d0] hover:bg-[#0842a0] rounded-full shadow-md cursor-pointer transition-[transform,opacity,background-color,color]"
                 >
                   Yes, Save Now
                 </button>
@@ -5128,7 +5246,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                         key={tab.id}
                         type="button"
                         onClick={() => setPromptVariant(tab.id)}
-                        className={`px-2.5 py-2 rounded-full text-[11.5px] sm:text-xs font-bold border-0 ring-0 outline-none focus:outline-none focus:ring-0 transition-all cursor-pointer truncate ${
+                        className={`px-2.5 py-2 rounded-full text-[11.5px] sm:text-xs font-bold border-0 ring-0 outline-none focus:outline-none focus:ring-0 transition-[transform,opacity,background-color,color] cursor-pointer truncate ${
                           active
                             ? 'bg-[#0b57d0] text-white dark:bg-[#a8c7fa] dark:text-[#041e49] shadow-2xs'
                             : 'bg-transparent text-slate-600 dark:text-zinc-300 hover:text-[#1f1f1f] dark:hover:text-white'
@@ -5191,7 +5309,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                     type="button"
                     id="test-editor-modal-copy-prompt-btn"
                     onClick={handleCopyCanonicalAiPrompt}
-                    className={`flex items-center gap-1.5 px-5 py-2.5 md:py-2 text-xs font-bold rounded-full border-0 ring-0 outline-none cursor-pointer transition-all active:scale-95 shadow-2xs ${
+                    className={`flex items-center gap-1.5 px-5 py-2.5 md:py-2 text-xs font-bold rounded-full border-0 ring-0 outline-none cursor-pointer transition-[transform,opacity,background-color,color] active:scale-95 shadow-2xs ${
                       copiedMasterPrompt
                         ? 'bg-emerald-600 text-white'
                         : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white dark:bg-[#a8c7fa] dark:hover:bg-[#d3e3fd] dark:text-[#041e49]'
@@ -5272,7 +5390,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
             <button
               type="button"
               onClick={() => setIsDockExpanded(!isDockExpanded)}
-              className={`w-9 h-9 rounded-full transition-all cursor-pointer flex items-center justify-center border-0 ring-0 outline-none shadow-none ${
+              className={`w-9 h-9 rounded-full transition-[transform,opacity,background-color,color] cursor-pointer flex items-center justify-center border-0 ring-0 outline-none shadow-none ${
                 isDockExpanded
                   ? 'bg-[#0b57d0] dark:bg-[#a8c7fa] text-white dark:text-[#041e49]'
                   : 'bg-slate-100 hover:bg-slate-200 dark:bg-[#222634] dark:hover:bg-[#282a39] text-slate-700 dark:text-zinc-200'

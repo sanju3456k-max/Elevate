@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
   Share2,
@@ -127,7 +127,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
   useEffect(() => {
     if (!test) return;
     const isDark = document.documentElement.classList.contains('dark');
-    const targetColor = isDark ? '#0b0c10' : '#e5e9f0';
+    const targetColor = isDark ? '#0b0c10' : '#ffffff';
     setAppThemeColor(targetColor);
   }, [test]);
 
@@ -269,7 +269,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
     return (
       <div
         key={label}
-        className="p-4 sm:p-5 rounded-[28px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] space-y-3 transition-all flex flex-col justify-between"
+        className="p-4 sm:p-5 rounded-[28px] bg-[#f6f8fc] dark:bg-[#16181d] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none space-y-3 transition-all flex flex-col justify-between"
       >
         <div className="space-y-2.5">
           {/* Row 1: Attempt Label & Mode Tag */}
@@ -420,25 +420,14 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
   };
 
   const modalContent = (
-    <AnimatePresence>
-      <motion.div
-        variants={studioBackdropVariants}
-        initial="initial"
-        animate="animate"
-        exit="exit"
-        style={gpuAcceleratedStyle}
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex flex-col p-0 cursor-default"
-        onClick={handleModalClose}
+    <div
+      className="m3-backdrop-enter fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex flex-col p-0 cursor-default"
+      onClick={handleModalClose}
+    >
+      <div
+        className="m3-modal-enter bg-white dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] w-full h-full max-w-none max-h-none rounded-none flex flex-col shadow-none overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
       >
-        <motion.div
-          variants={studioModalVariants}
-          initial="initial"
-          animate="animate"
-          exit="exit"
-          style={gpuAcceleratedStyle}
-          className="bg-[#e5e9f0] dark:bg-[#0b0c10] text-[#1f1f1f] dark:text-[#e3e3e3] w-full h-full max-w-none max-h-none rounded-none flex flex-col shadow-none overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
           {/* Header Bar */}
           <div className="px-4 sm:px-6 md:px-8 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)] pb-2.5 flex items-center justify-between gap-4 bg-transparent border-0 shadow-none shrink-0">
             <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
@@ -499,7 +488,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
           {/* Full-View Scrollable Content */}
           <div className="p-3.5 sm:p-6 space-y-4 overflow-y-auto flex-1 max-w-7xl mx-auto w-full">
             {/* Overview Tiles Card */}
-            <div className="p-3.5 sm:p-4 rounded-[24px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all duration-200">
+            <div className="p-3.5 sm:p-4 rounded-[24px] bg-[#f6f8fc] dark:bg-[#16181d] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none transition-all duration-200">
               <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
                 {/* Questions */}
                 <div className="p-3 sm:p-4 rounded-[20px] sm:rounded-[22px] bg-transparent flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50/50 dark:hover:bg-white/[0.02]">
@@ -546,7 +535,7 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
               </div>
 
               {!first && !last && testAttempts.length === 0 ? (
-                <div className="p-6 sm:p-8 rounded-[28px] bg-white dark:bg-[#1e2024] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] text-center space-y-2.5">
+                <div className="p-6 sm:p-8 rounded-[28px] bg-[#f6f8fc] dark:bg-[#16181d] border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none text-center space-y-2.5">
                   <div className="w-12 h-12 rounded-full bg-[#f0f4f9] dark:bg-[#282a30] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center mx-auto border-0">
                     <BookOpen className="w-5 h-5 stroke-[2.2]" />
                   </div>
@@ -586,8 +575,10 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
                     try {
                       await onStartOmrTest(prefetchedTest || test);
                     } finally {
-                      setLaunchingMode(null);
-                      onClose();
+                      requestAnimationFrame(() => {
+                        setLaunchingMode(null);
+                        onClose();
+                      });
                     }
                   }}
                   className={`${APP_STYLES.button.secondary} flex-1 sm:flex-initial justify-center whitespace-nowrap disabled:opacity-70`}
@@ -622,8 +613,10 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
                   try {
                     await onStartTest(prefetchedTest || test, 'timed');
                   } finally {
-                    setLaunchingMode(null);
-                    onClose();
+                    requestAnimationFrame(() => {
+                      setLaunchingMode(null);
+                      onClose();
+                    });
                   }
                 }}
                 style={{ backgroundColor: '#0b57d0' }}
@@ -648,9 +641,8 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
               </button>
             </div>
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+      </div>
+    </div>
   );
 
   return (
@@ -688,10 +680,12 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
                 onClose();
                 onStartTest(t, m || 'timed');
               }}
-              onViewRawSolutions={(att) => {
-                setSelectedReportAttempt(null);
-                onClose();
-                onViewAttemptResult?.(att);
+              onViewRawSolutions={async (att) => {
+                await onViewAttemptResult?.(att);
+                requestAnimationFrame(() => {
+                  setSelectedReportAttempt(null);
+                  onClose();
+                });
               }}
             />,
             document.body

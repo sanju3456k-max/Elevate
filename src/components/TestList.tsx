@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, startTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { setAppThemeColor } from '../lib/appThemeColor';
@@ -233,6 +233,10 @@ export const TestList: React.FC<TestListProps> = ({
   const setSearchQuery = propSetSearchQuery || setLocalSearchQuery;
 
   const [selectedTopic, setSelectedTopic] = useState('All Topics');
+  const [selectedBatch, setSelectedBatch] = useState('All Batches');
+  const [selectedFolder, setSelectedFolder] = useState('All Folders');
+  const [activeFilterTab, setActiveFilterTab] = useState<'batch' | 'folder' | 'topic' | 'title'>('batch');
+  const [filterMenuSearch, setFilterMenuSearch] = useState('');
   const [selectedReportAttempt, setSelectedReportAttempt] = useState<TestAttempt | null>(null);
   const [isSearchExpanded, setIsSearchExpanded] = useState<boolean>(false);
   const [isTopicPopupOpen, setIsTopicPopupOpen] = useState(false);
@@ -309,6 +313,32 @@ export const TestList: React.FC<TestListProps> = ({
     const rawTopics = getAllAvailableTopics(tests);
     return ['All Topics', ...rawTopics.filter((t) => t.toLowerCase() !== 'all topics')];
   }, [tests, savedTopicsVersion]);
+
+  const availableBatches = useMemo(() => {
+    const set = new Set<string>();
+    tests.forEach((t) => {
+      const bTitle = (t as any).batchTitle;
+      if (typeof bTitle === 'string' && bTitle.trim()) set.add(bTitle.trim());
+    });
+    return ['All Batches', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [tests]);
+
+  const availableFolders = useMemo(() => {
+    const set = new Set<string>();
+    tests.forEach((t) => {
+      if (selectedBatch !== 'All Batches' && ((t as any).batchTitle || '').trim() !== selectedBatch) {
+        return;
+      }
+      const fName = (t as any).folderName || (t as any).chapterTitle || (t as any).chapterName;
+      if (typeof fName === 'string' && fName.trim()) set.add(fName.trim());
+    });
+    return ['All Folders', ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [tests, selectedBatch]);
+
+  const activeFilterCount =
+    (selectedBatch !== 'All Batches' ? 1 : 0) +
+    (selectedFolder !== 'All Folders' ? 1 : 0) +
+    (selectedTopic !== 'All Topics' ? 1 : 0);
 
   // Selected test for Test Details & Attempt Records Modal
   const [detailedTest, setDetailedTest] = useState<MathTest | null>(null);
@@ -532,11 +562,11 @@ export const TestList: React.FC<TestListProps> = ({
   // Lock body scroll strictly when full page modal is open
   useScrollLock(!!detailedTest);
 
-  // Synchronize status bar theme-color for Detailed Test overlay to match page body (#e5e9f0 light / #0b0c10 dark)
+  // Synchronize status bar theme-color for Detailed Test overlay to match page body (#ffffff light / #0b0c10 dark)
   useEffect(() => {
     if (!detailedTest) return;
     const isDark = document.documentElement.classList.contains('dark');
-    const targetColor = isDark ? '#0b0c10' : '#e5e9f0';
+    const targetColor = isDark ? '#0b0c10' : '#ffffff';
     setAppThemeColor(targetColor);
   }, [detailedTest]);
 
@@ -573,8 +603,9 @@ export const TestList: React.FC<TestListProps> = ({
     const allCandidates = [...materializedRemedialTests, ...tests, ...cloudSearchResults];
     const cleanSearch = searchQuery.trim().toLowerCase();
     const cleanTopic = selectedTopic.trim().toLowerCase();
-
-    const isGuest = isGuestUser(currentUser);
+    const isMaster = isMasterUser(currentUser);
+    const currentUid = currentUser?.uid || '';
+    const assignedRemedialIdSet = new Set(assignedRemedialTests.map((a) => a.id).filter(Boolean));
 
     const list = allCandidates.filter((test) => {
       if (!test || !test.id) return false;
@@ -584,27 +615,39 @@ export const TestList: React.FC<TestListProps> = ({
 
       // Remedial personalized tests are student-specific; show if assigned to current user or if master user
       if (isRemedialTest(test)) {
-        const isMaster = isMasterUser(currentUser);
         const isAssigned =
           isMaster ||
-          (test as any).remedialAssignment?.studentId === (currentUser?.uid || '') ||
-          (test.id && assignedRemedialTests.some((a) => a.id === test.id));
+          (test as any).remedialAssignment?.studentId === currentUid ||
+          assignedRemedialIdSet.has(test.id);
         if (!isAssigned) {
           return false;
         }
       }
 
+      const fName = ((test as any).folderName || (test as any).chapterTitle || (test as any).chapterName || '').toLowerCase();
+      const bTitle = ((test as any).batchTitle || '').toLowerCase();
+
       const matchesSearch = 
         cleanSearch === '' ||
         (test.title || '').toLowerCase().includes(cleanSearch) ||
         (test.topic || '').toLowerCase().includes(cleanSearch) ||
+        fName.includes(cleanSearch) ||
+        bTitle.includes(cleanSearch) ||
         (test.description || '').toLowerCase().includes(cleanSearch);
+
+      const matchesBatch =
+        selectedBatch === 'All Batches' ||
+        bTitle === selectedBatch.toLowerCase();
+
+      const matchesFolder =
+        selectedFolder === 'All Folders' ||
+        fName === selectedFolder.toLowerCase();
 
       const matchesTopic = 
         cleanTopic === 'all topics' || 
         (test.topic || '').toLowerCase() === cleanTopic;
 
-      return matchesSearch && matchesTopic;
+      return matchesSearch && matchesBatch && matchesFolder && matchesTopic;
     });
 
     return [...list].sort((a, b) => {
@@ -614,7 +657,66 @@ export const TestList: React.FC<TestListProps> = ({
       const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return timeB - timeA;
     });
-  }, [materializedRemedialTests, tests, cloudSearchResults, searchQuery, selectedTopic, currentUser]);
+  }, [materializedRemedialTests, tests, cloudSearchResults, searchQuery, selectedTopic, selectedBatch, selectedFolder, currentUser]);
+
+  const [isViewReady, setIsViewReady] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      startTransition(() => setIsViewReady(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // Incremental windowing: render initial 10 cards in <16ms, append +10 seamlessly on scroll
+  const [visibleCount, setVisibleCount] = useState<number>(10);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleCount(10);
+  }, [searchQuery, selectedTopic, selectedBatch, selectedFolder]);
+
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || visibleCount >= filteredTests.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisibleCount(filteredTests.length);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(filteredTests.length, prev + 10));
+        }
+      },
+      { rootMargin: '300px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [visibleCount, filteredTests.length]);
+
+  const visibleTests = useMemo(
+    () => filteredTests.slice(0, visibleCount),
+    [filteredTests, visibleCount]
+  );
+
+  if (!isViewReady) {
+    return (
+      <div className="w-full max-w-[1750px] mx-auto px-3 sm:px-6 lg:px-8 pt-3 pb-28 space-y-4">
+        <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0b57d0] dark:text-[#a8c7fa]" />
+          <span>Loading Test Library...</span>
+        </div>
+        <div className="grid grid-cols-1 responsive-tablet-tests-grid gap-2.5 sm:gap-3">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-28 rounded-[24px] bg-[#f6f8fc] dark:bg-[#16181d] animate-pulse ring-1 ring-black/[0.03] dark:ring-white/[0.05]"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   if (selectedReportAttempt) {
     const targetTest =
@@ -656,63 +758,190 @@ export const TestList: React.FC<TestListProps> = ({
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
           {/* Left Container: All Topics Button + Tests Available Count immediately to its right */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-wrap sm:flex-nowrap">
-            {/* Simple Topic Dropdown Button (Without Grid Icon) */}
+            {/* 4-Way Filter Dropdown Button (Batch, Folder, Topic, Title) */}
             <div className="relative shrink-0" ref={dropdownRef}>
               <button
                 id="topic-dropdown-trigger-btn"
                 onClick={() => setIsTopicPopupOpen(!isTopicPopupOpen)}
-                className="inline-flex items-center gap-2 h-9 px-3.5 sm:px-4 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#fbfcfe] dark:hover:bg-[#23262c] text-[#1f1f1f] dark:text-[#e3e3e3] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.12)] text-xs font-semibold cursor-pointer select-none transition-all duration-200 active:scale-98 outline-none relative overflow-hidden group"
+                className="inline-flex items-center gap-2 h-9 px-3.5 sm:px-4 rounded-full bg-[#f0f4f9] dark:bg-[#1e2024] hover:bg-[#e6ecf5] dark:hover:bg-[#282a30] text-[#1f1f1f] dark:text-[#e3e3e3] border-0 shadow-none text-xs font-semibold cursor-pointer select-none transition-[transform,background-color,color] duration-150 active:scale-95 outline-none relative overflow-hidden group"
               >
                 <md-ripple />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#a8c7fa] shrink-0" />
                 <span className="truncate max-w-[140px] sm:max-w-[220px] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors">
-                  {selectedTopic}
+                  {activeFilterCount > 0 ? `Filter • ${activeFilterCount}` : 'Filter'}
                 </span>
                 <ChevronDown className={`w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6] shrink-0 transition-transform duration-200 ${isTopicPopupOpen ? 'rotate-180' : ''}`} />
               </button>
 
-              {/* Dropdown Card Menu */}
-              <AnimatePresence>
-                {isTopicPopupOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute left-0 mt-2 w-72 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto bg-white dark:bg-[#1e2024] border-0 shadow-[0_8px_28px_rgba(0,0,0,0.16)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.65)] rounded-[24px] p-2 z-50 [scrollbar-width:thin]"
-                  >
-                    {availableTopics.map((topic) => {
-                      const isSelected = selectedTopic === topic;
-                      const topicTokens = getTopicM3Tokens(topic === 'All Topics' ? '' : topic);
-                      const chipIcon = topic === 'All Topics' ? 'apps' : topicTokens.icon;
-                      return (
+              {/* 4-Way Filter Popover Menu */}
+              {isTopicPopupOpen && (
+                <div className="m3-modal-enter absolute left-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#1e2024] border-0 ring-1 ring-black/[0.06] dark:ring-white/[0.08] shadow-[0_10px_28px_rgba(0,0,0,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.55)] rounded-[24px] p-2.5 z-50 space-y-2">
+                  {/* 4 Filter Dimension Tabs: Batch | Folder | Topic | Title */}
+                  <div className="grid grid-cols-4 gap-1 bg-[#f0f4f9] dark:bg-[#141619] p-1 rounded-full">
+                    {([
+                      { id: 'batch', label: 'Batch' },
+                      { id: 'folder', label: 'Folder' },
+                      { id: 'topic', label: 'Topic' },
+                      { id: 'title', label: 'Title' },
+                    ] as const).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveFilterTab(tab.id);
+                          setFilterMenuSearch('');
+                        }}
+                        className={`py-1.5 px-2 rounded-full text-[11px] font-bold transition-colors cursor-pointer border-0 outline-none ${
+                          activeFilterTab === tab.id
+                            ? 'bg-white dark:bg-[#282a30] text-[#0b57d0] dark:text-[#a8c7fa] shadow-xs'
+                            : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Quick Search Input inside Filter Menu */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#5e5e5e] dark:text-[#9aa0a6] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={activeFilterTab === 'title' ? searchQuery : filterMenuSearch}
+                      onChange={(e) => {
+                        if (activeFilterTab === 'title') {
+                          setSearchQuery(e.target.value);
+                        } else {
+                          setFilterMenuSearch(e.target.value);
+                        }
+                      }}
+                      placeholder={
+                        activeFilterTab === 'batch'
+                          ? 'Search batches...'
+                          : activeFilterTab === 'folder'
+                          ? 'Search folders / chapters...'
+                          : activeFilterTab === 'topic'
+                          ? 'Search topics...'
+                          : 'Search test by title...'
+                      }
+                      className="w-full pl-8 pr-3 py-1.5 rounded-full bg-[#f0f4f9] dark:bg-[#141619] text-xs text-[#1f1f1f] dark:text-[#e3e3e3] placeholder-[#5e5e5e] dark:placeholder-[#9aa0a6] border-0 outline-none focus:ring-2 focus:ring-[#0b57d0]"
+                    />
+                  </div>
+
+                  {/* Options List */}
+                  {activeFilterTab !== 'title' ? (
+                    <div className="max-h-60 overflow-y-auto [scrollbar-width:thin] space-y-0.5">
+                      {(activeFilterTab === 'batch'
+                        ? availableBatches
+                        : activeFilterTab === 'folder'
+                        ? availableFolders
+                        : availableTopics
+                      )
+                        .filter((item) =>
+                          !filterMenuSearch.trim() ||
+                          item.toLowerCase().includes(filterMenuSearch.trim().toLowerCase())
+                        )
+                        .map((item) => {
+                          const isSelected =
+                            activeFilterTab === 'batch'
+                              ? selectedBatch === item
+                              : activeFilterTab === 'folder'
+                              ? selectedFolder === item
+                              : selectedTopic === item;
+                          const topicTokens =
+                            activeFilterTab === 'topic'
+                              ? getTopicM3Tokens(item === 'All Topics' ? '' : item)
+                              : null;
+                          const iconName =
+                            activeFilterTab === 'batch'
+                              ? item === 'All Batches'
+                                ? 'layers'
+                                : 'school'
+                              : activeFilterTab === 'folder'
+                              ? item === 'All Folders'
+                                ? 'folder_open'
+                                : 'folder'
+                              : item === 'All Topics'
+                              ? 'apps'
+                              : topicTokens?.icon || 'label';
+
+                          return (
+                            <button
+                              key={item}
+                              type="button"
+                              onClick={() => {
+                                if (activeFilterTab === 'batch') {
+                                  setSelectedBatch(item);
+                                  setSelectedFolder('All Folders');
+                                } else if (activeFilterTab === 'folder') {
+                                  setSelectedFolder(item);
+                                } else {
+                                  setSelectedTopic(item);
+                                }
+                                setIsTopicPopupOpen(false);
+                              }}
+                              className={`w-full px-3 py-2 text-xs text-left rounded-[16px] flex items-center justify-between gap-2 transition-colors cursor-pointer border-0 outline-none select-none relative overflow-hidden ${
+                                isSelected
+                                  ? 'bg-[#d3e3fd] dark:bg-[#004a77] text-[#041e49] dark:text-[#c2e7ff] font-bold'
+                                  : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] font-semibold'
+                              }`}
+                            >
+                              <md-ripple />
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="material-symbols-outlined text-[17px] shrink-0"
+                                  style={{ color: !isSelected && topicTokens ? topicTokens.accentColor : undefined }}
+                                >
+                                  {iconName}
+                                </span>
+                                <span className="truncate">{item}</span>
+                              </div>
+                              {isSelected && (
+                                <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                              )}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  ) : (
+                    <div className="py-2 px-1 text-[11px] text-[#5e5e5e] dark:text-[#9aa0a6] flex items-center justify-between">
+                      <span>Filtering live as you type title</span>
+                      {searchQuery && (
                         <button
-                          key={topic}
-                          onClick={() => {
-                            setSelectedTopic(topic);
-                            setIsTopicPopupOpen(false);
-                          }}
-                          className={`w-full px-3.5 py-2.5 text-xs text-left rounded-[20px] flex items-center justify-between gap-2.5 transition-all duration-150 cursor-pointer border-0 outline-none select-none relative overflow-hidden my-0.5 ${
-                            isSelected
-                              ? 'bg-[#d3e3fd] dark:bg-[#004a77] text-[#041e49] dark:text-[#c2e7ff] font-bold shadow-xs'
-                              : 'text-[#1f1f1f] dark:text-[#e3e3e3] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] font-semibold'
-                          }`}
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="text-[#0b57d0] dark:text-[#a8c7fa] font-bold cursor-pointer border-0 bg-transparent"
                         >
-                          <md-ripple />
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="material-symbols-outlined text-[18px] shrink-0" style={{ color: isSelected ? undefined : topicTokens.accentColor }}>
-                              {chipIcon}
-                            </span>
-                            <span className="truncate">{topic}</span>
-                          </div>
-                          {isSelected && (
-                            <Check className="w-3.5 h-3.5 text-[#041e49] dark:text-[#c2e7ff] shrink-0 stroke-[2.5]" />
-                          )}
+                          Clear
                         </button>
-                      );
-                    })}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Active Filters Footer Reset */}
+                  {(activeFilterCount > 0 || searchQuery) && (
+                    <div className="pt-1.5 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between">
+                      <span className="text-[11px] text-[#5e5e5e] dark:text-[#9aa0a6]">
+                        {filteredTests.length} matching
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBatch('All Batches');
+                          setSelectedFolder('All Folders');
+                          setSelectedTopic('All Topics');
+                          setSearchQuery('');
+                          setFilterMenuSearch('');
+                          setIsTopicPopupOpen(false);
+                        }}
+                        className="text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] hover:underline cursor-pointer border-0 bg-transparent px-1"
+                      >
+                        Reset all
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Test Numbers Count shifted immediately to the right of All Topics button */}
@@ -731,7 +960,7 @@ export const TestList: React.FC<TestListProps> = ({
                 transition={{ duration: 0.2, ease: 'easeOut' }}
                 className="relative flex-1 max-w-xs sm:max-w-md"
               >
-                <div className="h-9 w-full rounded-full bg-white dark:bg-[#1e2024] flex items-center px-3 gap-2 border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-all">
+                <div className="h-9 w-full rounded-full bg-[#f0f4f9] dark:bg-[#1e2024] flex items-center px-3 gap-2 border-0 shadow-none transition-all">
                   <span className="material-symbols-outlined text-[#0b57d0] dark:text-[#a8c7fa] text-[17px] shrink-0 select-none">
                     search
                   </span>
@@ -763,7 +992,7 @@ export const TestList: React.FC<TestListProps> = ({
                 type="button"
                 onClick={() => setIsSearchExpanded(true)}
                 title="Search Tests"
-                className="w-9 h-9 rounded-full bg-white dark:bg-[#1e2024] hover:bg-[#f0f4f9] dark:hover:bg-[#282a30] text-[#0b57d0] dark:text-[#a8c7fa] border-0 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)] flex items-center justify-center cursor-pointer transition-all active:scale-95 outline-none shrink-0"
+                className="w-9 h-9 rounded-full bg-[#f0f4f9] dark:bg-[#1e2024] hover:bg-[#e6ecf5] dark:hover:bg-[#282a30] text-[#0b57d0] dark:text-[#a8c7fa] border-0 shadow-none flex items-center justify-center cursor-pointer transition-all active:scale-95 outline-none shrink-0"
               >
                 <span className="material-symbols-outlined text-[17px]">search</span>
               </button>
@@ -785,7 +1014,7 @@ export const TestList: React.FC<TestListProps> = ({
       {/* Tests Grid/List: Minor Tone Effect Google Material 3 Cards */}
       {filteredTests.length === 0 ? (
         isSearchingCloud ? (
-          <div className="text-center py-20 px-4 bg-[#f8fafd] dark:bg-[#1a1d22] rounded-[24px] space-y-3.5 border-0 shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+          <div className="text-center py-20 px-4 bg-[#f6f8fc] dark:bg-[#16181d] rounded-[24px] space-y-3.5 border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none">
             <div className="w-12 h-12 rounded-full bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#a8c7fa] flex items-center justify-center mx-auto border-0 shadow-none">
               <M3CircularProgress size={28} fourColor={true} />
             </div>
@@ -795,7 +1024,7 @@ export const TestList: React.FC<TestListProps> = ({
             </p>
           </div>
         ) : (
-          <div className="text-center py-20 px-4 bg-[#f8fafd] dark:bg-[#1a1d22] rounded-[24px] space-y-3.5 border-0 shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+          <div className="text-center py-20 px-4 bg-[#f6f8fc] dark:bg-[#16181d] rounded-[24px] space-y-3.5 border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none">
             <div className="w-12 h-12 rounded-full bg-[#edf2f8] dark:bg-[#25282f] text-[#5e5e5e] dark:text-[#9aa0a6] flex items-center justify-center mx-auto border-0 shadow-none">
               <BookOpen className="w-5 h-5 stroke-[2.2]" />
             </div>
@@ -808,11 +1037,13 @@ export const TestList: React.FC<TestListProps> = ({
                 : 'Try adjusting your search keywords or topic filter.'}
             </p>
             <div className="pt-2 flex items-center justify-center gap-2.5 flex-wrap">
-              {(searchQuery || selectedTopic !== 'All Topics') && (
+              {(searchQuery || selectedTopic !== 'All Topics' || selectedBatch !== 'All Batches' || selectedFolder !== 'All Folders') && (
                 <md-filled-tonal-button
                   onClick={() => {
                     setSearchQuery('');
                     setSelectedTopic('All Topics');
+                    setSelectedBatch('All Batches');
+                    setSelectedFolder('All Folders');
                   }}
                   style={{ '--md-filled-tonal-button-container-shape': '9999px' } as React.CSSProperties}
                 >
@@ -824,22 +1055,22 @@ export const TestList: React.FC<TestListProps> = ({
         )
       ) : (
         /* Unified Responsive Test Cards Grid (Title always in 1st row, Qs & Time always in bottom row) */
-        <motion.div 
-          variants={studioStaggerContainer}
-          initial="initial"
-          animate="animate"
-          className="grid grid-cols-1 responsive-tablet-tests-grid test-library-grid gap-2.5 sm:gap-3"
-        >
-          {filteredTests.map((test, index) => (
-            <M3TestCard
-              key={test.id ? `test-card-${test.id}-${index}` : `test-card-index-${index}`}
-              test={test}
-              attempts={attempts}
-              index={index}
-              onClick={() => setDetailedTest(test)}
-            />
-          ))}
-        </motion.div>
+        <>
+          <div className="grid grid-cols-1 responsive-tablet-tests-grid test-library-grid gap-2.5 sm:gap-3">
+            {visibleTests.map((test, index) => (
+              <M3TestCard
+                key={test.id ? `test-card-${test.id}-${index}` : `test-card-index-${index}`}
+                test={test}
+                attempts={attempts}
+                index={index}
+                onClick={() => setDetailedTest(test)}
+              />
+            ))}
+          </div>
+          {visibleCount < filteredTests.length && (
+            <div ref={loadMoreSentinelRef} className="h-4 w-full" aria-hidden="true" />
+          )}
+        </>
       )}
 
       {/* On-Demand Paginated "Load More Tests" Control with Tonal Style */}

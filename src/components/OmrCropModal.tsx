@@ -926,7 +926,7 @@ export const OmrCropModal: React.FC<OmrCropModalProps> = ({
             animate="animate"
             exit="exit"
             style={gpuAcceleratedStyle}
-            className="bg-[#e5e9f0] dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 w-full h-full max-h-[100dvh] rounded-none flex flex-col shadow-none overflow-hidden select-none"
+            className="bg-white dark:bg-[#0b0c10] text-slate-900 dark:text-zinc-100 w-full h-full max-h-[100dvh] rounded-none flex flex-col shadow-none overflow-hidden select-none"
           >
             {/* Minimal Header: 'Crop OMR' on Left, User Instruction badge, 'Close (X)' on Right */}
             <header className="px-4 sm:px-6 pt-[max(2.75rem,calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.75rem))] pb-2.5 bg-transparent flex items-center justify-between gap-2 shrink-0 z-30 flex-wrap">

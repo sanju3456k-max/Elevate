@@ -171,7 +171,7 @@ export const HtmlNotesHomeView: React.FC<HtmlNotesHomeViewProps> = ({
 
   return (
     <div
-      className={`flex-1 min-h-0 flex flex-col overflow-hidden bg-[#e5e9f0] dark:bg-[#0b0c10] relative transition-colors duration-200 ${
+      className={`flex-1 min-h-0 flex flex-col overflow-hidden bg-white dark:bg-[#0b0c10] relative transition-colors duration-200 ${
         isDraggingOverHome ? 'ring-4 ring-[#0b57d0] ring-inset bg-blue-50/50 dark:bg-blue-950/30' : ''
       }`}
       onDragOver={handleContainerDragOver}

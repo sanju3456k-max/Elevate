@@ -27,6 +27,7 @@ import { isMasterUser } from '../../../lib/masterAccount';
 import { formatDuration, getLectureThumbnailUrl } from '../../../lms/security';
 import { useBackHandler, isBrowserFullscreen, exitBrowserFullscreen } from '../../../hooks/useBackNavigation';
 import { usePlayerMorphTransition } from '../../../hooks/usePlayerMorphTransition';
+import { useLazyList } from '../../../hooks/useLazyList';
 import { enterNativePip, isNativeAndroid, setNativePlaybackPlaying, unlockOrientationPortrait, showNativeStatusBar } from '../../../lib/nativeHardwareBridge';
 import type { TimelineMilestone, Lecture } from '../../../lms/types';
 
@@ -359,6 +360,22 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
     }
     return sameBatch.filter((l) => !l.chapterId);
   }, [lectures, playback, activeChapterId]);
+
+  const currentPlaylistIndex = useMemo(() => {
+    if (!playback?.lectureId) return -1;
+    return chapterLectures.findIndex((l) => l.id === playback.lectureId);
+  }, [chapterLectures, playback?.lectureId]);
+
+  const {
+    visibleItems: visiblePlaylistLectures,
+    hasMore: hasMorePlaylistLectures,
+    sentinelRef: playlistSentinelRef,
+  } = useLazyList(chapterLectures, {
+    initialCount: 12,
+    step: 12,
+    resetKey: `${playback?.batchId || ''}:${activeChapterId || ''}`,
+    minVisibleIndex: currentPlaylistIndex,
+  });
 
   // Fail-safe robust active lecture title resolution (never blank/hidden)
   const activeLectureTitle = useMemo(() => {
@@ -876,7 +893,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                 />
               ) : (
               <div className="space-y-1 bg-transparent pr-0.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1 pb-0 lg:pb-8">
-                {chapterLectures.map((lec, lecIdx) => {
+                {visiblePlaylistLectures.map((lec, lecIdx) => {
                   const isCurrent = lec.id === playback.lectureId;
                   return (
                     <div
@@ -885,6 +902,8 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                         if (!isCurrent) switchLecture(lec);
                       }}
                       className={`group cursor-pointer transition-colors p-2.5 sm:p-3 rounded-2xl flex flex-row items-center justify-between gap-3 sm:gap-3.5 relative min-w-0 ${
+                        lecIdx >= 8 ? 'virtual-item-render' : ''
+                      } ${
                         isCurrent
                           ? 'bg-blue-50/70 dark:bg-blue-950/30'
                           : 'bg-transparent hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
@@ -961,6 +980,7 @@ export const GlobalPersistentPlayer: React.FC<GlobalPersistentPlayerProps> = ({
                     </div>
                   );
                 })}
+                {hasMorePlaylistLectures && <div ref={playlistSentinelRef} className="h-8 w-full" aria-hidden="true" />}
               </div>
               )}
             </div>
