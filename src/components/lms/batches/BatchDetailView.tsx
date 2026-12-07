@@ -719,7 +719,12 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
           } catch {}
         }
         const resolvedDuration = getTestDurationMinutes(bt) || (cached ? getTestDurationMinutes(cached) : 25);
-        const resolvedQuestions = cached?.questions || [];
+        const resolvedQuestions =
+          cached?.questions?.length
+            ? cached.questions
+            : Array.isArray((bt as any).questions) && (bt as any).questions.length > 0
+            ? (bt as any).questions
+            : [];
         testMap.set(tid, {
           id: tid,
           batchId: bt.batchId,
@@ -782,7 +787,12 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
           } catch {}
         }
 
-        const resolvedQuestions = candidate?.questions || [];
+        const resolvedQuestions =
+          candidate?.questions?.length
+            ? candidate.questions
+            : Array.isArray((bt as any)?.questions) && (bt as any).questions.length > 0
+            ? (bt as any).questions
+            : [];
         const questionCount = (resolvedQuestions.length > 0 ? resolvedQuestions.length : (bt?.questionCount || candidate?.questionCount || 20));
 
         if (candidate) {
@@ -832,12 +842,12 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         }
       });
 
-      const seenTitles = new Set<string>();
+      const seenIds = new Set<string>();
       return resolvedList.filter((t) => {
         if (isDeprecatedTest(t)) return false;
-        const norm = (t.title || '').trim().toLowerCase();
-        if (!norm || seenTitles.has(norm)) return false;
-        seenTitles.add(norm);
+        const tid = String(t.id || '').trim();
+        if (!tid || seenIds.has(tid)) return false;
+        seenIds.add(tid);
         return true;
       });
     }

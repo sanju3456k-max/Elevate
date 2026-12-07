@@ -1458,6 +1458,7 @@ export function mapBatchTestsSnapshot(batchId: string, snap: any): any[] {
       catalogChunkId: data.catalogChunkId || 'chunk_1',
       chunkEstimatedBytes: Number(data.chunkEstimatedBytes) || 1024,
       publishedAt: data.publishedAt || new Date().toISOString(),
+      ...(Array.isArray(data.questions) && data.questions.length > 0 ? { questions: data.questions } : {}),
     });
   });
   return list;

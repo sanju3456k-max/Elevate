@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Elevate 2,000-Device Local Traffic & Storage Report</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f7fb;color:#1b1f27;margin:0;padding:24px}
+  .wrap{max-width:1100px;margin:0 auto;display:grid;gap:18px}
+  .card{background:#fff;border-radius:20px;padding:20px 24px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+  h1{margin:0 0 6px;font-size:22px}
+  h2{margin:0 0 14px;font-size:16px;color:#0b57d0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+  .stat{background:#f8fafd;border-radius:14px;padding:14px 16px}
+  .label{font-size:12px;color:#5f6368;font-weight:600}
+  .val{font-size:24px;font-weight:800;margin-top:4px}
+  .sub{font-size:12px;color:#5f6368;margin-top:4px}
+  .bar-row{margin:10px 0}
+  .bar-head{display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:4px}
+  .track{height:10px;background:#e6ecf5;border-radius:999px;overflow:hidden}
+  .fill{height:100%;background:#0b57d0;border-radius:999px}
+  .fill.green{background:#188038}
+  .fill.amber{background:#e37400}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Elevate Production-Accurate 2,000-Device Benchmark</h1>
+    <div class="sub">Batch: <b>batch_1796579753197</b> | Students: <b>2000</b> | Opens/Student: <b>10</b> (20,000 opens) | Elapsed: <b>441.94s</b></div>
+  </div>
+
+  <div class="grid">
+    <div class="card stat"><div class="label">Cold Open vs Warm Cache HITs</div><div class="val">18,000</div><div class="sub">90,000 heavy APIs skipped (5183.3 MB saved)</div></div>
+    <div class="card stat"><div class="label">Avg Device Storage (300-item Batch)</div><div class="val">312.5 KB</div><div class="sub">Catalog 293.4 KB • Progress 3.4 KB • Tests 15.7 KB</div></div>
+    <div class="card stat"><div class="label">Firestore Reads / Writes</div><div class="val">12,000 / 20,000</div><div class="sub">6 reads & 10 writes per student</div></div>
+    <div class="card stat"><div class="label">Cloudflare Worker Requests</div><div class="val">64,000</div><div class="sub">Cold: 16,000 • Warm: 36,000 • Actions: 12,000</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Free-Tier Daily Quota Utilization (2,000 Students × 10 Opens)</h2>
+    <div class="bar-row"><div class="bar-head"><span>Firebase Firestore Reads (50,000/day)</span><span>12,000 (24%)</span></div><div class="track"><div class="fill green" style="width:24%"></div></div></div>
+    <div class="bar-row"><div class="bar-head"><span>Firebase Firestore Writes (20,000/day)</span><span>20,000 (100%)</span></div><div class="track"><div class="fill amber" style="width:100%"></div></div></div>
+    <div class="bar-row"><div class="bar-head"><span>Cloudflare Workers (100,000/day)</span><span>64,000 (64%)</span></div><div class="track"><div class="fill" style="width:64%"></div></div></div>
+  </div>
+
+  <div class="card">
+    <h2>Top Cloudflare Routes & Drive PDF Proxy (100% Cache Hit)</h2>
+    <div class="bar-row"><div class="bar-head"><span>/api/enrollments/me</span><span>20,000</span></div><div class="track"><div class="fill" style="width:100%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/live/active</span><span>20,000</span></div><div class="track"><div class="fill" style="width:100%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/video-metadata</span><span>6,000</span></div><div class="track"><div class="fill" style="width:30%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/bootstrap/public</span><span>2,000</span></div><div class="track"><div class="fill" style="width:10%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/catalog/published</span><span>2,000</span></div><div class="track"><div class="fill" style="width:10%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/announcements</span><span>2,000</span></div><div class="track"><div class="fill" style="width:10%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/catalog/batches/batch_1796579753197/curriculum</span><span>2,000</span></div><div class="track"><div class="fill" style="width:10%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/catalog/batches/batch_1796579753197/manifest</span><span>2,000</span></div><div class="track"><div class="fill" style="width:10%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/catalog/batches/batch_1796579753197/lectures/vid_scale_001/thumb</span><span>2,000</span></div><div class="track"><div class="fill" style="width:10%"></div></div></div><div class="bar-row"><div class="bar-head"><span>/api/catalog/tests/scale_test_009</span><span>198</span></div><div class="track"><div class="fill" style="width:1%"></div></div></div>
+    <div class="sub" style="margin-top:12px">Latency: p50=973.16ms • p95=2351.6ms • p99=3597ms</div>
+  </div>
+</div>
+</body>
+</html>

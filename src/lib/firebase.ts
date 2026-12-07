@@ -2816,6 +2816,11 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
   }
 
   // 4. Firestore Cloud Check & Write fallback (Zero extra writes if first attempt already exists in cloud)
+  queuePendingCloudflareLeaderboardEntry(canonicalId, {
+    ...newEntry,
+    batchId: String((attempt as any).batchId || '').slice(0, 128),
+    isGuest: false,
+  });
   try {
     const targetDocRef = doc(db, 'test_leaderboards', canonicalId, 'entries', currentUid);
 
@@ -3091,6 +3096,120 @@ export async function syncAllUserAttemptsToLeaderboard(
   }
 }
 
+const PENDING_CF_LEADERBOARD_SYNC_KEY = 'elevate_pending_cf_lb_sync_v1';
+const FALLBACK_BUCKET_CACHE_TTL_MS = 10 * 60 * 1000;
+const fallbackBucketMergeCache = new Map<
+  string,
+  { entries: LeaderboardEntry[]; totalParticipants: number; fetchedAt: number }
+>();
+let isFlushingPendingCfLeaderboard = false;
+
+function queuePendingCloudflareLeaderboardEntry(
+  canonicalId: string,
+  payload: Record<string, unknown>
+): void {
+  if (typeof window === 'undefined' || !canonicalId || !payload?.userId) return;
+  try {
+    const raw = secureStorage.getItem(PENDING_CF_LEADERBOARD_SYNC_KEY);
+    const list: Array<{ canonicalId: string; payload: Record<string, unknown> }> = raw
+      ? JSON.parse(raw)
+      : [];
+    const uid = String(payload.userId);
+    const filtered = Array.isArray(list)
+      ? list.filter((x) => !(x.canonicalId === canonicalId && String(x.payload?.userId) === uid))
+      : [];
+    filtered.push({ canonicalId, payload });
+    secureStorage.setItem(PENDING_CF_LEADERBOARD_SYNC_KEY, JSON.stringify(filtered.slice(-50)));
+  } catch {}
+}
+
+export async function flushPendingCloudflareLeaderboardEntries(): Promise<number> {
+  if (
+    typeof window === 'undefined' ||
+    isFlushingPendingCfLeaderboard ||
+    !isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') ||
+    !isCloudflareApiConfigured()
+  ) {
+    return 0;
+  }
+  isFlushingPendingCfLeaderboard = true;
+  let synced = 0;
+  try {
+    const raw = secureStorage.getItem(PENDING_CF_LEADERBOARD_SYNC_KEY);
+    if (!raw) return 0;
+    const list: Array<{ canonicalId: string; payload: Record<string, unknown> }> = JSON.parse(raw);
+    if (!Array.isArray(list) || list.length === 0) return 0;
+
+    const remaining: Array<{ canonicalId: string; payload: Record<string, unknown> }> = [];
+    for (const item of list) {
+      try {
+        const res = await cfSubmitLeaderboardEntry(item.canonicalId, item.payload as any);
+        if (res) synced++;
+        else remaining.push(item);
+      } catch {
+        remaining.push(item);
+      }
+    }
+    if (remaining.length === 0) {
+      secureStorage.removeItem(PENDING_CF_LEADERBOARD_SYNC_KEY);
+    } else {
+      secureStorage.setItem(PENDING_CF_LEADERBOARD_SYNC_KEY, JSON.stringify(remaining));
+    }
+  } catch {
+  } finally {
+    isFlushingPendingCfLeaderboard = false;
+  }
+  return synced;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void flushPendingCloudflareLeaderboardEntries();
+  });
+}
+
+async function fetchFirestoreTopBucketOnce(
+  canonicalId: string
+): Promise<{ entries: LeaderboardEntry[]; totalParticipants: number }> {
+  if (!canonicalId || isGlobalQuotaExceeded()) return { entries: [], totalParticipants: 0 };
+  const cached = fallbackBucketMergeCache.get(canonicalId);
+  if (cached && Date.now() - cached.fetchedAt < FALLBACK_BUCKET_CACHE_TTL_MS) {
+    return { entries: cached.entries, totalParticipants: cached.totalParticipants };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'test_leaderboards', canonicalId, 'summary', 'top_bucket')).catch(() => null);
+    if (snap && snap.exists()) {
+      const data = snap.data() || {};
+      const entries = Array.isArray(data.entries) ? (data.entries as LeaderboardEntry[]) : [];
+      const totalParticipants = Math.max(Number(data.totalParticipants || 0), entries.length);
+      fallbackBucketMergeCache.set(canonicalId, { entries, totalParticipants, fetchedAt: Date.now() });
+      return { entries, totalParticipants };
+    }
+  } catch {}
+  fallbackBucketMergeCache.set(canonicalId, { entries: [], totalParticipants: 0, fetchedAt: Date.now() });
+  return { entries: [], totalParticipants: 0 };
+}
+
+export function mergeAndRankLeaderboardEntries(sources: LeaderboardEntry[][]): LeaderboardEntry[] {
+  const mergedMap = new Map<string, LeaderboardEntry>();
+  for (const list of sources) {
+    for (const e of list) {
+      if (!e || !e.userId) continue;
+      const prev = mergedMap.get(e.userId);
+      if (
+        !prev ||
+        e.score > prev.score ||
+        (e.score === prev.score && (e.timeSpentSeconds || 0) < (prev.timeSpentSeconds || 0))
+      ) {
+        mergedMap.set(e.userId, e);
+      }
+    }
+  }
+  return Array.from(mergedMap.values())
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : (a.timeSpentSeconds || 0) - (b.timeSpentSeconds || 0)))
+    .map((e, idx) => ({ ...e, rank: idx + 1 }));
+}
+
 /**
  * Real-time Active Leaderboard Listener (Master Enterprise Architecture)
  * Attaches STRICTLY 1 onSnapshot listener to the single cohort_bucket_1 document while the leaderboard modal is open.
@@ -3116,34 +3235,23 @@ export function subscribeToTestLeaderboard(
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let fallbackUnsub: (() => void) | null = null;
 
-    const emitSummaryFromCf = (entriesList: any[], totalCount: number) => {
+    const emitSummaryFromCf = (
+      entriesList: any[],
+      totalCount: number,
+      fbEntries: LeaderboardEntry[] = [],
+      fbTotal = 0
+    ) => {
       const localEntries = [
         ...getLocalLeaderboardEntries(testId, testTitle, paperRevision),
         ...(canonicalId ? getLocalLeaderboardEntries(canonicalId, undefined, paperRevision) : []),
         ...(rawSafeId && rawSafeId !== canonicalId ? getLocalLeaderboardEntries(rawSafeId, undefined, paperRevision) : []),
       ];
-      const mergedMap = new Map<string, LeaderboardEntry>();
-      entriesList.forEach((e: any) => {
-        if (!e || !e.userId) return;
-        const prev = mergedMap.get(e.userId);
-        if (!prev || e.score > prev.score || (e.score === prev.score && (e.timeSpentSeconds || 0) < (prev.timeSpentSeconds || 0))) {
-          mergedMap.set(e.userId, e);
-        }
-      });
-      localEntries.forEach((e) => {
-        if (!e || !e.userId) return;
-        const prev = mergedMap.get(e.userId);
-        if (!prev || e.score > prev.score) mergedMap.set(e.userId, e);
-      });
-      const sorted = Array.from(mergedMap.values()).sort((a, b) =>
-        b.score !== a.score ? b.score - a.score : (a.timeSpentSeconds || 0) - (b.timeSpentSeconds || 0)
-      );
-      const ranked = sorted.map((e, idx) => ({ ...e, rank: idx + 1 }));
+      const ranked = mergeAndRankLeaderboardEntries([entriesList, fbEntries, localEntries]);
       const currentUid = auth.currentUser?.uid;
       const currentEntry = currentUid ? ranked.find((e) => e.userId === currentUid) : undefined;
       const summary: TestLeaderboardSummary = {
         entries: ranked.slice(0, 100),
-        totalParticipants: Math.max(totalCount, ranked.length),
+        totalParticipants: Math.max(totalCount, fbTotal, ranked.length),
         currentUserRank: currentEntry?.rank,
         currentUserEntry: currentEntry,
         fromBucket: true,
@@ -3154,17 +3262,32 @@ export function subscribeToTestLeaderboard(
     };
 
     const pullCf = async (): Promise<boolean> => {
+      void flushPendingCloudflareLeaderboardEntries();
       const canonRes = await cfFetchLeaderboardSummary(canonicalId, 100);
       if (cancelled) return true;
       if (canonRes?.entries?.length) {
-        emitSummaryFromCf(canonRes.entries, Math.max(canonRes.totalParticipants || 0, canonRes.entries.length));
+        const fbBucket = await fetchFirestoreTopBucketOnce(canonicalId);
+        if (cancelled) return true;
+        emitSummaryFromCf(
+          canonRes.entries,
+          Math.max(canonRes.totalParticipants || 0, canonRes.entries.length),
+          fbBucket.entries,
+          fbBucket.totalParticipants
+        );
         return true;
       }
       if (rawSafeId && rawSafeId !== canonicalId) {
         const rawRes = await cfFetchLeaderboardSummary(rawSafeId, 100);
         if (cancelled) return true;
         if (rawRes?.entries?.length) {
-          emitSummaryFromCf(rawRes.entries, Math.max(rawRes.totalParticipants || 0, rawRes.entries.length));
+          const fbBucket = await fetchFirestoreTopBucketOnce(canonicalId);
+          if (cancelled) return true;
+          emitSummaryFromCf(
+            rawRes.entries,
+            Math.max(rawRes.totalParticipants || 0, rawRes.entries.length),
+            fbBucket.entries,
+            fbBucket.totalParticipants
+          );
           return true;
         }
       }
@@ -3615,6 +3738,17 @@ export async function fetchTestLeaderboard(
           cloudEntries.push(...cfRaw.entries);
           totalParticipantsFromBucket = Math.max(cfRaw.totalParticipants || 0, cfRaw.entries.length);
           loadedFromBucket = true;
+        }
+      }
+      if (loadedFromBucket) {
+        const fbBucket = await fetchFirestoreTopBucketOnce(canonicalId);
+        if (fbBucket.entries.length > 0) {
+          cloudEntries = mergeAndRankLeaderboardEntries([cloudEntries, fbBucket.entries]);
+          totalParticipantsFromBucket = Math.max(
+            totalParticipantsFromBucket,
+            fbBucket.totalParticipants,
+            cloudEntries.length
+          );
         }
       }
     } catch {}
