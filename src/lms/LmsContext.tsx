@@ -1946,6 +1946,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [chapters]);
 
   const pendingLocalLecturesRef = useRef<Map<string, { lecture: Lecture; expiresAt: number }>>(new Map());
+  const pendingDeletedBatchTestIdsRef = useRef<Map<string, number>>(new Map());
+  const isBatchTestPendingDelete = (t: any): boolean => {
+    if (!t) return false;
+    const now = Date.now();
+    for (const [k, exp] of pendingDeletedBatchTestIdsRef.current.entries()) {
+      if (exp <= now) pendingDeletedBatchTestIdsRef.current.delete(k);
+    }
+    const ids = [t.id, t.testId, t.originalTestId].filter(Boolean).map(String);
+    return ids.some((id) => (pendingDeletedBatchTestIdsRef.current.get(id) || 0) > now);
+  };
 
   const mergePendingLectures = useCallback((batchId: string, cloudLecs: Lecture[]): Lecture[] => {
     const now = Date.now();
@@ -2145,7 +2155,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // 3. Batch Tests Authoritative Reconciliation
         fetchBatchTestsFromFirestore(batchId).then((cloudTests) => {
-          const cleanCloud = (cloudTests || []).filter((t: any) => !isDeprecatedTest(t));
+          const cleanCloud = (cloudTests || []).filter((t: any) => !isDeprecatedTest(t) && !isBatchTestPendingDelete(t));
           cleanCloud.forEach((ct: any) => {
             const cId = ct?.testId || ct?.id;
             if (cId && Array.isArray(ct.questions) && ct.questions.length > 0) {
@@ -2301,7 +2311,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Legacy catalog/manifest fallback only when subcollection is empty
           fetchBatchTestsFromFirestore(batchId)
             .then((cloudTests) => {
-              const cleanCloud = (cloudTests || []).filter((t: any) => !isDeprecatedTest(t));
+              const cleanCloud = (cloudTests || []).filter((t: any) => !isDeprecatedTest(t) && !isBatchTestPendingDelete(t));
               setBatchTests((prev) => {
                 const otherBatchTests = prev.filter((t) => t.batchId !== batchId && !isDeprecatedTest(t));
                 const next = [...otherBatchTests, ...cleanCloud];
@@ -2317,7 +2327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .catch(() => {});
           return;
         }
-        const cleanCloud = rawTests.filter((t: any) => !isDeprecatedTest(t));
+        const cleanCloud = rawTests.filter((t: any) => !isDeprecatedTest(t) && !isBatchTestPendingDelete(t));
         cleanCloud.forEach((ct: any) => {
           const cId = ct?.testId || ct?.id;
           if (cId && Array.isArray(ct.questions) && ct.questions.length > 0) {
@@ -3279,9 +3289,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const deletedIdsArray = Array.from(matchingDeletedIds);
-    deleteBatchTestFromFirestore(batchId, testId, testTitle, deletedIdsArray).catch(() => {});
-    window.dispatchEvent(new CustomEvent('batch-tests-updated', { detail: { batchId, testId } }));
-  }, []);
+    const expiresAt = Date.now() + 15_000;
+    deletedIdsArray.forEach((id) => pendingDeletedBatchTestIdsRef.current.set(String(id), expiresAt));
+    invalidateLocalCurriculumCache(batchId);
+    deleteBatchTestFromFirestore(batchId, testId, testTitle, deletedIdsArray)
+      .catch(() => {})
+      .finally(() => {
+        scheduleD1CurriculumSync(batchId, 100);
+        window.dispatchEvent(new CustomEvent('batch-tests-updated', { detail: { batchId, testId } }));
+      });
+  }, [scheduleD1CurriculumSync]);
 
   const getTestsForBatch = (batchId: string) => {
     return batchTests.filter((t) => t.batchId === batchId && !isDeprecatedTest(t));
