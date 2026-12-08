@@ -17,6 +17,7 @@ import {
 import { enableContentSecurityDeterrence, obfuscateVideoKey, obfuscateBatchPdfNotes, initConsoleSecurityNotice } from './security';
 import { getLiveApiBaseUrl, getLiveWsUrl } from './liveApiConfig';
 import { secureStorage } from '../lib/secureStorage';
+import { isOfflineLocalOnlyMode } from '../lib/storage';
 import { auth, db, getCachedFullTest, sanitizeForFirestore } from '../lib/firebase';
 import { dismissNotificationId, NOTIFICATIONS_EVENT } from '../lib/notifications';
 import { isMasterUser, publishTestToBatchCatalog, isDeprecatedTest, DEPRECATED_TEST_IDS } from '../lib/masterAccount';
