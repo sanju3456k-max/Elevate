@@ -454,7 +454,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                         <div className="relative mb-1.5 sm:mb-2">
                           <LeaderboardAvatar
                             name={top2.userName}
-                            photoUrl={top2.userPhotoUrl}
+                            photoUrl={top2.userPhotoUrl || (effectiveUid && top2.userId === effectiveUid ? currentUser?.photoURL || undefined : undefined)}
                             className="w-12 h-12 sm:w-15 sm:h-15 lg:w-15 lg:h-15 rounded-full text-lg sm:text-xl shadow-md ring-2 ring-slate-300 dark:ring-zinc-600"
                           />
                           <span className="absolute -bottom-1.5 sm:-bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-full text-[9.5px] sm:text-xs font-black bg-slate-200 dark:bg-zinc-700 text-slate-800 dark:text-zinc-100 shadow-sm border border-white dark:border-zinc-800 flex items-center gap-1 sm:gap-1.5 whitespace-nowrap">
@@ -497,7 +497,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                         <div className="relative mb-1.5 sm:mb-2">
                           <LeaderboardAvatar
                             name={top1.userName}
-                            photoUrl={top1.userPhotoUrl}
+                            photoUrl={top1.userPhotoUrl || (effectiveUid && top1.userId === effectiveUid ? currentUser?.photoURL || undefined : undefined)}
                             className="w-14 h-14 sm:w-18 sm:h-18 lg:w-19 lg:h-19 rounded-full text-xl sm:text-2xl shadow-lg ring-3 sm:ring-4 ring-amber-400"
                           />
                           <span className="absolute -bottom-2 sm:-bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs md:text-[12.5px] font-black bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 shadow-md flex items-center gap-1 sm:gap-1.5 whitespace-nowrap">
@@ -539,7 +539,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                         <div className="relative mb-1.5 sm:mb-2">
                           <LeaderboardAvatar
                             name={top3.userName}
-                            photoUrl={top3.userPhotoUrl}
+                            photoUrl={top3.userPhotoUrl || (effectiveUid && top3.userId === effectiveUid ? currentUser?.photoURL || undefined : undefined)}
                             className="w-12 h-12 sm:w-15 sm:h-15 lg:w-15 lg:h-15 rounded-full text-lg sm:text-xl shadow-md ring-2 ring-amber-700/40"
                           />
                           <span className="absolute -bottom-1.5 sm:-bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-full text-[9.5px] sm:text-xs font-black bg-amber-700 text-amber-50 shadow-sm border border-white dark:border-zinc-800 flex items-center gap-1 sm:gap-1.5 whitespace-nowrap">
@@ -748,7 +748,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                         <div className="relative shrink-0">
                           <LeaderboardAvatar
                             name={entry.userName}
-                            photoUrl={entry.userPhotoUrl}
+                            photoUrl={entry.userPhotoUrl || (isCurrentUser ? currentUser?.photoURL || undefined : undefined)}
                             className="w-10 h-10 sm:w-12 sm:h-12 rounded-full text-sm sm:text-base shadow-xs"
                           />
                           {getAvatarCornerRankBadge(entry.rank)}

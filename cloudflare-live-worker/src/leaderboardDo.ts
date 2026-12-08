@@ -27,6 +27,7 @@ export interface LeaderboardEntryRecord {
 export interface PublicLeaderboardEntry {
   userId: string;
   userName: string;
+  userPhotoUrl?: string;
   score: number;
   totalPoints: number;
   percentage: number;
@@ -93,6 +94,7 @@ export class TestLeaderboardDO extends DurableObject<Env> {
           user_id TEXT PRIMARY KEY,
           user_name TEXT NOT NULL,
           user_email TEXT NOT NULL DEFAULT '',
+          user_photo_url TEXT NOT NULL DEFAULT '',
           score REAL NOT NULL,
           total_points REAL NOT NULL,
           percentage REAL NOT NULL,
@@ -115,6 +117,9 @@ export class TestLeaderboardDO extends DurableObject<Env> {
         CREATE INDEX IF NOT EXISTS idx_leaderboard_rank
           ON leaderboard_entries (score DESC, time_spent_seconds ASC, completed_at ASC);
       `);
+      try {
+        this.sql.exec(`ALTER TABLE leaderboard_entries ADD COLUMN user_photo_url TEXT NOT NULL DEFAULT '';`);
+      } catch {}
     });
   }
 
@@ -177,6 +182,7 @@ export class TestLeaderboardDO extends DurableObject<Env> {
       userId,
       userName,
       userEmail,
+      userPhotoUrl: String(input.userPhotoUrl || "").trim().slice(0, 512) || undefined,
       score,
       totalPoints,
       percentage,
@@ -198,17 +204,19 @@ export class TestLeaderboardDO extends DurableObject<Env> {
 
   private insertFirstAttempt(entry: LeaderboardEntryRecord): boolean {
     const nowMs = Date.now();
+    const cleanPhoto = String(entry.userPhotoUrl || "").trim().slice(0, 512);
     const cursor = this.sql.exec(
       `INSERT OR IGNORE INTO leaderboard_entries (
-        user_id, user_name, user_email, score, total_points, percentage,
+        user_id, user_name, user_email, user_photo_url, score, total_points, percentage,
         time_spent_seconds, attempt_mode, completed_at, test_title,
         attempt_number, first_attempt_id, is_guest, batch_id,
         wrong_indices_json, unattempted_indices_json, flagged_indices_json,
         user_answers_json, questions_count, created_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entry.userId,
       entry.userName,
       entry.userEmail || "",
+      cleanPhoto,
       entry.score,
       entry.totalPoints,
       entry.percentage,
@@ -328,7 +336,7 @@ export class TestLeaderboardDO extends DurableObject<Env> {
         first_attempt_id: string | null;
         is_guest: number;
       }>(
-        `SELECT user_id, user_name, score, total_points, percentage,
+        `SELECT user_id, user_name, user_photo_url, score, total_points, percentage,
                 time_spent_seconds, attempt_mode, completed_at, test_title,
                 attempt_number, first_attempt_id, is_guest
          FROM leaderboard_entries
@@ -338,9 +346,10 @@ export class TestLeaderboardDO extends DurableObject<Env> {
       )
       .toArray();
 
-    const entries: PublicLeaderboardEntry[] = rows.map((row) => ({
+    const entries: PublicLeaderboardEntry[] = rows.map((row: any) => ({
       userId: row.user_id,
       userName: row.user_name,
+      userPhotoUrl: row.user_photo_url || undefined,
       score: row.score,
       totalPoints: row.total_points,
       percentage: row.percentage,

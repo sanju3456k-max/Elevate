@@ -2532,8 +2532,11 @@ export function saveLocalLeaderboardEntry(
       } catch {}
       const index = existing.findIndex((e) => e.userId === entry.userId);
       if (index >= 0) {
-        // Strict First-Attempt Only policy:
-        // Do not overwrite previous first attempt!
+        // Strict First-Attempt Only policy: do not overwrite score, but backfill missing photoURL
+        if (entry.userPhotoUrl && !existing[index].userPhotoUrl) {
+          existing[index] = { ...existing[index], userPhotoUrl: entry.userPhotoUrl };
+          secureStorage.setItem(key, JSON.stringify(existing));
+        }
         return false;
       } else {
         existing.push({

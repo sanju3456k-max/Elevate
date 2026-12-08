@@ -1921,6 +1921,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
           userId: auth.user.uid,
           userEmail: auth.user.email || "",
           userName: String(body.userName || auth.user.name || auth.user.email?.split("@")[0] || "Learner"),
+          userPhotoUrl: String(body.userPhotoUrl || (auth.user as any).picture || "").trim() || undefined,
           isGuest: false,
         };
       } else if (isGuestPayload && /^guest_[a-zA-Z0-9_-]{3,80}$/.test(rawUserId)) {
