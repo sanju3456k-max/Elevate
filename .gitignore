@@ -29,6 +29,9 @@ android/app/src/*/assets/public/
 .wrangler/
 .sim-cache/
 .emulator-data/
+.emulator-data-tmp/
+.emulator-data-named-db.json
+firebase-export-*/
 
 # Single-file white-label client specs (contain API keys/signing/secrets)
 white-label-specs/*.institute.json

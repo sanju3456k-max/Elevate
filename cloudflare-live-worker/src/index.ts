@@ -1861,6 +1861,37 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
     }
 
     // Leaderboard & Cohort Analytics (TestLeaderboardDO SQLite + Workers Cache)
+    // Includes local emulator KV fallback when Miniflare3 SQLite DO throws on Windows.
+    interface LocalLbState {
+      canonicalId: string;
+      testTitle: string;
+      updatedAt: string;
+      revisionNumber: number;
+      entries: LeaderboardEntryRecord[];
+    }
+    const lbSort = (a: LeaderboardEntryRecord, b: LeaderboardEntryRecord) =>
+      b.score - a.score ||
+      a.timeSpentSeconds - b.timeSpentSeconds ||
+      String(a.completedAt || "").localeCompare(String(b.completedAt || ""));
+
+    const getLocalLbState = async (canonicalId: string): Promise<LocalLbState> => {
+      const kvKey = `local_emu_lb:${canonicalId}`;
+      const existing = await kvGetJson<LocalLbState>(env.ELEVATE_CATALOG_KV!, kvKey, 86400);
+      return (
+        existing || {
+          canonicalId,
+          testTitle: "",
+          updatedAt: new Date().toISOString(),
+          revisionNumber: 1,
+          entries: [],
+        }
+      );
+    };
+    const saveLocalLbState = async (canonicalId: string, state: LocalLbState) => {
+      await kvPutJson(env.ELEVATE_CATALOG_KV!, `local_emu_lb:${canonicalId}`, state, 86400);
+    };
+    const canUseLocalLbFallback = () => env.ALLOW_EMULATOR_AUTH === "true" && Boolean(env.ELEVATE_CATALOG_KV);
+
     const leaderboardMatch = pathname.match(/^\/api\/leaderboards\/([^/]+)$/);
     if (leaderboardMatch && request.method === "GET") {
       const canonicalId = decodeURIComponent(leaderboardMatch[1]).trim().slice(0, 180);
@@ -1881,8 +1912,37 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         return new Response(cached.body, { status: cached.status, headers: hitHeaders });
       }
 
-      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
-      const summary = await lbStub.getPublicSummary(canonicalId, limit);
+      let summary: any;
+      try {
+        const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+        summary = await lbStub.getPublicSummary(canonicalId, limit);
+      } catch (err) {
+        if (!canUseLocalLbFallback()) throw err;
+        const st = await getLocalLbState(canonicalId);
+        const sorted = [...st.entries].sort(lbSort).slice(0, limit);
+        summary = {
+          canonicalId,
+          testTitle: st.testTitle || sorted[0]?.testTitle || "",
+          entries: sorted.map((e) => ({
+            userId: e.userId,
+            userName: e.userName,
+            userPhotoUrl: e.userPhotoUrl,
+            score: e.score,
+            totalPoints: e.totalPoints,
+            percentage: e.percentage,
+            timeSpentSeconds: e.timeSpentSeconds,
+            attemptMode: e.attemptMode || "online",
+            completedAt: e.completedAt,
+            testTitle: e.testTitle || "",
+            attemptNumber: e.attemptNumber || 1,
+            firstAttemptId: e.firstAttemptId,
+            isGuest: e.isGuest,
+          })),
+          totalParticipants: st.entries.length,
+          updatedAt: st.updatedAt,
+          revisionNumber: st.revisionNumber || 1,
+        };
+      }
       const res = new Response(JSON.stringify(summary), {
         status: 200,
         headers: {
@@ -1936,8 +1996,28 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         return jsonResponse({ error: "Authentication required to submit leaderboard score." }, 401, corsHeaders);
       }
 
-      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
-      const result = await lbStub.submitEntry(canonicalId, verifiedEntry);
+      let result: any;
+      try {
+        const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+        result = await lbStub.submitEntry(canonicalId, verifiedEntry);
+      } catch (err) {
+        if (!canUseLocalLbFallback()) throw err;
+        const st = await getLocalLbState(canonicalId);
+        const existingIdx = st.entries.findIndex((e) => e.userId === verifiedEntry.userId);
+        let inserted = false;
+        if (existingIdx === -1) {
+          st.entries.push({ ...verifiedEntry, attemptNumber: 1 });
+          inserted = true;
+        } else if (verifiedEntry.userPhotoUrl && !st.entries[existingIdx].userPhotoUrl) {
+          st.entries[existingIdx].userPhotoUrl = verifiedEntry.userPhotoUrl;
+        }
+        if (verifiedEntry.testTitle && !st.testTitle) st.testTitle = verifiedEntry.testTitle;
+        st.updatedAt = new Date().toISOString();
+        await saveLocalLbState(canonicalId, st);
+        const sorted = [...st.entries].sort(lbSort);
+        const rank = Math.max(1, sorted.findIndex((e) => e.userId === verifiedEntry.userId) + 1);
+        result = { inserted, rank, totalParticipants: st.entries.length };
+      }
 
       // Invalidate edge cache variants for this canonicalId
       const cache = (caches as unknown as { default: Cache }).default;
@@ -1986,8 +2066,49 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const canonicalId = decodeURIComponent(regradeMatch[1]).trim().slice(0, 180);
       const questions = Array.isArray(body?.questions) ? body.questions : [];
       const revisionNumber = Number(body?.revisionNumber || 1) || 1;
-      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
-      const result = await lbStub.regradeEntries(questions, revisionNumber);
+      let result: any;
+      try {
+        const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+        result = await lbStub.regradeEntries(questions, revisionNumber);
+      } catch (err) {
+        if (!canUseLocalLbFallback()) throw err;
+        const st = await getLocalLbState(canonicalId);
+        let updatedCount = 0;
+        const activeQs = questions.filter((q) => !q.isDropped);
+        const totalPoints = activeQs.reduce((sum, q) => sum + Number(q.positiveMarks ?? q.marks ?? 4), 0) || 1;
+        st.entries = st.entries.map((entry) => {
+          const answers = entry.userAnswers || {};
+          let score = 0;
+          questions.forEach((q, idx) => {
+            if (q.isDropped) return;
+            const pos = Number(q.positiveMarks ?? q.marks ?? 4);
+            const neg = Number(q.negativeMarks ?? 1);
+            const ans = (answers as any)[q.id || String(idx)] ?? (answers as any)[String(idx)];
+            const attempted = ans !== undefined && ans !== null && ans !== "";
+            const gMarks = Number(q.graceMarks || 0);
+            if (q.graceMode === "all" || (q.graceMode === "attempted" && attempted)) {
+              score += gMarks > 0 ? gMarks : pos;
+              return;
+            }
+            if (!attempted) return;
+            const isCorrect = Array.isArray(q.correctAnswers)
+              ? q.correctAnswers.includes(Number(ans))
+              : Number(ans) === Number(q.correctAnswer);
+            score += isCorrect ? pos : -neg;
+          });
+          updatedCount++;
+          return {
+            ...entry,
+            score: Math.round(score * 100) / 100,
+            totalPoints,
+            percentage: Math.round((score / totalPoints) * 1000) / 10,
+          };
+        });
+        st.revisionNumber = revisionNumber;
+        st.updatedAt = new Date().toISOString();
+        await saveLocalLbState(canonicalId, st);
+        result = { updatedCount, revisionNumber };
+      }
 
       const cache = (caches as unknown as { default: Cache }).default;
       await Promise.all([
@@ -2020,8 +2141,24 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       const canonicalId = decodeURIComponent(adminCohortMatch[1]).trim().slice(0, 180);
       const includeGuests = url.searchParams.get("includeGuests") !== "false";
       const batchIdFilter = (url.searchParams.get("batchId") || "").trim() || undefined;
-      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
-      const cohort = await lbStub.getAdminCohort(canonicalId, includeGuests, batchIdFilter);
+      let cohort: any;
+      try {
+        const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+        cohort = await lbStub.getAdminCohort(canonicalId, includeGuests, batchIdFilter);
+      } catch (err) {
+        if (!canUseLocalLbFallback()) throw err;
+        const st = await getLocalLbState(canonicalId);
+        const filtered = st.entries
+          .filter((e) => (includeGuests ? true : !e.isGuest) && (!batchIdFilter || e.batchId === batchIdFilter))
+          .sort(lbSort);
+        cohort = {
+          canonicalId,
+          testTitle: st.testTitle || filtered[0]?.testTitle || "",
+          entries: filtered,
+          totalParticipants: filtered.length,
+          updatedAt: st.updatedAt,
+        };
+      }
       return jsonResponse(cohort, 200, corsHeaders);
     }
 

@@ -335,7 +335,17 @@ export const DesktopLmsStudio: React.FC<DesktopLmsStudioProps> = ({
   const allCandidateTests = useMemo(() => {
     const map = new Map<string, MathTest>();
     (availableTests || []).forEach((t) => {
-      if (t?.id && !isDeprecatedTest(t)) map.set(t.id, t);
+      if (t?.id && !isDeprecatedTest(t)) {
+        const hasCount = (t.questions?.length || 0) > 0 || (t.questionCount || 0) > 0;
+        if (hasCount) {
+          map.set(t.id, t);
+        } else {
+          const cached = getCachedFullTest(t.id);
+          const matchingBt = (batchTests || []).find((bt) => (bt.testId || bt.id) === t.id);
+          const resolvedCount = cached?.questions?.length || (cached as any)?.questionCount || matchingBt?.questionCount || 0;
+          map.set(t.id, resolvedCount > 0 ? { ...t, questionCount: resolvedCount, questions: cached?.questions || t.questions } : t);
+        }
+      }
     });
     try {
       const pub = getGlobalPublishedTests();

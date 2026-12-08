@@ -6,8 +6,79 @@ import path from 'path';
 const rootDir = process.cwd();
 const workerDir = path.join(rootDir, 'cloudflare-live-worker');
 const emulatorDataDir = path.join(rootDir, '.emulator-data');
+const emulatorTempDir = path.join(rootDir, '.emulator-data-tmp');
+const namedDbSnapshotFile = path.join(rootDir, '.emulator-data-named-db.json');
+const fbCfgPath = path.join(rootDir, 'firebase-applet-config.json');
+const fbCfg = fs.existsSync(fbCfgPath) ? JSON.parse(fs.readFileSync(fbCfgPath, 'utf8')) : {};
+const fbProjectId = fbCfg.projectId || 'mock-math-test';
+const fbNamedDatabaseId = fbCfg.firestoreDatabaseId || '(default)';
 const children = [];
 let shuttingDown = false;
+let isExportingSnapshot = false;
+let snapshotTimer = null;
+
+async function backupNamedFirestoreDb() {
+  if (!fbNamedDatabaseId || fbNamedDatabaseId === '(default)') return;
+  try {
+    const parent = `projects/${fbProjectId}/databases/${fbNamedDatabaseId}/documents`;
+    const res = await fetch(`http://127.0.0.1:8080/v1/${parent}:runQuery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+      body: JSON.stringify({ structuredQuery: { from: [{ allDescendants: true }] } }),
+    });
+    if (!res.ok) return;
+    const rows = await res.json();
+    const docs = Array.isArray(rows)
+      ? rows.filter((r) => r && r.document && r.document.name).map((r) => ({ name: r.document.name, fields: r.document.fields || {} }))
+      : [];
+    if (docs.length > 0 || fs.existsSync(namedDbSnapshotFile)) {
+      const tmpFile = `${namedDbSnapshotFile}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify({ projectId: fbProjectId, databaseId: fbNamedDatabaseId, docs }, null, 2));
+      fs.renameSync(tmpFile, namedDbSnapshotFile);
+    }
+  } catch {}
+}
+
+async function restoreNamedFirestoreDb() {
+  if (!fbNamedDatabaseId || fbNamedDatabaseId === '(default)' || !fs.existsSync(namedDbSnapshotFile)) return;
+  try {
+    const snap = JSON.parse(fs.readFileSync(namedDbSnapshotFile, 'utf8'));
+    const docs = Array.isArray(snap?.docs) ? snap.docs : [];
+    for (const d of docs) {
+      if (!d?.name) continue;
+      await fetch(`http://127.0.0.1:8080/v1/${d.name}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+        body: JSON.stringify({ fields: d.fields || {} }),
+      }).catch(() => {});
+    }
+    if (docs.length > 0) {
+      console.log(`💾 Restored ${docs.length} document(s) into Firestore named DB (${fbNamedDatabaseId})`);
+    }
+  } catch {}
+}
+
+async function exportEmulatorSnapshot() {
+  if (isExportingSnapshot) return;
+  isExportingSnapshot = true;
+  try {
+    await backupNamedFirestoreDb();
+    fs.rmSync(emulatorTempDir, { recursive: true, force: true });
+    const res = await fetch('http://127.0.0.1:4400/_admin/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: emulatorTempDir, initiatedBy: 'local-stack' }),
+    });
+    if (res.ok && fs.existsSync(path.join(emulatorTempDir, 'firebase-export-metadata.json'))) {
+      fs.rmSync(emulatorDataDir, { recursive: true, force: true });
+      fs.renameSync(emulatorTempDir, emulatorDataDir);
+    }
+  } catch {
+    // Hub may not be up yet or already stopped
+  } finally {
+    isExportingSnapshot = false;
+  }
+}
 
 function detectJava21Home() {
   if (process.platform !== 'win32') return null;
@@ -129,10 +200,15 @@ function startChild(label, command, cwd, extraEnv = {}) {
   return child;
 }
 
-function shutdown() {
+async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log('\n🛑 Shutting down local emulator stack...');
+  if (snapshotTimer) {
+    clearInterval(snapshotTimer);
+    snapshotTimer = null;
+  }
+  console.log('\n🛑 Saving emulator state & shutting down local emulator stack...');
+  await exportEmulatorSnapshot().catch(() => {});
   for (const child of children) {
     if (!child.pid) continue;
     try {
@@ -164,9 +240,18 @@ try {
 }
 
 // 1. Firebase Local Emulator Suite (Firestore :8080, Auth :9099, UI :4000) with persistent .emulator-data
+if (
+  !fs.existsSync(path.join(emulatorDataDir, 'firebase-export-metadata.json')) &&
+  fs.existsSync(path.join(emulatorTempDir, 'firebase-export-metadata.json'))
+) {
+  try {
+    fs.rmSync(emulatorDataDir, { recursive: true, force: true });
+    fs.renameSync(emulatorTempDir, emulatorDataDir);
+  } catch {}
+}
 const hasSavedState = fs.existsSync(path.join(emulatorDataDir, 'firebase-export-metadata.json'));
 const emulatorArgs = [
-  'npx firebase emulators:start --only firestore,auth',
+  `npx firebase emulators:start --project "${fbProjectId}" --only firestore,auth`,
   hasSavedState ? `--import="${emulatorDataDir}"` : '',
   `--export-on-exit="${emulatorDataDir}"`,
 ]
@@ -199,12 +284,17 @@ startChild(
 
 try {
   await Promise.all([
-    waitForPort(8080),
-    waitForPort(9099),
-    waitForPort(8787),
-    waitForPort(3000),
+    waitForPort(8080, '127.0.0.1', 90000),
+    waitForPort(9099, '127.0.0.1', 90000),
+    waitForPort(8787, '127.0.0.1', 60000),
+    waitForPort(3000, '127.0.0.1', 60000),
   ]);
+  await restoreNamedFirestoreDb();
   await seedDefaultAuthEmulatorAccounts();
+  await exportEmulatorSnapshot();
+  snapshotTimer = setInterval(() => {
+    void exportEmulatorSnapshot();
+  }, 10000);
   console.log('\n==============================================================');
   console.log('🧪 [LOCAL EMULATOR STACK READY — ZERO CLOUD QUOTA]');
   console.log('   • Elevate App:        http://localhost:3000');

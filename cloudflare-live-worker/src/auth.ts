@@ -108,8 +108,9 @@ export async function verifyFirebaseToken(
   if (!header || !payload) return null;
   const isEmulatorToken = allowEmulator && header.alg === "none";
   if (!isEmulatorToken && (header.alg !== "RS256" || !header.kid)) return null;
-  if (payload.aud !== projectId) return null;
-  if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
+  const validProjectIds = isEmulatorToken ? new Set([projectId, "demo-no-project"]) : new Set([projectId]);
+  if (!payload.aud || !validProjectIds.has(payload.aud)) return null;
+  if (!payload.iss || !validProjectIds.has(payload.iss.replace("https://securetoken.google.com/", ""))) return null;
   if (!payload.sub || typeof payload.sub !== "string") return null;
 
   const nowSec = Math.floor(Date.now() / 1000);

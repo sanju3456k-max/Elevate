@@ -862,6 +862,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     secureStorage.removeItem(`math_mock_batch_curr_time_${cb.id}`);
                   }
                 } catch {}
+                // Real-time UI refresh for open batch or enrolled students in Test Library / Home
+                const curActiveBatch = activeBatchIdRef.current;
+                if (curActiveBatch && serverBeacon && localBeacon && serverBeacon !== localBeacon) {
+                  loadCurriculumForBatchRef.current?.(curActiveBatch, true).catch(() => {});
+                } else if (serverBeacon && localBeacon && serverBeacon !== localBeacon && !isMasterUser(auth.currentUser)) {
+                  const enrolledIds = Array.from(verifiedCloudBatchIdsRef.current);
+                  if (enrolledIds.length > 0) {
+                    enrolledIds.forEach((bId) => {
+                      loadCurriculumForBatchRef.current?.(bId, true).catch(() => {});
+                    });
+                    Promise.all(
+                      enrolledIds.map((bId) =>
+                        fetchBatchTestsFromFirestore(bId)
+                          .then((ct) => ({ bId, tests: (ct || []).filter((t: any) => !isDeprecatedTest(t) && !isBatchTestPendingDelete(t)) }))
+                          .catch(() => ({ bId, tests: [] as any[] }))
+                      )
+                    )
+                      .then((results) => {
+                        const fetchedByBatch = new Map(results.map((r) => [r.bId, r.tests]));
+                        const allFetched = results.flatMap((r) => r.tests);
+                        setBatchTests((prev) => {
+                          const untouched = prev.filter((t) => !fetchedByBatch.has(t.batchId) && !isDeprecatedTest(t));
+                          const next = [...untouched, ...allFetched];
+                          if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}`)) {
+                            return prev;
+                          }
+                          try {
+                            secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
+                          } catch {}
+                          window.dispatchEvent(new CustomEvent('tests-published-updated'));
+                          return next;
+                        });
+                      })
+                      .catch(() => {});
+                  }
+                }
               }
             })
             .catch(() => {});
@@ -1775,8 +1811,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       chaptersRef.current = next;
       const target = next.find((c) => c.id === chapterId);
       if (target) {
-        syncChapterToFirestore(target.batchId, target)
+        Promise.all([
+          syncChapterToFirestore(target.batchId, target).catch(() => {}),
+          isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()
+            ? cfSaveBatchCurriculum(target.batchId, {
+                chapters: next.filter((c) => c.batchId === target.batchId),
+                lectures: lecturesRef.current.filter((l) => l.batchId === target.batchId),
+              }).catch(() => {})
+            : Promise.resolve(),
+        ])
           .then(() => {
+            touchBatchCatalogBeacon(target.batchId).catch(() => {});
             triggerAdminPushBroadcast({
               title: 'New Study Notes PDF',
               body: newNote.title,
@@ -1789,7 +1834,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }).catch(() => {});
           })
           .catch(() => {});
-        scheduleD1CurriculumSync(target.batchId);
       }
       return next;
     });
@@ -1832,7 +1876,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const target = next.find((c) => c.id === chapterId);
       if (target) {
-        syncChapterToFirestore(target.batchId, target).catch(() => {});
+        chaptersRef.current = next;
+        scheduleD1CurriculumSync(target.batchId, 100);
         try {
           secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
         } catch {}
@@ -1852,7 +1897,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               questionCount: hydrated.length,
             };
           }
-          publishTestToBatchCatalog(target.batchId, testObj).catch(() => {});
           const dur = testObj ? getTestDurationMinutes(testObj) : 25;
           const card: BatchTestCard = {
             id: testId,
@@ -1872,23 +1916,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             chunkEstimatedBytes: 85 * 1024,
             publishedAt: new Date().toISOString(),
           };
-          syncBatchTestToFirestore(target.batchId, {
-            ...card,
-            questions: testObj.questions || [],
-          }).catch(() => {});
-          if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-            cfPublishCatalogTest({
-              batchId: target.batchId,
-              workspaceId: (testObj as any).workspaceId || 'primary',
-              test: {
-                ...(testObj as any),
-                id: testId,
-                testId,
-                questions: testObj.questions || [],
-              },
-              card: card as unknown as Record<string, unknown>,
-            }).catch(() => {});
-          }
+          Promise.all([
+            syncChapterToFirestore(target.batchId, target).catch(() => {}),
+            publishTestToBatchCatalog(target.batchId, testObj).catch(() => {}),
+            syncBatchTestToFirestore(target.batchId, {
+              ...card,
+              questions: testObj.questions || [],
+            }).catch(() => {}),
+            isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()
+              ? cfPublishCatalogTest({
+                  batchId: target.batchId,
+                  workspaceId: (testObj as any).workspaceId || 'primary',
+                  test: {
+                    ...(testObj as any),
+                    id: testId,
+                    testId,
+                    questions: testObj.questions || [],
+                  },
+                  card: card as unknown as Record<string, unknown>,
+                }).catch(() => {})
+              : Promise.resolve(),
+          ])
+            .then(() => {
+              touchBatchCatalogBeacon(target.batchId).catch(() => {});
+            })
+            .catch(() => {});
           setBatchTests((btPrev) => {
             const filtered = btPrev.filter((b) => (b.testId || b.id) !== testId || b.batchId !== target.batchId);
             const updatedBt = [card, ...filtered];
@@ -2072,6 +2124,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const CURRICULUM_TTL_MS = 5 * 60 * 1000; // 5m TTL (invalidated immediately on admin edit via catalog beacon)
 
+  const chapterSyncFingerprint = (c: any) =>
+    `${c.id}:${c.batchId}:${c.title}:${c.order}:${c.updatedAt || ''}:${(c.pdfNotes || []).map((n: any) => `${n.id}:${n.title || ''}`).join(',')}:${(c.testIds || []).join(',')}`;
+
+  const lectureSyncFingerprint = (l: any) =>
+    `${l.id}:${l.batchId}:${l.chapterId}:${l.title}:${l.videoUrl || ''}:${l.pdfUrl || ''}:${l.isFreePreview}:${l.updatedAt || ''}:${(l.pdfNotes || []).map((n: any) => `${n.id}:${n.title || ''}`).join(',')}`;
+
   const loadCurriculumForBatch = useCallback(async (batchId: string, forceRefresh = false) => {
     if (!batchId) return;
 
@@ -2127,7 +2185,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setChapters((prev) => {
           const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
           const next = [...otherBatchChaps, ...cloudChaps];
-          if (!hasArrayChanged(prev, next, (c) => `${c.id}:${c.batchId}:${c.title}:${c.order}`)) {
+          if (!hasArrayChanged(prev, next, chapterSyncFingerprint)) {
             return prev;
           }
           chaptersRef.current = next;
@@ -2143,7 +2201,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLectures((prev) => {
           const otherBatchLecs = prev.filter((l) => l.batchId !== batchId);
           const next = [...otherBatchLecs, ...mergePendingLectures(batchId, cloudLecs)];
-          if (!hasArrayChanged(prev, next, (l) => `${l.id}:${l.batchId}:${l.chapterId}:${l.title}:${l.videoUrl || ''}:${l.pdfUrl || ''}:${l.isFreePreview}`)) {
+          if (!hasArrayChanged(prev, next, lectureSyncFingerprint)) {
             return prev;
           }
           lecturesRef.current = next;
@@ -2173,6 +2231,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             try {
               secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
             } catch {}
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('tests-published-updated'));
+            }
             return next;
           });
         }).catch(() => {});
@@ -2260,7 +2321,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setChapters((prev) => {
           const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
           const next = [...otherBatchChaps, ...cloudChaps];
-          if (!hasArrayChanged(prev, next, (c) => `${c.id}:${c.batchId}:${c.title}:${c.order}`)) {
+          if (!hasArrayChanged(prev, next, chapterSyncFingerprint)) {
             return prev;
           }
           chaptersRef.current = next;
@@ -2285,7 +2346,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLectures((prev) => {
           const otherBatchLecs = prev.filter((l) => l.batchId !== batchId);
           const next = [...otherBatchLecs, ...mergePendingLectures(batchId, cloudLecs)];
-          if (!hasArrayChanged(prev, next, (l) => `${l.id}:${l.batchId}:${l.chapterId}:${l.title}:${l.videoUrl || ''}:${l.pdfUrl || ''}:${l.isFreePreview}`)) {
+          if (!hasArrayChanged(prev, next, lectureSyncFingerprint)) {
             return prev;
           }
           lecturesRef.current = next;

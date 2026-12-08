@@ -118,9 +118,10 @@ export class TestLeaderboardDO extends DurableObject<Env> {
         CREATE INDEX IF NOT EXISTS idx_leaderboard_rank
           ON leaderboard_entries (score DESC, time_spent_seconds ASC, completed_at ASC);
       `);
-      try {
+      const cols = this.sql.exec<{ name: string }>(`PRAGMA table_info(leaderboard_entries)`).toArray();
+      if (!cols.some((c) => c.name === "user_photo_url")) {
         this.sql.exec(`ALTER TABLE leaderboard_entries ADD COLUMN user_photo_url TEXT NOT NULL DEFAULT '';`);
-      } catch {}
+      }
     });
   }
 

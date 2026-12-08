@@ -39,6 +39,7 @@ import {
   type ActivityPeriod,
 } from '../../utils/activityStats';
 import type { MathTest, TestAttempt, UserProfile } from '../../types';
+import { SAMPLE_MATH_TESTS } from '../../data/sampleTests';
 import type { User } from 'firebase/auth';
 import type { Batch } from '../../lms/types';
 import { useApp, getFacultyAvatarUrl } from '../../lms/LmsContext';
@@ -424,26 +425,66 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     return b ? b.title : '';
   }, [batches, latestLecture]);
 
-  // Derive latest test strictly for student's enrolled batches (or all if master)
+  // Derive latest real test strictly from published batch tests / non-sample tests (never show default sample test names)
   const latestTest = useMemo(() => {
+    const sampleIds = new Set(SAMPLE_MATH_TESTS.map((s) => s.id));
+    const isSample = (t: any) => Boolean(t?.id && sampleIds.has(t.id));
+    const toMs = (v: any): number => {
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+      if (typeof v === 'string' && v) {
+        const parsed = Date.parse(v);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return 0;
+    };
+    const itemMs = (item: any) => Math.max(toMs(item?.publishedAt), toMs(item?.updatedAt), toMs(item?.createdAt));
+    const synthesizeCard = (card: any): MathTest => {
+      const resolvedMinutes = getTestDurationMinutes(card);
+      return {
+        id: card.testId || card.id || 'batch_test',
+        title: card.title || 'Batch Mock Assessment',
+        topic: card.topic || 'General Practice',
+        timeLimitMinutes: resolvedMinutes,
+        durationMinutes: resolvedMinutes,
+        questionCount: card.questionCount || 25,
+        questions: [],
+        createdAt: itemMs(card) || Date.now(),
+      };
+    };
+
+    const realTests = (tests || [])
+      .filter((t) => !isDeprecatedTest(t) && !isSample(t))
+      .sort((a, b) => itemMs(b) - itemMs(a));
+
     if (isMaster) {
-      return tests && tests.length > 0 ? tests[0] : null;
+      const latestMasterBatchCard = [...(batchTests || [])]
+        .filter((bt) => !isDeprecatedTest(bt))
+        .sort((a, b) => itemMs(b) - itemMs(a))[0];
+      if (latestMasterBatchCard) {
+        const cardTid = latestMasterBatchCard.testId || latestMasterBatchCard.id;
+        const matched = realTests.find((t) => t.id === cardTid);
+        return matched ? { ...matched, title: latestMasterBatchCard.title || matched.title } : synthesizeCard(latestMasterBatchCard);
+      }
+      return realTests[0] || null;
     }
 
     if (enrolledBatchIdSet.size === 0) {
       return null;
     }
 
-    // Collect all test IDs belonging to the student's enrolled batches
-    const enrolledBatchTestIds = new Set<string>();
-    (batchTests || []).forEach((bt) => {
-      if (isDeprecatedTest(bt)) return;
-      if (enrolledBatchIdSet.has(bt.batchId)) {
-        if (bt.testId) enrolledBatchTestIds.add(bt.testId);
-        if (bt.id) enrolledBatchTestIds.add(bt.id);
-      }
-    });
+    const enrolledCards = [...(batchTests || [])]
+      .filter((bt) => !isDeprecatedTest(bt) && enrolledBatchIdSet.has(bt.batchId))
+      .sort((a, b) => itemMs(b) - itemMs(a));
 
+    if (enrolledCards.length > 0) {
+      const latestCard = enrolledCards[0];
+      const cardTid = latestCard.testId || latestCard.id;
+      const matched = realTests.find((t) => t.id === cardTid);
+      return matched ? { ...matched, title: latestCard.title || matched.title } : synthesizeCard(latestCard);
+    }
+
+    // Fallback to chapter-linked test IDs
+    const enrolledBatchTestIds = new Set<string>();
     (chapters || []).forEach((c) => {
       if (enrolledBatchIdSet.has(c.batchId) && Array.isArray(c.testIds)) {
         c.testIds.forEach((tid) => {
@@ -454,30 +495,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       }
     });
 
-    // Find the latest test in tests matching enrolled batch test IDs
-    const matched = tests.find(
-      (t) => !isDeprecatedTest(t) && (enrolledBatchTestIds.has(t.id) || Boolean((t as any).batchId && enrolledBatchIdSet.has((t as any).batchId)))
+    const matched = realTests.find(
+      (t) => enrolledBatchTestIds.has(t.id) || Boolean((t as any).batchId && enrolledBatchIdSet.has((t as any).batchId))
     );
-    if (matched) return matched;
-
-    // If a batch test exists in batchTests but isn't yet in available tests array, synthesize a test card object
-    const latestBatchTestCard = (batchTests || []).find((bt) => !isDeprecatedTest(bt) && enrolledBatchIdSet.has(bt.batchId));
-    if (latestBatchTestCard) {
-      const resolvedMinutes = getTestDurationMinutes(latestBatchTestCard);
-      const synthTest: MathTest = {
-        id: latestBatchTestCard.testId || latestBatchTestCard.id || 'batch_test',
-        title: latestBatchTestCard.title || 'Batch Mock Assessment',
-        topic: latestBatchTestCard.topic || 'General Practice',
-        timeLimitMinutes: resolvedMinutes,
-        durationMinutes: resolvedMinutes,
-        questionCount: latestBatchTestCard.questionCount || 25,
-        questions: [],
-        createdAt: latestBatchTestCard.publishedAt || Date.now(),
-      };
-      return synthTest;
-    }
-
-    return null;
+    return matched || null;
   }, [tests, batchTests, chapters, enrolledBatchIdSet, isMaster]);
 
   const latestTestQuestionCount = (() => {

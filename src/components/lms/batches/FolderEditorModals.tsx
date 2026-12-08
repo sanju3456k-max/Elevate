@@ -794,7 +794,7 @@ export const LinkTestModal: React.FC<LinkTestModalProps> = ({
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold truncate">{t.title}</p>
                     <p className="text-[11px] text-slate-700 dark:text-zinc-300 font-medium tabular-nums">
-                      {t.questions?.length || 0} Questions • {getTestDurationMinutes(t)} Mins • {t.difficulty || 'Medium'}
+                      {t.questions?.length || t.questionCount || 0} Questions • {getTestDurationMinutes(t)} Mins • {t.difficulty || 'Medium'}
                     </p>
                   </div>
                   <div

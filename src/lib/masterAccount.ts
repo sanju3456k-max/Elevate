@@ -15,7 +15,7 @@ import { doesAttemptBelongToTestPaper, ensureUniqueTestAndQuestionIds } from '..
 import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests, loadScopedAttempts, getAllDeletedTestIds } from './storage';
 import { secureStorage } from './secureStorage';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
-import { syncBatchTestToFirestore } from './batchCloudSync';
+import { syncBatchTestToFirestore, touchBatchCatalogBeacon } from './batchCloudSync';
 import { triggerAdminPushBroadcast } from './pushNotificationBridge';
 import { getTestDurationMinutes } from '../utils/testFormatConverter';
 import { getAllAttemptsAcrossAllUsersFromIndexedDB } from './indexedDbStorage';
@@ -4458,24 +4458,26 @@ export async function publishTestToBatchCatalog(
       { merge: true }
     );
 
-    // Sync individual batch test document with complete questions & paperLayout for direct access
+    // Sync individual batch test document & Cloudflare D1 BEFORE triggering push/beacon
+    // so student devices never pull stale data when the real-time event arrives.
     const fullTestDoc = {
       ...newCard,
       questions: sanitizedTest.questions || [],
       questionCount: sanitizedTest.questions?.length || newCard.questionCount,
       updatedAt: test.updatedAt || nowIso,
     };
-    syncBatchTestToFirestore(cleanBatchId, fullTestDoc).catch(() => {});
-
-    // Mirror to Phase 3 Cloudflare D1 + Edge Cache (bypassing Firestore 750 KB chunk cap)
-    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-      cfPublishCatalogTest({
-        batchId: cleanBatchId,
-        workspaceId: (test as any).workspaceId || 'primary',
-        test: sanitizedTest,
-        card: newCard,
-      }).catch(() => {});
-    }
+    await Promise.all([
+      syncBatchTestToFirestore(cleanBatchId, fullTestDoc).catch(() => {}),
+      isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()
+        ? cfPublishCatalogTest({
+            batchId: cleanBatchId,
+            workspaceId: (test as any).workspaceId || 'primary',
+            test: sanitizedTest,
+            card: newCard,
+          }).catch(() => {})
+        : Promise.resolve(),
+    ]);
+    touchBatchCatalogBeacon(cleanBatchId).catch(() => {});
 
     // Update Encrypted Vault cache
     try {

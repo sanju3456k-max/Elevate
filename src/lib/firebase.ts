@@ -1938,7 +1938,7 @@ export async function saveTestToFirestore(test: MathTest, overrideAuthorId?: str
     isPublic: test.isPublic !== undefined ? test.isPublic : true,
     createdAt: test.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    questionCount: Array.isArray(test.questions) ? test.questions.length : (test.questionCount || 0),
+    questionCount: (Array.isArray(test.questions) && test.questions.length > 0) ? test.questions.length : (test.questionCount || 0),
     questions: normalizeQuestions(Array.isArray(test.questions) ? test.questions : []),
   };
 

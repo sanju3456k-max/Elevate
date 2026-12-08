@@ -506,15 +506,21 @@ export async function fetchTestFromAllCatalogs(
     }
   }
 
-  // 11. If still not found at all, but testId is a valid batch test ID, synthesize complete test from ID/context
+  // 11. If still not found at all, synthesize transient fallback from batch metadata WITHOUT overwriting Firestore
   if (!foundTest) {
-    // Check if test metadata exists in batchTests list
     let batchCard: any = null;
     try {
       const rawBt = secureStorage.getItem('math_mock_lms_batch_tests');
       if (rawBt) {
         const list = JSON.parse(rawBt);
         batchCard = Array.isArray(list) ? list.find((b: any) => (b.testId || b.id) === cleanTestId) : null;
+      }
+      if (!batchCard && resolvedBatchId) {
+        const rawManifest = secureStorage.getItem(`batch_${resolvedBatchId}_manifest`);
+        if (rawManifest) {
+          const mList = JSON.parse(rawManifest);
+          batchCard = Array.isArray(mList) ? mList.find((b: any) => (b.testId || b.id) === cleanTestId) : null;
+        }
       }
     } catch {}
 
@@ -538,18 +544,10 @@ export async function fetchTestFromAllCatalogs(
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-
-    // Persist synthetic questions to cloud so all students share them
-    if (resolvedBatchId) {
-      try {
-        const sanitized = sanitizeForFirestore(foundTest);
-        setDoc(doc(db, 'batches', resolvedBatchId, 'tests', cleanTestId), sanitized, { merge: true }).catch(() => {});
-      } catch {}
-    }
   }
 
-  // Cache in Encrypted Vault and IndexedDB
-  if (foundTest && foundTest.questions && foundTest.questions.length > 0) {
+  // Cache in Encrypted Vault and IndexedDB (skip caching transient placeholder title if batchCard was missing)
+  if (foundTest && foundTest.questions && foundTest.questions.length > 0 && foundTest.title !== 'Curriculum Chapter Assessment') {
     try {
       if (resolvedBatchId) {
         secureStorage.setItem(`batch_${resolvedBatchId}_test_${cleanTestId}`, JSON.stringify(foundTest));

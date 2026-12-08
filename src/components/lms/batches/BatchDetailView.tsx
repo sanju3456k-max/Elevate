@@ -668,9 +668,19 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
   const allCandidateTests = useMemo(() => {
     const testMap = new Map<string, MathTest>();
 
-    // 1. Tests passed as prop
+    // 1. Tests passed as prop (enrich missing questionCount from local cache or batchTests)
     (availableTests || []).forEach((t) => {
-      if (t && t.id && !isDeprecatedTest(t)) testMap.set(t.id, t);
+      if (t && t.id && !isDeprecatedTest(t)) {
+        const hasCount = (t.questions?.length || 0) > 0 || (t.questionCount || 0) > 0;
+        if (hasCount) {
+          testMap.set(t.id, t);
+        } else {
+          const cached = getCachedFullTest(t.id);
+          const matchingBt = (batchTests || []).find((bt) => (bt.testId || bt.id) === t.id);
+          const resolvedCount = cached?.questions?.length || (cached as any)?.questionCount || matchingBt?.questionCount || 0;
+          testMap.set(t.id, resolvedCount > 0 ? { ...t, questionCount: resolvedCount, questions: cached?.questions || t.questions } : t);
+        }
+      }
     });
 
     // 2. Tests from global master published storage
@@ -776,10 +786,19 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
         const questionCount = (resolvedQuestions.length > 0 ? resolvedQuestions.length : (bt?.questionCount || candidate?.questionCount || 20));
 
         if (candidate) {
+          const isPlaceholderTitle = (title?: string) =>
+            !title || title === 'Curriculum Chapter Assessment' || title === 'Mock Test' || title === 'Curriculum Mock Test';
+          const resolvedTitle =
+            bt?.title && !isPlaceholderTitle(bt.title)
+              ? bt.title
+              : !isPlaceholderTitle(candidate.title)
+              ? candidate.title
+              : bt?.title || candidate.title || 'Mock Test';
           const resolvedDuration = (bt ? getTestDurationMinutes(bt) : 0) || getTestDurationMinutes(candidate) || 25;
           resolvedList.push({
             ...candidate,
             id: tid,
+            title: resolvedTitle,
             batchId: activeBatchId,
             catalogChunkId: bt?.catalogChunkId || (bt as any)?.chunkId,
             timeLimitMinutes: resolvedDuration,
