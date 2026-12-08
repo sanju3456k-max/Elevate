@@ -142,6 +142,7 @@ interface AppContextType {
   deletePersonalNote: (id: string) => void;
   activeBatchId: string | null;
   setActiveBatchId: (id: string | null) => void;
+  isBatchesHydrating: boolean;
   refreshCloudContent: () => Promise<void>;
   activeLectureId: string | null;
   setActiveLectureId: (id: string | null) => void;
@@ -401,6 +402,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
     return isOfflineLocalOnlyMode() ? INITIAL_BATCHES : [];
   });
+  const [isBatchesHydrating, setIsBatchesHydrating] = useState<boolean>(() => batches.length === 0);
 
   const [subjects, setSubjects] = useState<Subject[]>(() => {
     try {
@@ -695,16 +697,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Seamless automatic migration of legacy plaintext storage keys to encrypted cipher format
     secureStorage.migrateLegacyKeys(Object.values(STORAGE_KEYS));
 
-    fetchBatchesFromFirestore().then((cloudBatches) => {
-      if (cloudBatches && cloudBatches.length > 0) {
-        setBatches((prev) => {
-          const isFallbackOnly = cloudBatches.length === 1 && cloudBatches[0].id === 'batch_testing_01';
-          const hasCustomLocal = prev.some((b) => b.id !== 'batch_testing_01');
-          if (isFallbackOnly && hasCustomLocal) return prev;
-          return cloudBatches;
-        });
-      }
-    });
+    fetchBatchesFromFirestore()
+      .then((cloudBatches) => {
+        if (cloudBatches && cloudBatches.length > 0) {
+          setBatches((prev) => {
+            const isFallbackOnly = cloudBatches.length === 1 && cloudBatches[0].id === 'batch_testing_01';
+            const hasCustomLocal = prev.some((b) => b.id !== 'batch_testing_01');
+            if (isFallbackOnly && hasCustomLocal) return prev;
+            try {
+              secureStorage.setItem(STORAGE_KEYS.BATCHES, JSON.stringify(cloudBatches));
+            } catch {}
+            return cloudBatches;
+          });
+        }
+      })
+      .finally(() => {
+        setIsBatchesHydrating(false);
+      });
 
     const useCfBootstrap = isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured();
     const attachFirestoreBootListeners = !useCfBootstrap || isMasterUser(auth.currentUser);
@@ -1436,8 +1445,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [user]);
 
   useEffect(() => {
+    if (isBatchesHydrating && batches.length === 0) return;
     secureStorage.setItem(STORAGE_KEYS.BATCHES, JSON.stringify(batches));
-  }, [batches]);
+  }, [batches, isBatchesHydrating]);
 
   useEffect(() => {
     secureStorage.setItem(STORAGE_KEYS.SUBJECTS, JSON.stringify(subjects));
@@ -4104,6 +4114,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshCloudContent,
         activeLectureId,
         setActiveLectureId,
+        isBatchesHydrating,
         securityToast,
         showSecurityToast,
         isEnrolled,

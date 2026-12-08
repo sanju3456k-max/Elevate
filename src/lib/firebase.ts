@@ -2671,6 +2671,7 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
       ? (resolvedGuestName || attempt.userName || 'Guest Learner')
       : (attempt.userName || auth.currentUser?.displayName || (attempt.userEmail || '').split('@')[0] || 'Learner'),
     userEmail: isGuestContext ? '' : (attempt.userEmail || auth.currentUser?.email || ''),
+    userPhotoUrl: isGuestContext ? '' : (String((attempt as any).userPhotoUrl || auth.currentUser?.photoURL || '').trim() || undefined),
     score: attempt.score,
     totalPoints: attempt.totalPoints,
     percentage: attempt.percentage,
@@ -3236,7 +3237,9 @@ export function mergeAndRankLeaderboardEntries(sources: LeaderboardEntry[][]): L
         e.score > prev.score ||
         (e.score === prev.score && (e.timeSpentSeconds || 0) < (prev.timeSpentSeconds || 0))
       ) {
-        mergedMap.set(e.userId, e);
+        mergedMap.set(e.userId, !e.userPhotoUrl && prev?.userPhotoUrl ? { ...e, userPhotoUrl: prev.userPhotoUrl } : e);
+      } else if (!prev.userPhotoUrl && e.userPhotoUrl) {
+        mergedMap.set(e.userId, { ...prev, userPhotoUrl: e.userPhotoUrl });
       }
     }
   }

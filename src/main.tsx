@@ -132,6 +132,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
     flushSecureVaultWrites().catch(() => {});
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushSecureVaultWrites().catch(() => {});
+    }
+  });
 }
 
 async function bootstrapApp() {

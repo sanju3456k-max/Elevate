@@ -81,6 +81,34 @@ const getAvatarBgColor = (name: string) => {
   return colors[index];
 };
 
+const LeaderboardAvatar: React.FC<{
+  name: string;
+  photoUrl?: string;
+  className: string;
+}> = ({ name, photoUrl, className }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const cleanUrl = (photoUrl || '').trim();
+  const initial = (name || 'L').charAt(0).toUpperCase();
+
+  if (cleanUrl && !imgFailed) {
+    return (
+      <img
+        src={cleanUrl}
+        alt={name || 'Student'}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={`${className} object-cover`}
+      />
+    );
+  }
+
+  return (
+    <div className={`${className} ${getAvatarBgColor(name)} text-white font-black flex items-center justify-center`}>
+      {initial}
+    </div>
+  );
+};
+
 export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
   isOpen,
   test,
@@ -323,7 +351,7 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
           animate="animate"
           exit="exit"
           style={{ willChange: 'opacity' }}
-          className="fixed inset-0 z-[60] bg-white dark:bg-[#0c0e12] overflow-y-auto flex flex-col font-sans pb-10 select-text [scrollbar-width:thin]"
+          className="fixed inset-0 z-[120] bg-white dark:bg-[#0c0e12] overflow-y-auto flex flex-col font-sans pb-10 select-text [scrollbar-width:thin]"
         >
           {/* Top Header - Seamless Fixed Background Without Heavy Blur Shader */}
           <header className="sticky top-0 z-20 bg-white dark:bg-[#0c0e12] border-0 shadow-none shrink-0 pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.55rem)] md:pt-[calc(var(--android-status-bar-height,env(safe-area-inset-top,0px))+0.6rem)]">
@@ -424,9 +452,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                     {top2 ? (
                       <div className="flex flex-col items-center mb-1.5 sm:mb-2 text-center w-full">
                         <div className="relative mb-1.5 sm:mb-2">
-                          <div className={`w-12 h-12 sm:w-15 sm:h-15 lg:w-15 lg:h-15 rounded-full ${getAvatarBgColor(top2.userName)} text-white font-black text-lg sm:text-xl flex items-center justify-center shadow-md ring-2 ring-slate-300 dark:ring-zinc-600`}>
-                            {top2.userName.charAt(0).toUpperCase()}
-                          </div>
+                          <LeaderboardAvatar
+                            name={top2.userName}
+                            photoUrl={top2.userPhotoUrl}
+                            className="w-12 h-12 sm:w-15 sm:h-15 lg:w-15 lg:h-15 rounded-full text-lg sm:text-xl shadow-md ring-2 ring-slate-300 dark:ring-zinc-600"
+                          />
                           <span className="absolute -bottom-1.5 sm:-bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-full text-[9.5px] sm:text-xs font-black bg-slate-200 dark:bg-zinc-700 text-slate-800 dark:text-zinc-100 shadow-sm border border-white dark:border-zinc-800 flex items-center gap-1 sm:gap-1.5 whitespace-nowrap">
                             <span>2nd</span>
                             <Medal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-700 dark:text-zinc-300 shrink-0" />
@@ -465,9 +495,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                       <div className="flex flex-col items-center mb-1.5 sm:mb-2 text-center w-full">
                         <Crown className="w-5 h-5 sm:w-6 sm:h-6 text-amber-500 fill-amber-400 mb-0.5 drop-shadow-xs" />
                         <div className="relative mb-1.5 sm:mb-2">
-                          <div className={`w-14 h-14 sm:w-18 sm:h-18 lg:w-19 lg:h-19 rounded-full ${getAvatarBgColor(top1.userName)} text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-lg ring-3 sm:ring-4 ring-amber-400`}>
-                            {top1.userName.charAt(0).toUpperCase()}
-                          </div>
+                          <LeaderboardAvatar
+                            name={top1.userName}
+                            photoUrl={top1.userPhotoUrl}
+                            className="w-14 h-14 sm:w-18 sm:h-18 lg:w-19 lg:h-19 rounded-full text-xl sm:text-2xl shadow-lg ring-3 sm:ring-4 ring-amber-400"
+                          />
                           <span className="absolute -bottom-2 sm:-bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs md:text-[12.5px] font-black bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 shadow-md flex items-center gap-1 sm:gap-1.5 whitespace-nowrap">
                             <span>1st</span>
                             <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-950 fill-amber-950 shrink-0" />
@@ -505,9 +537,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                     {top3 ? (
                       <div className="flex flex-col items-center mb-1.5 sm:mb-2 text-center w-full">
                         <div className="relative mb-1.5 sm:mb-2">
-                          <div className={`w-12 h-12 sm:w-15 sm:h-15 lg:w-15 lg:h-15 rounded-full ${getAvatarBgColor(top3.userName)} text-white font-black text-lg sm:text-xl flex items-center justify-center shadow-md ring-2 ring-amber-700/40`}>
-                            {top3.userName.charAt(0).toUpperCase()}
-                          </div>
+                          <LeaderboardAvatar
+                            name={top3.userName}
+                            photoUrl={top3.userPhotoUrl}
+                            className="w-12 h-12 sm:w-15 sm:h-15 lg:w-15 lg:h-15 rounded-full text-lg sm:text-xl shadow-md ring-2 ring-amber-700/40"
+                          />
                           <span className="absolute -bottom-1.5 sm:-bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-full text-[9.5px] sm:text-xs font-black bg-amber-700 text-amber-50 shadow-sm border border-white dark:border-zinc-800 flex items-center gap-1 sm:gap-1.5 whitespace-nowrap">
                             <span>3rd</span>
                             <Award className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-100 shrink-0" />
@@ -702,17 +736,6 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                 <div className="lg:border-t border-slate-200/80 dark:border-zinc-800/80">
                 {displayedEntries.map((entry, idx) => {
                   const isCurrentUser = Boolean(effectiveUid && entry.userId === effectiveUid);
-                  const normName = formatLeaderboardDisplayName(entry.userName).toLowerCase();
-                  const hasDuplicateName = displayedEntries.some(
-                    (other, oIdx) =>
-                      oIdx !== idx &&
-                      formatLeaderboardDisplayName(other.userName).toLowerCase() === normName
-                  );
-                  const disambiguator = hasDuplicateName
-                    ? entry.userEmail
-                      ? entry.userEmail.replace(/^(.{2}).*(@.*)$/, '$1***$2')
-                      : `#${String(entry.userId || '').slice(-4)}`
-                    : '';
                   return (
                     <div
                       key={`${entry.userId || 'anon'}_${idx}`}
@@ -723,9 +746,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                       <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
                         {/* Avatar with corner rank number badge */}
                         <div className="relative shrink-0">
-                          <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full ${getAvatarBgColor(entry.userName)} text-white font-black text-sm sm:text-base flex items-center justify-center shadow-xs`}>
-                            {entry.userName.charAt(0).toUpperCase()}
-                          </div>
+                          <LeaderboardAvatar
+                            name={entry.userName}
+                            photoUrl={entry.userPhotoUrl}
+                            className="w-10 h-10 sm:w-12 sm:h-12 rounded-full text-sm sm:text-base shadow-xs"
+                          />
                           {getAvatarCornerRankBadge(entry.rank)}
                         </div>
 
@@ -735,11 +760,6 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                             <span className="text-xs sm:text-sm md:text-base font-black text-slate-900 dark:text-zinc-100 truncate">
                               {formatLeaderboardDisplayName(entry.userName)}
                             </span>
-                            {disambiguator && (
-                              <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400 truncate shrink-0">
-                                ({disambiguator})
-                              </span>
-                            )}
                             {renderGuestBadge(entry)}
                             {isCurrentUser && (
                               <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full text-[8.5px] sm:text-[9px] font-black bg-[#0b57d0] text-white shrink-0">

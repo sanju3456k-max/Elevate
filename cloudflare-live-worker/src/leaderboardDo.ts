@@ -5,6 +5,7 @@ export interface LeaderboardEntryRecord {
   userId: string;
   userName: string;
   userEmail?: string;
+  userPhotoUrl?: string;
   score: number;
   totalPoints: number;
   percentage: number;

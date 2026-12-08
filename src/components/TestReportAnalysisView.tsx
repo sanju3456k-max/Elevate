@@ -2787,7 +2787,7 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
       {/* Leaderboard Modal */}
       <TestLeaderboardModal
         isOpen={isLeaderboardOpen}
-        test={(test || { id: attempt.testId, title: attempt.testTitle, questions: [] }) as MathTest}
+        test={(test || { id: attempt.testId, title: attempt.testTitle, paperRevision: attempt.paperRevision, questions: [] }) as MathTest}
         currentUser={attempt.userId ? ({ uid: attempt.userId } as any) : null}
         onClose={() => setIsLeaderboardOpen(false)}
       />

@@ -374,6 +374,7 @@ export interface LeaderboardEntry {
   userId: string;
   userName: string;
   userEmail?: string;
+  userPhotoUrl?: string;
   score: number;
   totalPoints: number;
   percentage: number;

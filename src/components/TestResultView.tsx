@@ -1754,7 +1754,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
         {/* Test Leaderboard Modal */}
         <TestLeaderboardModal
           isOpen={isLeaderboardOpen}
-          test={test}
+          test={(test || (attempt ? { id: attempt.testId, title: attempt.testTitle || 'Mock Test', paperRevision: attempt.paperRevision, questions: [] } : null)) as MathTest}
           currentUser={currentUser || null}
           onClose={() => setIsLeaderboardOpen(false)}
         />

@@ -159,6 +159,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 }) => {
   const {
     batches,
+    isBatchesHydrating,
     lectures,
     chapters,
     batchTests,
@@ -1103,6 +1104,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     </div>
                   </>
                 )}
+              </div>
+            ) : isBatchesHydrating ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-56 rounded-3xl bg-[#f6f8fc] dark:bg-[#16181d] animate-pulse ring-1 ring-black/[0.03] dark:ring-white/[0.05]"
+                  />
+                ))}
               </div>
             ) : (
               <div className="p-8 text-center bg-[#f6f8fc] dark:bg-[#16181d] rounded-3xl border-0 ring-1 ring-black/[0.03] dark:ring-white/[0.05] shadow-none space-y-3">
