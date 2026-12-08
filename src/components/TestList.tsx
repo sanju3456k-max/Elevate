@@ -363,7 +363,7 @@ export const TestList: React.FC<TestListProps> = ({
       const knownBatchIds = Array.from(
         new Set(tests.map((t) => t.batchId).filter(Boolean) as string[])
       );
-      fetchCloudAssignedRemedialTests(currentUser?.uid, currentUser?.email, false, knownBatchIds)
+      fetchCloudAssignedRemedialTests(currentUser?.uid, currentUser?.email, true, knownBatchIds)
         .then((cloudAssignments) => {
           if (cloudAssignments && cloudAssignments.length > 0) {
             setRemedialUpdateCounter((c) => c + 1);

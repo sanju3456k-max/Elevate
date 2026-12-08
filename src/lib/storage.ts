@@ -192,6 +192,26 @@ export function getCachedAuthUser(): CachedAuthUser | null {
         return parsed as CachedAuthUser;
       }
     }
+    // Fallback to LmsContext user vault entry so frame-0 scoped tests/attempts never miss uid
+    const rawLmsUser = secureStorage.getItem('elevatelabs_user_v2');
+    if (rawLmsUser) {
+      const parsedLms = JSON.parse(rawLmsUser);
+      if (
+        parsedLms &&
+        typeof parsedLms.id === 'string' &&
+        parsedLms.id.trim() !== '' &&
+        parsedLms.id !== 'user_guest_local' &&
+        parsedLms.role !== 'guest'
+      ) {
+        return {
+          uid: parsedLms.id,
+          email: parsedLms.email || null,
+          displayName: parsedLms.name || null,
+          photoURL: null,
+          phoneNumber: parsedLms.phone || null,
+        };
+      }
+    }
   } catch (err) {
     console.warn('Failed to read cached auth user from vault:', err);
   }

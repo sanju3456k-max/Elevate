@@ -92,7 +92,7 @@ export const GLOBAL_PUBLISHED_TESTS_KEY = 'elevate_global_published_tests';
 export const MASTER_DISPATCH_LEDGER_KEY = 'elevate_master_remedial_ledger';
 export const SHARED_REMEDIAL_DIRECTIVES_KEY = 'elevate_shared_remedial_directives_v1';
 export const REMEDIAL_COMPLETED_MAP_KEY = 'elevate_completed_remedial_map_v1';
-export const REMEDIAL_SYNC_TTL_MS = 5 * 60 * 1000; // 5-minute pull-on-open TTL cooldown
+export const REMEDIAL_SYNC_TTL_MS = 15 * 1000; // 15-second pull-on-open TTL cooldown
 export const ELEVATE_DELETED_REMEDIAL_IDS_KEY = 'elevate_deleted_remedial_ids';
 export const ELEVATE_MASTER_DISMISSED_LEDGER_IDS_KEY = 'elevate_master_dismissed_ledger_ids';
 
@@ -748,13 +748,7 @@ export async function publishMasterTest(rawTest: MathTest): Promise<{ success: b
       ).catch(() => false);
     }
 
-    if (publishedToKv) {
-      triggerAdminPushBroadcast({
-        title: 'New Mock Test Available',
-        body: masterTest.title || 'A new practice test is ready in Test Library.',
-        data: { actionTab: 'tests', testId: masterTest.id, tagId: `notif-test-${masterTest.id}` },
-      }).catch(() => {});
-    } else {
+    if (!publishedToKv) {
     try {
       // Enterprise Diamond Plan: Light metadata pointer stored in catalog (~1 KB)
       const resolvedQuestions = (Array.isArray(masterTest.questions) && masterTest.questions.length > 0)
@@ -818,12 +812,6 @@ export async function publishMasterTest(rawTest: MathTest): Promise<{ success: b
         lastPublishedTest: sanitizedPointer,
         backupTimestamp: new Date().toISOString(),
       }, { merge: true }).catch(() => {});
-
-      triggerAdminPushBroadcast({
-        title: 'New Mock Test Available',
-        body: masterTest.title || 'A new practice test is ready in Test Library.',
-        data: { actionTab: 'tests', testId: masterTest.id, tagId: `notif-test-${masterTest.id}` },
-      }).catch(() => {});
     } catch (err) {
       console.warn('Could not sync published test paper to cloud:', err);
     }
@@ -2930,27 +2918,25 @@ export async function dispatchAdaptiveRemedialTests(params: {
     }
 
     if (auth.currentUser) {
-      let savedToD1 = false;
       if (isFeatureEnabled('CLOUDFLARE_REMEDIAL_D1') && isCloudflareApiConfigured()) {
-        savedToD1 = await cfUpsertRemedialDirective(sharedDirective as unknown as Record<string, unknown>).catch(() => false);
+        await cfUpsertRemedialDirective(sharedDirective as unknown as Record<string, unknown>).catch(() => false);
       }
-      if (!savedToD1) {
-        try {
-          const targetRef = getDirectiveCloudTargetRef(sharedDirective);
-          await setDoc(
-            targetRef,
-            {
-              ...(primaryBatchId ? { batchId: primaryBatchId } : {}),
-              directives: {
-                [sharedDirective.id]: sanitizeForFirestore(sharedDirective),
-              },
-              updatedAt: nowIso,
+      // Always sync to Firestore as authoritative fallback so D1 & Firestore never diverge
+      try {
+        const targetRef = getDirectiveCloudTargetRef(sharedDirective);
+        await setDoc(
+          targetRef,
+          {
+            ...(primaryBatchId ? { batchId: primaryBatchId } : {}),
+            directives: {
+              [sharedDirective.id]: sanitizeForFirestore(sharedDirective),
             },
-            { merge: true }
-          );
-        } catch (err) {
-          console.warn('Could not sync shared remedial directive to cloud:', err);
-        }
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Could not sync shared remedial directive to cloud:', err);
       }
     }
   }
@@ -3437,11 +3423,16 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
             collectedDirectives.set(raw.id, raw as AssignedRemedialTest);
           });
           saveSharedRemedialDirectivesLocal(Array.from(collectedDirectives.values()));
-          try {
-            secureStorage.setItem(syncMetaKey, String(Date.now()));
-            secureStorage.setItem(syncBatchesKey, currentBatchesSig);
-          } catch {}
-          return localEligible();
+          if (cfStudent.directives.length > 0) {
+            try {
+              secureStorage.setItem(syncMetaKey, String(Date.now()));
+              secureStorage.setItem(syncBatchesKey, currentBatchesSig);
+            } catch {}
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('remedial-tests-updated'));
+            }
+            return localEligible();
+          }
         }
       }
     }

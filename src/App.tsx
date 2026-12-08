@@ -1267,7 +1267,8 @@ export default function App() {
       const guest = isGuestUser(currentUser || cachedUser);
       if (!master) {
         const scoped = loadScopedTests(activeUid);
-        setTests(mergePublishedMasterTests(scoped, false, guest, currentUser || cachedUser));
+        const merged = mergePublishedMasterTests(scoped, false, guest, currentUser || cachedUser);
+        setTests((prev) => (areTestsEqual(prev, merged) ? prev : merged));
       }
     });
 

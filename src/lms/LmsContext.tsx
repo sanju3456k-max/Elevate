@@ -381,7 +381,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [batches, setBatches] = useState<Batch[]>(() => {
     try {
-      const saved = secureStorage.getItem(STORAGE_KEYS.BATCHES);
+      const saved =
+        secureStorage.getItem(STORAGE_KEYS.BATCHES) ||
+        secureStorage.getItem('elevatelabs_cloud_batches_cache') ||
+        secureStorage.getItem('math_mock_batches_cache');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
@@ -395,7 +398,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     } catch {}
-    return INITIAL_BATCHES;
+    return isOfflineLocalOnlyMode() ? INITIAL_BATCHES : [];
   });
 
   const [subjects, setSubjects] = useState<Subject[]>(() => {
@@ -410,7 +413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [chapters, setChapters] = useState<Chapter[]>(() => {
-    let parsed: Chapter[] = INITIAL_CHAPTERS;
+    let parsed: Chapter[] = isOfflineLocalOnlyMode() ? INITIAL_CHAPTERS : [];
     try {
       const saved = secureStorage.getItem(STORAGE_KEYS.CHAPTERS);
       if (saved) {
@@ -432,7 +435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (Array.isArray(parsed)) return parsed;
       }
     } catch {}
-    return INITIAL_LECTURES;
+    return isOfflineLocalOnlyMode() ? INITIAL_LECTURES : [];
   });
 
   const [watchProgress, setWatchProgress] = useState<Record<string, WatchProgress>>(() => {
@@ -1262,6 +1265,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               } catch {}
               loadCurriculumForBatchRef.current?.(openBatch, true).catch(() => {});
             }
+          }
+          // Pre-hydrate batch tests for all enrolled batches so they appear immediately in Test Library
+          if (Array.isArray(cloudBatchIds) && cloudBatchIds.length > 0) {
+            Promise.all(
+              cloudBatchIds.map((bId) =>
+                fetchBatchTestsFromFirestore(bId)
+                  .then((ct) => ({ bId, tests: (ct || []).filter((t: any) => !isDeprecatedTest(t)) }))
+                  .catch(() => ({ bId, tests: [] as any[] }))
+              )
+            )
+              .then((results) => {
+                const fetchedByBatch = new Map(results.map((r) => [r.bId, r.tests]));
+                const allFetched = results.flatMap((r) => r.tests);
+                if (allFetched.length === 0) return;
+                allFetched.forEach((ct: any) => {
+                  const cId = ct?.testId || ct?.id;
+                  const bId = ct?.batchId;
+                  if (bId && cId && Array.isArray(ct.questions) && ct.questions.length > 0) {
+                    try {
+                      secureStorage.setItem(`batch_${bId}_test_${cId}`, JSON.stringify(ct));
+                    } catch {}
+                  }
+                });
+                setBatchTests((prev) => {
+                  const untouched = prev.filter((t) => !fetchedByBatch.has(t.batchId) && !isDeprecatedTest(t));
+                  const next = [...untouched, ...allFetched];
+                  if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}`)) {
+                    return prev;
+                  }
+                  try {
+                    secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
+                  } catch {}
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('tests-published-updated'));
+                  }
+                  return next;
+                });
+              })
+              .catch(() => {});
           }
         }
       } else {

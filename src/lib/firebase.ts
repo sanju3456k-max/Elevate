@@ -4014,19 +4014,16 @@ export async function fetchTestLeaderboard(
     }
   });
 
-  // Deduplicate entries that share the same verified email or identical guest/student display name
-  // so no student name ever appears twice in the rankings (keeps best score, then fastest time).
+  // Deduplicate entries that share the same verified email or uid,
+  // NEVER collapse distinct users who happen to share the same display name.
   const dedupedByIdentity = new Map<string, LeaderboardEntry>();
   for (const entry of mergedMap.values()) {
     const emailKey = (entry.userEmail || '').trim().toLowerCase();
     const isGuestEntry = Boolean((entry as any).isGuest) || String(entry.userId || '').startsWith('guest_');
-    const nameKey = (entry.userName || '').trim().toLowerCase();
     const identityKey = isGuestEntry
       ? `uid:${entry.userId}`
       : emailKey
       ? `email:${emailKey}`
-      : nameKey
-      ? `name:${nameKey}`
       : `uid:${entry.userId}`;
     const prev = dedupedByIdentity.get(identityKey);
     if (
