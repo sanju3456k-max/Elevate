@@ -703,12 +703,128 @@ export async function cfSaveAnnouncements(params: {
   return res.ok;
 }
 
+export interface AnnouncementBucketMeta {
+  id: string;
+  count: number;
+  minTs: number;
+  maxTs: number;
+  version: number;
+  sealed: boolean;
+  approxBytes: number;
+}
+
+export interface AnnouncementManifestRecord {
+  scopeKey?: string;
+  activeBucketId: string;
+  buckets: AnnouncementBucketMeta[];
+  deletedIds: string[];
+  updatedAt: string;
+}
+
+export interface AnnouncementBucketRecord {
+  id: string;
+  scopeKey?: string;
+  items: any[];
+  count: number;
+  version: number;
+  sealed: boolean;
+  minTs: number;
+  maxTs: number;
+  updatedAt: string;
+}
+
+export async function cfFetchAnnouncementManifest(
+  forceRefresh = false
+): Promise<AnnouncementManifestRecord | null> {
+  const url = forceRefresh
+    ? `/api/announcements/manifest?fresh=1&_t=${Date.now()}`
+    : '/api/announcements/manifest';
+  const res = await cfRequest<AnnouncementManifestRecord>(
+    url,
+    { method: 'GET', cache: forceRefresh ? 'no-store' : 'default' },
+    { includeAuthIfAvailable: false }
+  );
+  return res.ok && res.data ? res.data : null;
+}
+
+export async function cfFetchAnnouncementBucket(
+  bucketId: string,
+  version?: number,
+  forceRefresh = false
+): Promise<AnnouncementBucketRecord | null> {
+  if (!bucketId) return null;
+  const params = new URLSearchParams();
+  if (typeof version === 'number' && version > 0) params.set('v', String(version));
+  if (forceRefresh) {
+    params.set('fresh', '1');
+    params.set('_t', String(Date.now()));
+  }
+  const qs = params.toString();
+  const url = `/api/announcements/bucket/${encodeURIComponent(bucketId)}${qs ? `?${qs}` : ''}`;
+  const res = await cfRequest<AnnouncementBucketRecord>(
+    url,
+    { method: 'GET', cache: forceRefresh ? 'no-store' : 'default' },
+    { includeAuthIfAvailable: false }
+  );
+  return res.ok && res.data ? res.data : null;
+}
+
+export async function cfSaveAnnouncementBucket(params: {
+  id: string;
+  items: any[];
+  version: number;
+  sealed: boolean;
+  minTs: number;
+  maxTs: number;
+  workspaceId?: string;
+  manifest?: {
+    activeBucketId: string;
+    buckets: AnnouncementBucketMeta[];
+    deletedIds?: string[];
+  };
+}): Promise<boolean> {
+  const res = await cfRequest(
+    `/api/admin/announcements/bucket/${encodeURIComponent(params.id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    },
+    { requireAuth: true }
+  );
+  if (res.ok) {
+    try { secureStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
+  }
+  return res.ok;
+}
+
+export async function cfSaveAnnouncementManifest(params: {
+  activeBucketId: string;
+  buckets: AnnouncementBucketMeta[];
+  deletedIds?: string[];
+  workspaceId?: string;
+}): Promise<boolean> {
+  const res = await cfRequest(
+    '/api/admin/announcements/manifest',
+    {
+      method: 'PUT',
+      body: JSON.stringify(params),
+    },
+    { requireAuth: true }
+  );
+  if (res.ok) {
+    try { secureStorage.removeItem(BOOTSTRAP_CACHE_KEY); } catch {}
+  }
+  return res.ok;
+}
+
 const BOOTSTRAP_CACHE_KEY = 'elevate_cf_bootstrap_public_v1';
 const BOOTSTRAP_TTL_MS = 5 * 60 * 1000;
 let bootstrapInFlight: Promise<PublicBootstrapPayload | null> | null = null;
 
 export interface PublicBootstrapPayload {
   announcements: { list: any[]; deletedIds: string[]; updatedAt: string };
+  announcementsManifest?: AnnouncementManifestRecord | null;
+  latestAnnouncementBucket?: AnnouncementBucketRecord | null;
   config: {
     guestPolicy?: { globalGuestAccessMode?: string; updatedAt?: string };
     securityConfig?: Record<string, unknown>;

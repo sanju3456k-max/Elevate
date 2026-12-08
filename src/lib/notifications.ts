@@ -265,9 +265,8 @@ export function deriveRealBatchNotifications(params: {
     if (ann.expiresAt && typeof ann.expiresAt === 'number' && Date.now() > ann.expiresAt) return;
     if (ann.batchId && !isEnrolledBatch(ann.batchId)) return;
 
-    // Filter out old historical announcements unless it's the official Welcome announcement or marked important
-    const isWelcomeOrImportant = ann.id === 'ann_welcome_1' || ann.id === 'ann_test_1' || ann.isImportant;
-    if (!isWelcomeOrImportant && !isAfterInstall(ann.date || ann.createdAt)) return;
+    // Historical Master Console announcements remain visible on fresh logins & after clearing app data
+    // (auto-expiry and deletedIds tombstones are still enforced above and in LmsContext).
 
     const rawTitleLower = (ann.title || '').trim().toLowerCase();
     const isWelcomeCandidate =

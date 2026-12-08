@@ -42,14 +42,8 @@ function ensureStorageDir() {
   }
 }
 
-export function computeCanonicalId(testId: string, testTitle?: string): string {
-  if (testTitle && typeof testTitle === 'string' && testTitle.trim().length >= 3) {
-    const slug = testTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    if (slug.length >= 3) {
-      return `test_title_${slug}`;
-    }
-  }
-  return (testId || "default").replace(/[^a-zA-Z0-9_-]/g, "_");
+export function computeCanonicalId(testId: string, _testTitle?: string): string {
+  return (testId || "default").replace(/[./[\]*~#$]/g, "_").replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
 function getTestFilePath(id: string): string {

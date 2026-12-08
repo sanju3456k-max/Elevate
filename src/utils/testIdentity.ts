@@ -305,3 +305,48 @@ export function resolveAttemptsForTest(
     cloudHistory,
   };
 }
+
+/**
+ * Guarantees a test has a non-empty unique ID, non-empty title, and that every
+ * question inside `test.questions` has a unique ID scoped to `test.id` so two
+ * tests in a batch never collide on generic IDs like `q1` or `q_1`.
+ */
+export function ensureUniqueTestAndQuestionIds(test: MathTest): MathTest {
+  const resolvedId =
+    (test.id || '').trim() ||
+    `test_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const safeTestId = sanitizeTestKeySegment(resolvedId);
+  const resolvedTitle =
+    String(test.title || (test as any).testTitle || '').trim() || 'Untitled Assessment';
+
+  const seenQIds = new Set<string>();
+  const normalizedQuestions = (Array.isArray(test.questions) ? test.questions : []).map(
+    (q, idx) => {
+      const rawQId = String(q?.id || '').trim();
+      const isGeneric =
+        !rawQId ||
+        /^q_?\d+$/i.test(rawQId) ||
+        /^question_?\d+$/i.test(rawQId);
+      const alreadyScoped = rawQId.startsWith(`${safeTestId}__`);
+      let nextQId =
+        !isGeneric && alreadyScoped && !seenQIds.has(rawQId)
+          ? rawQId
+          : `${safeTestId}__q${idx + 1}`;
+      while (seenQIds.has(nextQId)) {
+        nextQId = `${safeTestId}__q${idx + 1}_${Math.random().toString(36).substring(2, 5)}`;
+      }
+      seenQIds.add(nextQId);
+      return {
+        ...q,
+        id: nextQId,
+      };
+    }
+  );
+
+  return {
+    ...test,
+    id: resolvedId,
+    title: resolvedTitle,
+    questions: normalizedQuestions,
+  };
+}

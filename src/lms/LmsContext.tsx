@@ -39,7 +39,22 @@ import {
   cfPublishCatalogTest,
   cfSaveBatchCurriculum,
   invalidateLocalCurriculumCache,
+  type AnnouncementManifestRecord,
 } from '../lib/cloudflareApiClient';
+import {
+  addAnnouncementToBuckets,
+  deleteAnnouncementInBuckets,
+  estimateBucketDocBytes,
+  fetchManifestFromRemote,
+  getCachedAnnouncementManifest,
+  hydrateFromCachedBuckets,
+  loadNextOlderBucket,
+  migrateBucketsToRemote,
+  splitAnnouncementsIntoBuckets,
+  syncLatestBucketFromManifest,
+  updateAnnouncementInBuckets,
+  BUCKET_MAX_BYTES,
+} from '../lib/announcementBuckets';
 import { listenerManager } from '../lib/listenerManager';
 import { triggerAdminPushBroadcast, triggerAdminPushRetract } from '../lib/pushNotificationBridge';
 import { DEFAULT_HIGH_RES_BANNER } from '../components/lms/batches/BatchThumbnailPicker';
@@ -118,6 +133,9 @@ interface AppContextType {
   addAnnouncement: (announcement: Omit<Announcement, 'id'>) => void;
   updateAnnouncement: (id: string, updated: Partial<Announcement>) => void;
   deleteAnnouncement: (id: string) => void;
+  hasMoreAnnouncementBuckets: boolean;
+  isLoadingMoreAnnouncements: boolean;
+  loadOlderAnnouncements: () => Promise<void>;
   personalNotes: PersonalNote[];
   addPersonalNote: (note: Omit<PersonalNote, 'id' | 'createdAt'>) => void;
   deletePersonalNote: (id: string) => void;
@@ -204,6 +222,59 @@ const STORAGE_KEYS = {
   STUDENT_FEATURE_ACCESS: 'elevatelabs_student_feature_access_v2',
   DELETED_ANNOUNCEMENTS: 'elevatelabs_deleted_announcements_v2',
 };
+
+export function hasArrayChanged<T>(
+  prev: T[],
+  next: T[],
+  sigFn: (item: T) => string
+): boolean {
+  if (prev === next) return false;
+  if (!Array.isArray(prev) || !Array.isArray(next)) return true;
+  if (prev.length !== next.length) return true;
+  for (let i = 0; i < prev.length; i++) {
+    if (sigFn(prev[i]) !== sigFn(next[i])) return true;
+  }
+  return false;
+}
+
+export function checkPaidStudentWarmBootEnrollment(
+  batchId: string,
+  fbUser: { uid?: string; email?: string | null; phoneNumber?: string | null } | null | undefined,
+  cachedUser: { id?: string; email?: string; phone?: string; role?: string; enrolledBatchIds?: string[] } | null | undefined,
+  enrollments: BatchEnrollment[],
+  verifiedCloudBatchIds: Set<string>
+): boolean {
+  if (!batchId) return false;
+  if (verifiedCloudBatchIds.has(batchId)) return true;
+
+  const isGuestCached =
+    !cachedUser ||
+    cachedUser.id === 'user_guest_local' ||
+    cachedUser.role === 'guest';
+
+  // During warm boot while Firebase Auth is still initializing (fbUser == null),
+  // trust the cached signed-in student profile's enrolledBatchIds if non-guest.
+  if (!fbUser && !isGuestCached && Array.isArray(cachedUser?.enrolledBatchIds)) {
+    if (cachedUser.enrolledBatchIds.includes(batchId)) return true;
+  }
+
+  const identity = fbUser || (!isGuestCached ? cachedUser : null);
+  if (!identity) return false;
+
+  const uEmail = (identity.email || '').toLowerCase().trim();
+  const uPhone = (('phoneNumber' in identity ? identity.phoneNumber : identity.phone) || '').trim();
+  const uUid = 'uid' in identity ? identity.uid : identity.id;
+
+  return enrollments.some(
+    (e) =>
+      e.batchId === batchId &&
+      e.status === 'active' &&
+      !String(e.id || '').startsWith('enr_guest_') &&
+      ((uEmail && e.studentEmail && e.studentEmail.toLowerCase().trim() === uEmail) ||
+        (uPhone && e.studentPhone && e.studentPhone.trim() === uPhone) ||
+        (uUid && e.userId === uUid))
+  );
+}
 
 export function getLocalDeletedAnnouncementIds(): Set<string> {
   try {
@@ -392,6 +463,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return INITIAL_ANNOUNCEMENTS.filter((a) => a?.id && !deletedSet.has(String(a.id)));
   });
 
+  const [announcementManifest, setAnnouncementManifest] = useState<AnnouncementManifestRecord | null>(null);
+  const loadedBucketIdsRef = useRef<Set<string>>(new Set());
+  const [isLoadingMoreAnnouncements, setIsLoadingMoreAnnouncements] = useState(false);
+  const [hasMoreAnnouncementBuckets, setHasMoreAnnouncementBuckets] = useState(false);
+
+  // Instant offline/cache-first IndexedDB hydration for bucketed announcements
+  useEffect(() => {
+    let cancelled = false;
+    getCachedAnnouncementManifest()
+      .then(async (cachedManifest) => {
+        if (cancelled || !cachedManifest || !Array.isArray(cachedManifest.buckets) || cachedManifest.buckets.length === 0) {
+          return;
+        }
+        setAnnouncementManifest(cachedManifest);
+        const { items, loadedBucketIds } = await hydrateFromCachedBuckets(cachedManifest);
+        if (cancelled) return;
+        loadedBucketIds.forEach((id) => loadedBucketIdsRef.current.add(id));
+        setHasMoreAnnouncementBuckets(
+          cachedManifest.buckets.some((b) => !loadedBucketIdsRef.current.has(b.id))
+        );
+        if (items.length > 0) {
+          const deletedSet = new Set([
+            ...(cachedManifest.deletedIds || []).map(String),
+            ...getLocalDeletedAnnouncementIds(),
+          ]);
+          setAnnouncements((prev) =>
+            normalizeAndDeduplicateAnnouncements([...items, ...prev], deletedSet)
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const [personalNotes, setPersonalNotes] = useState<PersonalNote[]>(() => {
     try {
       const saved = secureStorage.getItem(STORAGE_KEYS.NOTES);
@@ -468,6 +575,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const isEnrolledRef = useRef<(batchId: string) => boolean>(() => false);
   const verifiedCloudBatchIdsRef = useRef<Set<string>>(new Set());
+  const activeBatchIdRef = useRef<string | null>(activeBatchId);
+  activeBatchIdRef.current = activeBatchId;
+  const loadCurriculumForBatchRef = useRef<((batchId: string, forceRefresh?: boolean) => Promise<void>) | null>(null);
   const isGuestAllowedRef = useRef<(batchId: string) => boolean>(() => false);
   const d1SyncTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const d1HealedBatchesRef = useRef<Set<string>>(new Set());
@@ -597,9 +707,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (useCfBootstrap) {
       cfFetchPublicBootstrap()
-        .then((boot) => {
+        .then(async (boot) => {
           if (!boot) return;
-          if (boot.announcements && Array.isArray(boot.announcements.list)) {
+          if (boot.announcementsManifest && Array.isArray(boot.announcementsManifest.buckets) && boot.announcementsManifest.buckets.length > 0) {
+            const manifest = boot.announcementsManifest;
+            setAnnouncementManifest(manifest);
+            (manifest.deletedIds || []).forEach((d) => {
+              if (d) addLocalDeletedAnnouncementId(String(d));
+            });
+            const deletedSet = new Set([
+              ...(manifest.deletedIds || []).map(String),
+              ...getLocalDeletedAnnouncementIds(),
+            ]);
+            const synced = await syncLatestBucketFromManifest(manifest, boot.latestAnnouncementBucket);
+            synced.loadedBucketIds.forEach((id) => loadedBucketIdsRef.current.add(id));
+            setHasMoreAnnouncementBuckets(
+              manifest.buckets.some((b) => !loadedBucketIdsRef.current.has(b.id))
+            );
+            setAnnouncements((prev) => {
+              const map = new Map<string, Announcement>();
+              synced.items.forEach((item: Announcement) => {
+                if (item?.id && !deletedSet.has(String(item.id))) {
+                  map.set(String(item.id), item);
+                }
+              });
+              const now = Date.now();
+              prev.forEach((item) => {
+                if (!item?.id || map.has(String(item.id)) || deletedSet.has(String(item.id))) return;
+                const itemId = String(item.id);
+                const isActiveLiveAnn =
+                  itemId.startsWith('live_ann_') &&
+                  liveClassesRef.current.some((lc) => `live_ann_${lc.id}` === itemId);
+                const isFreshDraft = typeof item.createdAt === 'number' && now - item.createdAt < 45000;
+                if (isActiveLiveAnn || isFreshDraft) {
+                  map.set(itemId, item);
+                }
+              });
+              return normalizeAndDeduplicateAnnouncements(Array.from(map.values()), deletedSet);
+            });
+          } else if (boot.announcements && Array.isArray(boot.announcements.list)) {
             const deletedSet = new Set([
               ...(boot.announcements.deletedIds || []).map(String),
               ...getLocalDeletedAnnouncementIds(),
@@ -652,7 +798,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               fetchBatchesFromFirestore({ forceRefresh: true })
                 .then((cloudBatches) => {
                   if (cloudBatches && cloudBatches.length > 0) {
-                    setBatches(cloudBatches);
+                    setBatches((prev) =>
+                      hasArrayChanged(prev, cloudBatches, (b) => `${b.id}:${b.updatedAt || ''}:${b.isPublished}:${b.isPrivateRosterOnly}:${b.allowGuestAccess}:${b.title}`)
+                        ? cloudBatches
+                        : prev
+                    );
                     setCachedBatchCatalogBeacon(cfg.catalogMetaUpdatedAt!);
                   }
                 })
@@ -686,7 +836,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   const isFallbackOnly = cloudBatches.length === 1 && cloudBatches[0].id === 'batch_testing_01';
                   const hasCustomLocal = prev.some((b) => b.id !== 'batch_testing_01');
                   if (isFallbackOnly && hasCustomLocal) return prev;
-                  return cloudBatches;
+                  return hasArrayChanged(prev, cloudBatches, (b) => `${b.id}:${b.updatedAt || ''}:${b.isPublished}:${b.isPrivateRosterOnly}:${b.allowGuestAccess}:${b.title}`)
+                    ? cloudBatches
+                    : prev;
                 });
                 if (serverBeacon) {
                   setCachedBatchCatalogBeacon(serverBeacon);
@@ -849,12 +1001,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     ) : noop;
 
+    // Live listener for bucketed announcements manifest (lightweight <10KB doc)
+    let legacyMigrationAttempted = false;
+    const unsubAnnouncementManifest = attachFirestoreBootListeners
+      ? listenerManager.subscribeDocument(
+          'master_catalog/lms_announcements_manifest',
+          () => doc(db, 'master_catalog', 'lms_announcements_manifest'),
+          async (snap) => {
+            if (snap.exists()) {
+              const manifestData = snap.data() as AnnouncementManifestRecord;
+              if (Array.isArray(manifestData?.buckets) && manifestData.buckets.length > 0) {
+                setAnnouncementManifest(manifestData);
+                (manifestData.deletedIds || []).forEach((d) => {
+                  if (d) addLocalDeletedAnnouncementId(String(d));
+                });
+                const deletedSet = new Set([
+                  ...(manifestData.deletedIds || []).map(String),
+                  ...getLocalDeletedAnnouncementIds(),
+                ]);
+                const synced = await syncLatestBucketFromManifest(manifestData);
+                synced.loadedBucketIds.forEach((id) => loadedBucketIdsRef.current.add(id));
+                setHasMoreAnnouncementBuckets(
+                  manifestData.buckets.some((b) => !loadedBucketIdsRef.current.has(b.id))
+                );
+                setAnnouncements((currentLocal) => {
+                  const map = new Map<string, Announcement>();
+                  synced.items.forEach((item: Announcement) => {
+                    if (item?.id && !deletedSet.has(String(item.id))) {
+                      map.set(String(item.id), item);
+                    }
+                  });
+                  const now = Date.now();
+                  currentLocal.forEach((item) => {
+                    if (!item?.id || map.has(String(item.id)) || deletedSet.has(String(item.id))) return;
+                    const itemId = String(item.id);
+                    const isActiveLiveAnn =
+                      itemId.startsWith('live_ann_') &&
+                      liveClassesRef.current.some((lc) => `live_ann_${lc.id}` === itemId);
+                    const isFreshDraft = typeof item.createdAt === 'number' && now - item.createdAt < 45000;
+                    if (isActiveLiveAnn || isFreshDraft) {
+                      map.set(itemId, item);
+                    }
+                  });
+                  return normalizeAndDeduplicateAnnouncements(Array.from(map.values()), deletedSet);
+                });
+                try {
+                  window.dispatchEvent(new CustomEvent(NOTIFICATIONS_EVENT));
+                } catch {}
+              }
+            } else if (!legacyMigrationAttempted && isMasterUser(auth.currentUser)) {
+              legacyMigrationAttempted = true;
+              try {
+                const legacySnap = await getDoc(doc(db, 'master_catalog', 'lms_announcements'));
+                if (legacySnap.exists()) {
+                  const val = legacySnap.data();
+                  const legacyList = Array.isArray(val?.list) ? (val.list as Announcement[]) : [];
+                  const legacyDeleted = Array.isArray(val?.deletedIds) ? val.deletedIds.map(String) : [];
+                  if (legacyList.length > 0) {
+                    const split = splitAnnouncementsIntoBuckets(legacyList, legacyDeleted);
+                    await migrateBucketsToRemote(split.manifest, split.buckets);
+                    setAnnouncementManifest(split.manifest);
+                  }
+                }
+              } catch (migErr) {
+                console.warn('Legacy announcement bucket migration skipped:', migErr);
+              }
+            }
+          },
+          (err) => {
+            console.warn('LMS announcement manifest listener notice:', err);
+          }
+        )
+      : noop;
+
     return () => {
       unsubBatchCatalogBeacon();
       unsubPolicy();
       unsubSecurity();
       unsubStudentFeatures();
       unsubAnnouncements();
+      unsubAnnouncementManifest();
     };
   }, []);
 
@@ -1022,7 +1248,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             role: 'student',
             enrolledBatchIds: cloudBatchIds,
           });
-          setEnrollments(cloudEnrollments);
+          setEnrollments((prev) =>
+            hasArrayChanged(prev, cloudEnrollments, (e) => `${e.id}:${e.batchId}:${e.status}:${e.expiresAt || ''}`)
+              ? cloudEnrollments
+              : prev
+          );
+          const openBatch = activeBatchIdRef.current;
+          if (openBatch && verifiedCloudBatchIdsRef.current.has(openBatch)) {
+            const cachedAccess = secureStorage.getItem(`math_mock_batch_curr_access_${openBatch}`);
+            if (cachedAccess === 'guest' || !cachedAccess) {
+              try {
+                secureStorage.removeItem(`math_mock_batch_curr_time_${openBatch}`);
+              } catch {}
+              loadCurriculumForBatchRef.current?.(openBatch, true).catch(() => {});
+            }
+          }
         }
       } else {
         verifiedCloudBatchIdsRef.current = new Set();
@@ -1106,11 +1346,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
 
         verifiedCloudBatchIdsRef.current = nextBatchSet;
-        setEnrollments(nextEnrollments);
-        setUser((prev) => ({
-          ...prev,
-          enrolledBatchIds: uniqueBatchIds,
-        }));
+        setEnrollments((prev) =>
+          hasArrayChanged(prev, nextEnrollments, (e) => `${e.id}:${e.batchId}:${e.status}:${e.expiresAt || ''}`)
+            ? nextEnrollments
+            : prev
+        );
+        setUser((prev) => {
+          const prevIds = prev.enrolledBatchIds || [];
+          const sameIds =
+            prevIds.length === uniqueBatchIds.length &&
+            prevIds.every((id, idx) => id === uniqueBatchIds[idx]);
+          return sameIds ? prev : { ...prev, enrolledBatchIds: uniqueBatchIds };
+        });
 
         try {
           const cacheKey = `math_mock_student_enrollments_${cleanEmail || cleanPhone}`;
@@ -1817,6 +2064,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setChapters((prev) => {
           const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
           const next = [...otherBatchChaps, ...cloudChaps];
+          if (!hasArrayChanged(prev, next, (c) => `${c.id}:${c.batchId}:${c.title}:${c.order}`)) {
+            return prev;
+          }
           chaptersRef.current = next;
           try {
             secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
@@ -1830,6 +2080,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLectures((prev) => {
           const otherBatchLecs = prev.filter((l) => l.batchId !== batchId);
           const next = [...otherBatchLecs, ...mergePendingLectures(batchId, cloudLecs)];
+          if (!hasArrayChanged(prev, next, (l) => `${l.id}:${l.batchId}:${l.chapterId}:${l.title}:${l.videoUrl || ''}:${l.pdfUrl || ''}:${l.isFreePreview}`)) {
+            return prev;
+          }
           lecturesRef.current = next;
           try {
             secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
@@ -1851,6 +2104,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setBatchTests((prev) => {
             const otherBatchTests = prev.filter((t) => t.batchId !== batchId && !isDeprecatedTest(t));
             const next = [...otherBatchTests, ...cleanCloud];
+            if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}`)) {
+              return prev;
+            }
             try {
               secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
             } catch {}
@@ -1941,6 +2197,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setChapters((prev) => {
           const otherBatchChaps = prev.filter((c) => c.batchId !== batchId);
           const next = [...otherBatchChaps, ...cloudChaps];
+          if (!hasArrayChanged(prev, next, (c) => `${c.id}:${c.batchId}:${c.title}:${c.order}`)) {
+            return prev;
+          }
           chaptersRef.current = next;
           try {
             secureStorage.setItem(STORAGE_KEYS.CHAPTERS, JSON.stringify(next));
@@ -1963,6 +2222,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLectures((prev) => {
           const otherBatchLecs = prev.filter((l) => l.batchId !== batchId);
           const next = [...otherBatchLecs, ...mergePendingLectures(batchId, cloudLecs)];
+          if (!hasArrayChanged(prev, next, (l) => `${l.id}:${l.batchId}:${l.chapterId}:${l.title}:${l.videoUrl || ''}:${l.pdfUrl || ''}:${l.isFreePreview}`)) {
+            return prev;
+          }
           lecturesRef.current = next;
           try {
             secureStorage.setItem(STORAGE_KEYS.LECTURES, JSON.stringify(next));
@@ -1990,6 +2252,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setBatchTests((prev) => {
                 const otherBatchTests = prev.filter((t) => t.batchId !== batchId && !isDeprecatedTest(t));
                 const next = [...otherBatchTests, ...cleanCloud];
+                if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}`)) {
+                  return prev;
+                }
                 try {
                   secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
                 } catch {}
@@ -2011,6 +2276,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBatchTests((prev) => {
           const otherBatchTests = prev.filter((t) => t.batchId !== batchId && !isDeprecatedTest(t));
           const next = [...otherBatchTests, ...cleanCloud];
+          if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}`)) {
+            return prev;
+          }
           try {
             secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
           } catch {}
@@ -2020,6 +2288,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     []
   );
+  loadCurriculumForBatchRef.current = loadCurriculumForBatch;
 
   const updateWatchProgress = (lectureId: string, currentSeconds: number, totalSeconds: number) => {
     const isCompleted = totalSeconds > 0 && currentSeconds >= totalSeconds * 0.9;
@@ -2086,6 +2355,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const loadOlderAnnouncements = useCallback(async () => {
+    if (isLoadingMoreAnnouncements) return;
+    setIsLoadingMoreAnnouncements(true);
+    try {
+      const manifest =
+        announcementManifest ||
+        (await getCachedAnnouncementManifest()) ||
+        (await fetchManifestFromRemote(false));
+      if (!manifest || !Array.isArray(manifest.buckets) || manifest.buckets.length === 0) {
+        setHasMoreAnnouncementBuckets(false);
+        return;
+      }
+      const res = await loadNextOlderBucket(manifest, loadedBucketIdsRef.current);
+      if (res.bucketId) {
+        loadedBucketIdsRef.current.add(res.bucketId);
+      }
+      setHasMoreAnnouncementBuckets(
+        manifest.buckets.some((b) => !loadedBucketIdsRef.current.has(b.id))
+      );
+      if (res.items.length > 0) {
+        const deletedSet = new Set([
+          ...(manifest.deletedIds || []).map(String),
+          ...getLocalDeletedAnnouncementIds(),
+        ]);
+        setAnnouncements((prev) =>
+          normalizeAndDeduplicateAnnouncements([...prev, ...res.items], deletedSet)
+        );
+      }
+    } catch (err) {
+      console.warn('Failed to load older announcement bucket:', err);
+    } finally {
+      setIsLoadingMoreAnnouncements(false);
+    }
+  }, [announcementManifest, isLoadingMoreAnnouncements]);
+
   const addAnnouncement = (annData: Omit<Announcement, 'id'>) => {
     const batchWs = annData.batchId ? batches.find((b) => b.id === annData.batchId)?.workspaceId : undefined;
     const activeWs = getActiveWorkspaceForUser(user?.email);
@@ -2108,15 +2412,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     const listToPersist =
       computedNext.length > 0 ? computedNext : normalizeAndDeduplicateAnnouncements([newAnn, ...announcements]);
-    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-      cfSaveAnnouncements({ list: listToPersist, deletedIds: Array.from(getLocalDeletedAnnouncementIds()) }).catch(() => {});
-    }
-    setDoc(
-      doc(db, 'master_catalog', 'lms_announcements'),
-      sanitizeForFirestore({ list: listToPersist, updatedAt: new Date().toISOString() }),
-      { merge: true }
-    )
-      .then(() => {
+    const deletedList = Array.from(getLocalDeletedAnnouncementIds());
+
+    // Primary unlimited bucketed write (Firestore announcement_buckets + Cloudflare D1/KV)
+    addAnnouncementToBuckets(newAnn, listToPersist, deletedList)
+      .then((nextManifest) => {
+        setAnnouncementManifest(nextManifest);
+        if (nextManifest.activeBucketId) {
+          loadedBucketIdsRef.current.add(nextManifest.activeBucketId);
+        }
         triggerAdminPushBroadcast({
           title: newAnn.title || 'New Announcement',
           body: newAnn.message || 'Tap to view update',
@@ -2129,8 +2433,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
       })
       .catch((err) => {
-        console.warn('Failed to sync announcement to Firestore:', err);
+        console.warn('Failed to sync announcement to buckets:', err);
       });
+
+    // Legacy single-doc mirror ONLY while payload is safely below Firestore 1 MiB limit
+    if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+      cfSaveAnnouncements({ list: listToPersist, deletedIds: deletedList }).catch(() => {});
+    }
+    if (estimateBucketDocBytes('legacy', listToPersist) <= BUCKET_MAX_BYTES * 2) {
+      setDoc(
+        doc(db, 'master_catalog', 'lms_announcements'),
+        sanitizeForFirestore({ list: listToPersist, updatedAt: new Date().toISOString() }),
+        { merge: true }
+      ).catch(() => {});
+    }
     showSecurityToast('Broadcast post published');
   };
 
@@ -2140,16 +2456,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
       } catch {}
+      updateAnnouncementInBuckets(id, updated).catch((err) => {
+        console.warn('Failed to update announcement in bucket:', err);
+      });
       if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
         cfSaveAnnouncements({ list: next, deletedIds: Array.from(getLocalDeletedAnnouncementIds()) }).catch(() => {});
       }
-      setDoc(
-        doc(db, 'master_catalog', 'lms_announcements'),
-        sanitizeForFirestore({ list: next, updatedAt: new Date().toISOString() }),
-        { merge: true }
-      ).catch((err) => {
-        console.warn('Failed to sync updated announcement to Firestore:', err);
-      });
+      if (estimateBucketDocBytes('legacy', next) <= BUCKET_MAX_BYTES * 2) {
+        setDoc(
+          doc(db, 'master_catalog', 'lms_announcements'),
+          sanitizeForFirestore({ list: next, updatedAt: new Date().toISOString() }),
+          { merge: true }
+        ).catch(() => {});
+      }
       return next;
     });
     showSecurityToast('Broadcast post updated');
@@ -2178,22 +2497,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         secureStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
       } catch {}
 
-      // Write authoritative updated list and append deleted ID to Firestore
       const allDeletedList = Array.from(getLocalDeletedAnnouncementIds());
-      const payload = {
-        list: sanitizeForFirestore(next),
-        deletedIds: arrayUnion(cleanId), // real FieldValue
-        deletedIdsList: allDeletedList, // plain array fallback for direct queries
-        updatedAt: new Date().toISOString(),
-      };
-
-      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-        cfSaveAnnouncements({ list: next, deletedIds: allDeletedList }).catch(() => {});
-      }
-
-      setDoc(doc(db, 'master_catalog', 'lms_announcements'), payload, { merge: true })
+      deleteAnnouncementInBuckets(cleanId)
         .then(() => {
-          console.log(`[LMS] Broadcast post ${cleanId} successfully deleted across all student clients.`);
           triggerAdminPushRetract({
             tagId: `notif-ann-${cleanId}`,
             announcementId: cleanId,
@@ -2201,8 +2507,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }).catch(() => {});
         })
         .catch((err) => {
-          console.warn('Failed to sync deleted announcement to Firestore:', err);
+          console.warn('Failed to delete announcement from bucket:', err);
         });
+
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSaveAnnouncements({ list: next, deletedIds: allDeletedList }).catch(() => {});
+      }
+
+      if (estimateBucketDocBytes('legacy', next) <= BUCKET_MAX_BYTES * 2) {
+        const payload = {
+          list: sanitizeForFirestore(next),
+          deletedIds: arrayUnion(cleanId),
+          deletedIdsList: allDeletedList,
+          updatedAt: new Date().toISOString(),
+        };
+        setDoc(doc(db, 'master_catalog', 'lms_announcements'), payload, { merge: true }).catch(() => {});
+      }
 
       return next;
     });
@@ -2386,24 +2706,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 2. Check if student is explicitly enrolled in the cloud-verified roster
     // (never trust client-side localStorage tampering or guest self-enroll for paid/private batches)
-    const isRosterEnrolled = ((): boolean => {
-      if (!auth.currentUser) return false;
-      if (verifiedCloudBatchIdsRef.current.has(batchId)) return true;
-
-      const uEmail = (auth.currentUser.email || '').toLowerCase().trim();
-      const uPhone = (auth.currentUser.phoneNumber || '').trim();
-      const uUid = auth.currentUser.uid;
-
-      return enrollments.some(
-        (e) =>
-          e.batchId === batchId &&
-          e.status === 'active' &&
-          !String(e.id || '').startsWith('enr_guest_') &&
-          ((uEmail && e.studentEmail && e.studentEmail.toLowerCase().trim() === uEmail) ||
-            (uPhone && e.studentPhone && e.studentPhone.trim() === uPhone) ||
-            (uUid && e.userId === uUid))
-      );
-    })();
+    const isRosterEnrolled = checkPaidStudentWarmBootEnrollment(
+      batchId,
+      auth.currentUser,
+      user,
+      enrollments,
+      verifiedCloudBatchIdsRef.current
+    );
 
     if (isRosterEnrolled) return true;
 
@@ -3741,6 +4050,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addAnnouncement,
         updateAnnouncement,
         deleteAnnouncement,
+        hasMoreAnnouncementBuckets,
+        isLoadingMoreAnnouncements,
+        loadOlderAnnouncements,
         personalNotes: scopedPersonalNotes,
         addPersonalNote,
         deletePersonalNote,

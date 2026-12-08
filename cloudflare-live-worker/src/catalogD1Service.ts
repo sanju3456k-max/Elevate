@@ -374,6 +374,248 @@ export async function upsertAnnouncementsToD1(
   };
 }
 
+export interface AnnouncementBucketMeta {
+  id: string;
+  count: number;
+  minTs: number;
+  maxTs: number;
+  version: number;
+  sealed: boolean;
+  approxBytes: number;
+}
+
+export interface StoredAnnouncementManifest {
+  scopeKey: string;
+  activeBucketId: string;
+  buckets: AnnouncementBucketMeta[];
+  deletedIds: string[];
+  updatedAt: string;
+}
+
+export interface StoredAnnouncementBucket {
+  id: string;
+  scopeKey: string;
+  items: Record<string, unknown>[];
+  count: number;
+  version: number;
+  sealed: boolean;
+  minTs: number;
+  maxTs: number;
+  updatedAt: string;
+}
+
+let announcementBucketTablesEnsured = false;
+
+async function ensureAnnouncementBucketTables(db: D1Database): Promise<void> {
+  if (announcementBucketTablesEnsured) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS lms_announcements_manifest (
+         scope_key TEXT PRIMARY KEY,
+         active_bucket_id TEXT NOT NULL,
+         buckets_json TEXT NOT NULL,
+         deleted_ids_json TEXT NOT NULL,
+         updated_at TEXT NOT NULL
+       )`
+    )
+    .run();
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS lms_announcement_buckets (
+         bucket_id TEXT PRIMARY KEY,
+         scope_key TEXT NOT NULL,
+         items_json TEXT NOT NULL,
+         item_count INTEGER NOT NULL,
+         version INTEGER NOT NULL,
+         sealed INTEGER NOT NULL,
+         min_ts INTEGER NOT NULL,
+         max_ts INTEGER NOT NULL,
+         updated_at TEXT NOT NULL
+       )`
+    )
+    .run();
+  announcementBucketTablesEnsured = true;
+}
+
+export async function getAnnouncementManifestFromD1(
+  db: D1Database,
+  scopeKey = "global"
+): Promise<StoredAnnouncementManifest | null> {
+  await ensureAnnouncementBucketTables(db);
+  const row = await db
+    .prepare(
+      `SELECT scope_key, active_bucket_id, buckets_json, deleted_ids_json, updated_at
+       FROM lms_announcements_manifest
+       WHERE scope_key = ?
+       LIMIT 1`
+    )
+    .bind(scopeKey)
+    .first<{
+      scope_key: string;
+      active_bucket_id: string;
+      buckets_json: string;
+      deleted_ids_json: string;
+      updated_at: string;
+    }>();
+  if (!row) return null;
+  const buckets = safeJsonParse<AnnouncementBucketMeta[]>(row.buckets_json, []);
+  const deletedIds = safeJsonParse<string[]>(row.deleted_ids_json, []);
+  return {
+    scopeKey: row.scope_key,
+    activeBucketId: row.active_bucket_id,
+    buckets: Array.isArray(buckets) ? buckets : [],
+    deletedIds: Array.isArray(deletedIds) ? deletedIds : [],
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function upsertAnnouncementManifestToD1(
+  db: D1Database,
+  params: {
+    scopeKey?: string;
+    activeBucketId: string;
+    buckets: AnnouncementBucketMeta[];
+    deletedIds?: string[];
+  }
+): Promise<StoredAnnouncementManifest> {
+  await ensureAnnouncementBucketTables(db);
+  const nowIso = new Date().toISOString();
+  const scopeKey = (params.scopeKey || "global").trim().slice(0, 128) || "global";
+  const existing = await getAnnouncementManifestFromD1(db, scopeKey);
+  const mergedDeleted = Array.from(
+    new Set([...(existing?.deletedIds || []), ...(Array.isArray(params.deletedIds) ? params.deletedIds : [])])
+  )
+    .map((id) => String(id).trim())
+    .filter(Boolean);
+  const cleanBuckets = Array.isArray(params.buckets) ? params.buckets : [];
+  const activeBucketId = String(params.activeBucketId || cleanBuckets[0]?.id || "bucket_0001").trim();
+
+  await db
+    .prepare(
+      `INSERT INTO lms_announcements_manifest (scope_key, active_bucket_id, buckets_json, deleted_ids_json, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(scope_key) DO UPDATE SET
+         active_bucket_id = excluded.active_bucket_id,
+         buckets_json = excluded.buckets_json,
+         deleted_ids_json = excluded.deleted_ids_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(scopeKey, activeBucketId, JSON.stringify(cleanBuckets), JSON.stringify(mergedDeleted), nowIso)
+    .run();
+
+  return {
+    scopeKey,
+    activeBucketId,
+    buckets: cleanBuckets,
+    deletedIds: mergedDeleted,
+    updatedAt: nowIso,
+  };
+}
+
+export async function getAnnouncementBucketFromD1(
+  db: D1Database,
+  bucketId: string,
+  scopeKey = "global"
+): Promise<StoredAnnouncementBucket | null> {
+  await ensureAnnouncementBucketTables(db);
+  const cleanBucketId = String(bucketId || "").trim().slice(0, 128);
+  if (!cleanBucketId) return null;
+  const row = await db
+    .prepare(
+      `SELECT bucket_id, scope_key, items_json, item_count, version, sealed, min_ts, max_ts, updated_at
+       FROM lms_announcement_buckets
+       WHERE bucket_id = ? AND scope_key = ?
+       LIMIT 1`
+    )
+    .bind(cleanBucketId, scopeKey)
+    .first<{
+      bucket_id: string;
+      scope_key: string;
+      items_json: string;
+      item_count: number;
+      version: number;
+      sealed: number;
+      min_ts: number;
+      max_ts: number;
+      updated_at: string;
+    }>();
+  if (!row) return null;
+  const items = safeJsonParse<Record<string, unknown>[]>(row.items_json, []);
+  return {
+    id: row.bucket_id,
+    scopeKey: row.scope_key,
+    items: Array.isArray(items) ? items : [],
+    count: Number(row.item_count || 0),
+    version: Number(row.version || 1),
+    sealed: Boolean(row.sealed),
+    minTs: Number(row.min_ts || 0),
+    maxTs: Number(row.max_ts || 0),
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function upsertAnnouncementBucketToD1(
+  db: D1Database,
+  params: {
+    id: string;
+    scopeKey?: string;
+    items: Record<string, unknown>[];
+    version?: number;
+    sealed?: boolean;
+    minTs?: number;
+    maxTs?: number;
+  }
+): Promise<StoredAnnouncementBucket> {
+  await ensureAnnouncementBucketTables(db);
+  const nowIso = new Date().toISOString();
+  const cleanBucketId = String(params.id || "").trim().slice(0, 128);
+  const scopeKey = (params.scopeKey || "global").trim().slice(0, 128) || "global";
+  const items = Array.isArray(params.items) ? params.items : [];
+  const version = typeof params.version === "number" && params.version > 0 ? Math.floor(params.version) : 1;
+  const sealed = Boolean(params.sealed);
+  const minTs = Number(params.minTs || 0);
+  const maxTs = Number(params.maxTs || 0);
+
+  await db
+    .prepare(
+      `INSERT INTO lms_announcement_buckets (bucket_id, scope_key, items_json, item_count, version, sealed, min_ts, max_ts, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(bucket_id) DO UPDATE SET
+         scope_key = excluded.scope_key,
+         items_json = excluded.items_json,
+         item_count = excluded.item_count,
+         version = excluded.version,
+         sealed = excluded.sealed,
+         min_ts = excluded.min_ts,
+         max_ts = excluded.max_ts,
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      cleanBucketId,
+      scopeKey,
+      JSON.stringify(items),
+      items.length,
+      version,
+      sealed ? 1 : 0,
+      minTs,
+      maxTs,
+      nowIso
+    )
+    .run();
+
+  return {
+    id: cleanBucketId,
+    scopeKey,
+    items,
+    count: items.length,
+    version,
+    sealed,
+    minTs,
+    maxTs,
+    updatedAt: nowIso,
+  };
+}
+
 export interface StoredPublicConfigRecord {
   guestPolicy?: { globalGuestAccessMode?: string; updatedAt?: string };
   securityConfig?: Record<string, unknown>;

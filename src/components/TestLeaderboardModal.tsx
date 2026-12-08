@@ -700,11 +700,22 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                 </div>
               ) : (
                 <div className="lg:border-t border-slate-200/80 dark:border-zinc-800/80">
-                {displayedEntries.map((entry) => {
+                {displayedEntries.map((entry, idx) => {
                   const isCurrentUser = Boolean(effectiveUid && entry.userId === effectiveUid);
+                  const normName = formatLeaderboardDisplayName(entry.userName).toLowerCase();
+                  const hasDuplicateName = displayedEntries.some(
+                    (other, oIdx) =>
+                      oIdx !== idx &&
+                      formatLeaderboardDisplayName(other.userName).toLowerCase() === normName
+                  );
+                  const disambiguator = hasDuplicateName
+                    ? entry.userEmail
+                      ? entry.userEmail.replace(/^(.{2}).*(@.*)$/, '$1***$2')
+                      : `#${String(entry.userId || '').slice(-4)}`
+                    : '';
                   return (
                     <div
-                      key={entry.userId}
+                      key={`${entry.userId || 'anon'}_${idx}`}
                       style={{ contentVisibility: 'auto', containIntrinsicSize: '0 62px' }}
                       className="py-3 sm:py-3.5 px-2 sm:px-3 flex items-center justify-between gap-2.5 sm:gap-4 transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40 lg:border-b border-slate-200/80 dark:border-zinc-800/80"
                     >
@@ -724,6 +735,11 @@ export const TestLeaderboardModal: React.FC<TestLeaderboardModalProps> = ({
                             <span className="text-xs sm:text-sm md:text-base font-black text-slate-900 dark:text-zinc-100 truncate">
                               {formatLeaderboardDisplayName(entry.userName)}
                             </span>
+                            {disambiguator && (
+                              <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400 truncate shrink-0">
+                                ({disambiguator})
+                              </span>
+                            )}
                             {renderGuestBadge(entry)}
                             {isCurrentUser && (
                               <span className="px-1.5 py-0.2 sm:px-2 sm:py-0.5 rounded-full text-[8.5px] sm:text-[9px] font-black bg-[#0b57d0] text-white shrink-0">

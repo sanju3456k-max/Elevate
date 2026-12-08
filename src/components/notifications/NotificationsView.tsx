@@ -16,6 +16,7 @@ import {
   Megaphone,
   Plus,
   Radio,
+  Loader2,
 } from 'lucide-react';
 import { type ActiveTab } from '../../types';
 import {
@@ -32,6 +33,7 @@ import {
   sendDeviceNotification,
 } from '../../lib/deviceNotificationService';
 import { useBackHandler } from '../../hooks/useBackNavigation';
+import { useLazyList } from '../../hooks/useLazyList';
 import { useApp } from '../../lms/LmsContext';
 import { isMasterUser } from '../../lib/masterAccount';
 
@@ -160,7 +162,20 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   isDrawer = false,
   onOpenCreatePost,
 }) => {
-  const { user, batches, lectures, chapters, announcements, batchTests, isEnrolled, deleteAnnouncement, refreshLiveClasses } = useApp();
+  const {
+    user,
+    batches,
+    lectures,
+    chapters,
+    announcements,
+    batchTests,
+    isEnrolled,
+    deleteAnnouncement,
+    refreshLiveClasses,
+    hasMoreAnnouncementBuckets,
+    isLoadingMoreAnnouncements,
+    loadOlderAnnouncements,
+  } = useApp();
   const [readVersion, setReadVersion] = useState(0);
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'unread' | 'lecture' | 'test' | 'post'>('all');
   const [notifPermission, setNotifPermission] = useState<'granted' | 'denied' | 'default'>(() => {
@@ -268,6 +283,24 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
       return n.category === selectedFilter;
     });
   }, [notifications, selectedFilter]);
+
+  const {
+    visibleItems: visibleNotifications,
+    hasMore: hasMoreLocal,
+    sentinelRef,
+  } = useLazyList(filteredNotifications, {
+    initialCount: 15,
+    step: 15,
+    rootMargin: '250px',
+    resetKey: selectedFilter,
+  });
+
+  // When user scrolls to the end of locally cached items, fetch the next older bucket (cache-first)
+  useEffect(() => {
+    if (!hasMoreLocal && hasMoreAnnouncementBuckets && !isLoadingMoreAnnouncements) {
+      void loadOlderAnnouncements();
+    }
+  }, [hasMoreLocal, hasMoreAnnouncementBuckets, isLoadingMoreAnnouncements, loadOlderAnnouncements]);
 
   const formatRelativeTime = (isoString: string): string => {
     try {
@@ -552,10 +585,10 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           </div>
         )}
 
-        {/* Minimal Updates Feed */}
-        {filteredNotifications.length > 0 ? (
+        {/* Minimal Updates Feed (Lazy-scrolled 15 messages at a time) */}
+        {visibleNotifications.length > 0 ? (
           <div className="divide-y divide-slate-100 dark:divide-zinc-800/80 pt-1">
-            {filteredNotifications.map((notif) => {
+            {visibleNotifications.map((notif) => {
               const isLiveNotif = Boolean(notif.isLive || notif.targetLiveClassId);
               const meta = isLiveNotif
                 ? {
@@ -701,6 +734,15 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 </div>
               );
             })}
+            {(hasMoreLocal || hasMoreAnnouncementBuckets || isLoadingMoreAnnouncements) && (
+              <div
+                ref={sentinelRef}
+                className="py-5 flex items-center justify-center gap-2 text-xs font-medium text-slate-400 dark:text-zinc-500"
+              >
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{isLoadingMoreAnnouncements ? 'Loading older updates...' : 'Scroll for more'}</span>
+              </div>
+            )}
           </div>
         ) : (
           /* Minimal Empty State */

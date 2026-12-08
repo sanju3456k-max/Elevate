@@ -272,9 +272,15 @@ export const db = (() => {
     return isDefaultDb ? getFirestore(app) : getFirestore(app, rawDbId);
   }
   try {
+    const isNativeWebView =
+      isNativeAndroid() || Boolean((window as any).Capacitor?.isNativePlatform?.());
     const firestoreSettings = {
       localCache: memoryLocalCache(),
-      experimentalAutoDetectLongPolling: true,
+      // Capacitor/Cordova WebViews suffer from WebChannel target-state assertions (b815/ca9)
+      // when auto-detecting transport mid-stream; force long-polling on native WebViews.
+      ...(isNativeWebView
+        ? { experimentalForceLongPolling: true }
+        : { experimentalAutoDetectLongPolling: true }),
       ignoreUndefinedProperties: true,
     };
     return isDefaultDb

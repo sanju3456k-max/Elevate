@@ -6,6 +6,8 @@ export const CATALOG_KV_KEYS = {
     `catalog:curriculum:${batchId}:${guestOnly ? "guest" : "all"}`,
   storefront: (instituteId: string) => `storefront:${instituteId}`,
   announcements: "catalog:announcements:global",
+  announcementsManifest: "catalog:announcements:manifest:global",
+  announcementBucket: (bucketId: string) => `catalog:announcements:bucket:${bucketId}`,
   bootstrapPublic: "bootstrap:public",
   remedialPool: "remedial:student_pool:v1",
   liveHasActive: (instituteId: string) => `live:has_active:${instituteId || "elevate"}`,

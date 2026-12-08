@@ -1429,7 +1429,7 @@ export default function App() {
       const scopedTests = loadScopedTests(currentUid);
       const isMaster = isMasterUser(currentUser || cachedUser);
       const isGuest = isGuestUser(currentUser || cachedUser);
-      const mergedTests = mergePublishedMasterTests(scopedTests, isMaster, isGuest);
+      const mergedTests = mergePublishedMasterTests(scopedTests, isMaster, isGuest, currentUser || cachedUser);
       const scopedAttempts = loadScopedAttempts(currentUid);
       const scopedSessions = loadAllScopedActiveSessions(currentUid);
       lastSavedTestsRef.current = scopedTests;
@@ -1444,13 +1444,19 @@ export default function App() {
   }, [currentUser?.uid, cachedUser?.uid]);
 
   // Automatically sync existing attempts to the test leaderboard backend
+  const syncedAttemptIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (Array.isArray(attempts) && attempts.length > 0) {
       const activeUid = currentUser?.uid || cachedUser?.uid;
       attempts.forEach((att) => {
-        if (att && att.testId) {
-          syncLeaderboardEntry(att, activeUid).catch(() => {});
-        }
+        if (!att || !att.testId) return;
+        const syncKey = `${activeUid || 'anon'}:${att.id || att.testId}:${att.submittedAt || ''}`;
+        if (syncedAttemptIdsRef.current.has(syncKey)) return;
+        syncedAttemptIdsRef.current.add(syncKey);
+        syncLeaderboardEntry(att, activeUid).catch(() => {
+          syncedAttemptIdsRef.current.delete(syncKey);
+        });
       });
     }
   }, [attempts, currentUser?.uid, cachedUser?.uid]);
@@ -1472,7 +1478,7 @@ export default function App() {
     const isMaster = isMasterUser(user);
     const isGuest = isGuestUser(user);
     const scopedTests = loadScopedTests(user.uid);
-    const mergedTests = mergePublishedMasterTests(scopedTests, isMaster, isGuest);
+    const mergedTests = mergePublishedMasterTests(scopedTests, isMaster, isGuest, user);
     const scopedAttempts = loadScopedAttempts(user.uid);
     const scopedSessions = loadAllScopedActiveSessions(user.uid);
     lastSavedTestsRef.current = scopedTests;
@@ -3413,28 +3419,8 @@ export default function App() {
     );
   }
 
-  const hasLocalVerifiedCache = Boolean(
-    currentUser &&
-    !isFreshSignInRef.current &&
-    getVerifiedDeviceCache(currentUser.uid)
-  );
-
-  const requiresDeviceCheck =
-    Boolean(currentUser) &&
-    !isMasterUser(currentUser, selectedInstituteId) &&
-    !isGuestUser(currentUser) &&
-    !hasLocalVerifiedCache &&
-    deviceLockCheckedUid !== currentUser?.uid;
-
-  if (requiresDeviceCheck) {
-    return (
-      <div className="fixed inset-0 overflow-hidden bg-white dark:bg-[#0b0c10] flex flex-col items-center justify-center gap-3 p-4 text-slate-700 dark:text-zinc-300">
-        <div className="w-8 h-8 rounded-full border-2 border-slate-300 dark:border-zinc-700 border-t-slate-900 dark:border-t-white animate-spin" />
-        <p className="text-xs font-medium tracking-wide">Verifying device security...</p>
-      </div>
-    );
-  }
-
+  // Device security verification runs silently in the background via useEffect above;
+  // do not unmount/block the Home screen with a "Verifying device security..." spinner.
   return (
     <MotionConfig reducedMotion="user">
     <LmsProvider>

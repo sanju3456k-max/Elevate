@@ -2,6 +2,7 @@ import { doc, getDoc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db } from './firebase';
 import { isMasterUser } from './masterAccount';
 import { secureStorage } from './secureStorage';
+import { setHardwareVaultKeySeed } from './vaultCrypto';
 import type { User } from 'firebase/auth';
 
 const DEVICE_ID_STORAGE_KEY = 'elevate_device_id_v1';
@@ -54,8 +55,10 @@ export interface DeviceSecurityProfile {
   appVersion?: string;
   isEmulator: boolean;
   isCloned: boolean;
+  isRooted?: boolean;
   signatureValid: boolean;
   publicKeyB64: string;
+  vaultKeySeedB64?: string;
 }
 
 export interface DeviceMetadata {
@@ -69,6 +72,7 @@ export interface DeviceMetadata {
   appVersion?: string;
   hardwareKeyB64?: string;
   isNative?: boolean;
+  isRooted?: boolean;
   screen?: string;
   hardwareConcurrency?: number;
   platform?: string;
@@ -79,7 +83,7 @@ export interface DeviceMetadata {
 export interface DeviceLockStatus {
   allowed: boolean;
   isMaster?: boolean;
-  blockedReason?: 'device_mismatch' | 'emulator_blocked' | 'cloned_blocked' | 'tamper_blocked';
+  blockedReason?: 'device_mismatch' | 'emulator_blocked' | 'cloned_blocked' | 'tamper_blocked' | 'root_blocked';
   registeredDeviceLabel?: string;
   registeredDeviceAt?: string;
   currentDeviceLabel?: string;
@@ -216,6 +220,9 @@ export async function resolveDeviceSecurityMetadata(): Promise<{
 
   try {
     const profile: DeviceSecurityProfile = await bridge.getDeviceSecurityProfile();
+    if (profile && profile.vaultKeySeedB64) {
+      setHardwareVaultKeySeed(profile.vaultKeySeedB64);
+    }
     if (profile && profile.hardwareDeviceId) {
       const nativeId = `and_${profile.hardwareDeviceId}`;
       return {
@@ -230,6 +237,7 @@ export async function resolveDeviceSecurityMetadata(): Promise<{
           appVersion: profile.appVersion || undefined,
           hardwareKeyB64: profile.publicKeyB64 || undefined,
           isNative: true,
+          isRooted: Boolean(profile.isRooted),
           screen: fallback.screen,
           hardwareConcurrency: fallback.hardwareConcurrency,
           platform: fallback.platform || 'Android',
@@ -268,6 +276,7 @@ function buildDeviceInfoPayload(currentDev: DeviceMetadata, now: string) {
     appVersion: currentDev.appVersion || null,
     hardwareKeyB64: currentDev.hardwareKeyB64 || null,
     isNative: Boolean(currentDev.isNative),
+    isRooted: Boolean(currentDev.isRooted),
     screen: currentDev.screen || null,
     hardwareConcurrency: currentDev.hardwareConcurrency || null,
     platform: currentDev.platform || null,
@@ -580,6 +589,7 @@ export interface StudentDeviceDetails {
   screen: string | null;
   hardwareConcurrency: number | null;
   isNative: boolean;
+  isRooted: boolean;
   hasHardwareKey: boolean;
 }
 
@@ -624,6 +634,7 @@ export async function fetchStudentDeviceDetails(
       hardwareConcurrency:
         typeof info.hardwareConcurrency === 'number' ? info.hardwareConcurrency : null,
       isNative: Boolean(info.isNative),
+      isRooted: Boolean(info.isRooted),
       hasHardwareKey: typeof info.hardwareKeyB64 === 'string' && info.hardwareKeyB64.length > 0,
     };
   } catch (err) {

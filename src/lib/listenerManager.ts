@@ -33,6 +33,7 @@ class EnterpriseListenerManager {
   private registry: Map<string, SharedListenerRecord> = new Map();
   private isVisibilityListenerAttached = false;
   private hiddenGraceTimer: ReturnType<typeof setTimeout> | null = null;
+  private foregroundReattachTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly HIDDEN_DETACH_GRACE_MS = 5 * 60 * 1000; // 5m cooldown to avoid re-read bursts on brief app switches
 
   constructor() {
@@ -74,12 +75,20 @@ class EnterpriseListenerManager {
         clearTimeout(this.hiddenGraceTimer);
         this.hiddenGraceTimer = null;
       }
-      this.registry.forEach((record) => {
-        if (!record.pauseWhenHidden) return;
-        if (!record.unsubFirestore && record.subscribers.size > 0) {
-          this.attachFirestoreStream(record);
-        }
-      });
+      if (this.foregroundReattachTimer) {
+        clearTimeout(this.foregroundReattachTimer);
+      }
+      // Small debounce prevents rapid visibilitychange toggles from racing Firestore watch targets (ca9/b815)
+      this.foregroundReattachTimer = setTimeout(() => {
+        this.foregroundReattachTimer = null;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        this.registry.forEach((record) => {
+          if (!record.pauseWhenHidden) return;
+          if (!record.unsubFirestore && record.subscribers.size > 0) {
+            this.attachFirestoreStream(record);
+          }
+        });
+      }, 150);
     }
   }
 

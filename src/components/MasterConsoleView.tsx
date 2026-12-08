@@ -4849,6 +4849,20 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       </span>
                     </div>
                     <div className="px-3.5 py-2.5 flex justify-between gap-3">
+                      <span className="text-slate-500 dark:text-zinc-400 shrink-0">Security Environment</span>
+                      <span
+                        className={`font-semibold text-right ${
+                          deviceDetailsTarget.details.isRooted
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {deviceDetailsTarget.details.isRooted
+                          ? 'Rooted / Unlocked Bootloader'
+                          : 'Standard Verified'}
+                      </span>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex justify-between gap-3">
                       <span className="text-slate-500 dark:text-zinc-400 shrink-0">OS / Client</span>
                       <span className="font-medium text-right">
                         {[

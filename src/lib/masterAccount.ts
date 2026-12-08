@@ -11,7 +11,7 @@ import {
   normalizeQuestions,
   checkIsOptionCorrect
 } from '../types';
-import { doesAttemptBelongToTestPaper } from '../utils/testIdentity';
+import { doesAttemptBelongToTestPaper, ensureUniqueTestAndQuestionIds } from '../utils/testIdentity';
 import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests, loadScopedAttempts, getAllDeletedTestIds } from './storage';
 import { secureStorage } from './secureStorage';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
@@ -707,7 +707,8 @@ export function filterMasterTests(allTests: MathTest[]): MathTest[] {
  * In a normalized architecture, this test paper is stored once globally (~40 KB)
  * and accessible by all students who create lightweight ~1 KB attempt records.
  */
-export async function publishMasterTest(test: MathTest): Promise<{ success: boolean; test: MathTest }> {
+export async function publishMasterTest(rawTest: MathTest): Promise<{ success: boolean; test: MathTest }> {
+  const test = ensureUniqueTestAndQuestionIds(rawTest);
   const masterTest: MathTest = {
     ...test,
     authorName: test.authorName || 'Academic Master',
@@ -3220,9 +3221,7 @@ export function getPerTestCohortAnalytics(
   test: MathTest,
   allAttempts: TestAttempt[]
 ): PerTestCohortAnalytics {
-  const matchingAttempts = allAttempts.filter(
-    (a) => a.testId === test.id || (test.title && a.testTitle && a.testTitle.toLowerCase().trim() === test.title.toLowerCase().trim())
-  );
+  const matchingAttempts = allAttempts.filter((a) => doesAttemptMatchTest(a, test));
 
   const totalAttempts = matchingAttempts.length;
   const uniqueStudents = new Set<string>();
@@ -3378,13 +3377,19 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
     return localEligible();
   }
 
-  // Respect 5-minute TTL cooldown to avoid duplicate cloud reads on rapid tab switches
+  // Respect 5-minute TTL cooldown to avoid duplicate cloud reads on rapid tab switches,
+  // but bypass TTL whenever the student's enrolled batch set expands (e.g. LmsContext finishes hydrating).
   const syncMetaKey = `elevate_remedial_sync_ts_${safeUid || emailSlug || 'guest'}`;
+  const syncBatchesKey = `elevate_remedial_sync_batches_${safeUid || emailSlug || 'guest'}`;
+  const currentBatchesSig = Array.from(enrolledBatchIds).sort().join(',');
   try {
     if (!forceRefresh) {
       const lastSyncRaw = secureStorage.getItem(syncMetaKey);
       const lastSyncTs = lastSyncRaw ? Number(lastSyncRaw) : 0;
-      if (lastSyncTs > 0 && Date.now() - lastSyncTs < REMEDIAL_SYNC_TTL_MS) {
+      const lastBatchesSig = secureStorage.getItem(syncBatchesKey) || '';
+      const batchesExpanded =
+        currentBatchesSig.length > 0 && currentBatchesSig !== lastBatchesSig;
+      if (!batchesExpanded && lastSyncTs > 0 && Date.now() - lastSyncTs < REMEDIAL_SYNC_TTL_MS) {
         return localEligible();
       }
     }
@@ -3434,6 +3439,7 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
           saveSharedRemedialDirectivesLocal(Array.from(collectedDirectives.values()));
           try {
             secureStorage.setItem(syncMetaKey, String(Date.now()));
+            secureStorage.setItem(syncBatchesKey, currentBatchesSig);
           } catch {}
           return localEligible();
         }
@@ -3555,13 +3561,78 @@ export async function syncSharedRemedialDirectivesOnOpen(params: {
 export async function fetchCloudAssignedRemedialTests(
   studentId?: string | null,
   studentEmail?: string | null,
-  forceRefresh = false
+  forceRefresh = false,
+  batchIds?: string[]
 ): Promise<AssignedRemedialTest[]> {
   return syncSharedRemedialDirectivesOnOpen({
     studentId,
     studentEmail,
+    batchIds,
     forceRefresh,
   });
+}
+
+const hydratedRemedialSourceIds = new Set<string>();
+
+/**
+ * Ensures source test papers referenced by assigned remedial directives are hydrated
+ * locally (from Cloudflare D1 or Firestore published_paper) so materializeRemedialTest
+ * never returns 0 questions on fresh/uncached devices.
+ */
+export async function hydrateMissingRemedialSourceTests(
+  assignments: AssignedRemedialTest[],
+  testBank: MathTest[]
+): Promise<number> {
+  if (!Array.isArray(assignments) || assignments.length === 0 || isOfflineLocalOnlyMode()) {
+    return 0;
+  }
+  const testMap = new Map<string, MathTest>();
+  testBank.forEach((t) => {
+    if (t?.id) testMap.set(t.id, t);
+  });
+  const globalMap = getGlobalPublishedTestsMap();
+
+  const missingIds = new Set<string>();
+  for (const asg of assignments) {
+    if (!asg || !Array.isArray(asg.sourceTestIds)) continue;
+    for (const sId of asg.sourceTestIds) {
+      if (!sId || hydratedRemedialSourceIds.has(sId)) continue;
+      const inBank = testMap.get(sId);
+      const inGlobal = globalMap[sId];
+      const inMem = getCachedFullTest(sId);
+      const hasQs =
+        (inBank?.questions && inBank.questions.length > 0) ||
+        (inGlobal?.questions && inGlobal.questions.length > 0) ||
+        (inMem?.questions && inMem.questions.length > 0);
+      if (!hasQs) {
+        missingIds.add(sId);
+      }
+    }
+  }
+
+  if (missingIds.size === 0) return 0;
+
+  let hydratedCount = 0;
+  await Promise.all(
+    Array.from(missingIds).map(async (sId) => {
+      hydratedRemedialSourceIds.add(sId);
+      try {
+        const full = await fetchFullTestFromFirestore(sId);
+        if (full && Array.isArray(full.questions) && full.questions.length > 0) {
+          globalMap[sId] = full;
+          hydratedCount++;
+        }
+      } catch {}
+    })
+  );
+
+  if (hydratedCount > 0) {
+    try {
+      secureStorage.setItem(GLOBAL_PUBLISHED_TESTS_KEY, JSON.stringify(globalMap));
+      window.dispatchEvent(new CustomEvent('remedial-tests-updated'));
+    } catch {}
+  }
+  return hydratedCount;
 }
 
 /**
@@ -3901,7 +3972,11 @@ export async function fetchCohortAttemptsForTest(
     const results: TestAttempt[] = [];
     const seenUserIds = new Set<string>();
 
-    const canonicalId = getCanonicalLeaderboardId(activeTest.id, activeTest.title);
+    const canonicalId = getCanonicalLeaderboardId(
+      activeTest.id,
+      activeTest.title,
+      activeTest.paperRevision
+    );
     const targetIds = Array.from(new Set([canonicalId, activeTest.id])).filter(Boolean);
 
     // 1. Check local storage across all accounts and sessions on this browser
@@ -4281,8 +4356,9 @@ export const BATCH_ATTEMPT_BUCKET_CEILING_BYTES = 716800; // 700 KB safe ceiling
  */
 export async function publishTestToBatchCatalog(
   batchId: string,
-  test: MathTest
+  rawTest: MathTest
 ): Promise<{ success: boolean; chunkId: string; chunkIndex: number }> {
+  const test = ensureUniqueTestAndQuestionIds(rawTest);
   try {
     const cleanBatchId = batchId.trim() || 'batch_testing_01';
     const manifestRef = doc(db, 'batches', cleanBatchId, 'catalog', 'manifest');

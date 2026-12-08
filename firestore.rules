@@ -67,6 +67,13 @@ service cloud.firestore {
     //   - testTitle: string (optional, <= 300 chars)
     //   - attemptedAt: string (optional, <= 64 chars)
     //   - attemptDate: string (optional, <= 64 chars)
+    //
+    // Collection: announcement_buckets/{bucketId}
+    //   - id: string (required, 1..128 chars)
+    //   - items: list (required, max 1000 items)
+    //   - count: number (required, >= 0)
+    //   - version: number (required, >= 0)
+    //   - sealed: bool (required)
     // =========================================================================
 
     // Helper functions
@@ -592,6 +599,34 @@ service cloud.firestore {
     match /master_catalog/{docId} {
       allow read: if true;
       allow write: if isMasterAdmin();
+    }
+
+    function isValidAnnouncementBucket(bucketId, data) {
+      return bucketId is string &&
+        bucketId.size() > 0 &&
+        bucketId.size() <= 128 &&
+        data.keys().hasAll(['id', 'items', 'count', 'version', 'sealed']) &&
+        data.id is string &&
+        data.id.size() > 0 &&
+        data.id.size() <= 128 &&
+        data.items is list &&
+        data.items.size() <= 1000 &&
+        data.count is number &&
+        data.count >= 0 &&
+        data.version is number &&
+        data.version >= 0 &&
+        data.sealed is bool;
+    }
+
+    // Announcement Buckets: Public/student read; Master Admin only write
+    match /announcement_buckets/{bucketId} {
+      allow read: if true;
+      allow create, update: if isMasterAdmin() &&
+        isValidAnnouncementBucket(bucketId, request.resource.data);
+      allow delete: if isMasterAdmin() &&
+        bucketId is string &&
+        bucketId.size() > 0 &&
+        bucketId.size() <= 128;
     }
 
     // Personalized Remedial Assignments:

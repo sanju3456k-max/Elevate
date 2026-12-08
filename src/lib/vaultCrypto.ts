@@ -13,6 +13,18 @@ const APP_SECRET_SALT = 'ELEVATE_SECURE_VAULT_CIPHER_2026_ALPHA9';
 const MAGIC_PREFIX = 'ELV2_';
 
 let cachedAesKeyPromise: Promise<CryptoKey | null> | null = null;
+let cachedHardwareAesKeyPromise: Promise<CryptoKey | null> | null = null;
+let activeHardwareSeedB64: string | null = null;
+
+/**
+ * Binds `vaultCrypto` AES-256-GCM encryption to a per-device AndroidKeyStore secret.
+ */
+export function setHardwareVaultKeySeed(seedB64: string | null | undefined): void {
+  const clean = typeof seedB64 === 'string' ? seedB64.trim() : '';
+  if (!clean || clean === activeHardwareSeedB64) return;
+  activeHardwareSeedB64 = clean;
+  cachedHardwareAesKeyPromise = null;
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
   const chunks: string[] = [];
@@ -61,7 +73,7 @@ function computeChecksum(data: Uint8Array): string {
   return Math.abs(acc).toString(16).padStart(8, '0');
 }
 
-async function getAesGcmKey(): Promise<CryptoKey | null> {
+async function getLegacyAesGcmKey(): Promise<CryptoKey | null> {
   if (typeof crypto === 'undefined' || !crypto.subtle) return null;
   if (!cachedAesKeyPromise) {
     cachedAesKeyPromise = (async () => {
@@ -75,6 +87,29 @@ async function getAesGcmKey(): Promise<CryptoKey | null> {
     })();
   }
   return cachedAesKeyPromise;
+}
+
+async function getHardwareAesGcmKey(): Promise<CryptoKey | null> {
+  if (!activeHardwareSeedB64 || typeof crypto === 'undefined' || !crypto.subtle) return null;
+  if (!cachedHardwareAesKeyPromise) {
+    const seedSnapshot = activeHardwareSeedB64;
+    cachedHardwareAesKeyPromise = (async () => {
+      try {
+        const material = new TextEncoder().encode(`${APP_SECRET_SALT}:${seedSnapshot}:HW_V1`);
+        const digest = await crypto.subtle.digest('SHA-256', material);
+        return await crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return cachedHardwareAesKeyPromise;
+}
+
+async function getAesGcmKey(): Promise<CryptoKey | null> {
+  const hwKey = await getHardwareAesGcmKey();
+  if (hwKey) return hwKey;
+  return getLegacyAesGcmKey();
 }
 
 /**
@@ -235,14 +270,25 @@ export async function decryptPayloadAsync(cipherOrRaw: string | null | undefined
 
   if (trimmed.startsWith(CIPHER_V3_PREFIX)) {
     try {
-      const key = await getAesGcmKey();
-      if (!key) return null;
       const body = trimmed.slice(CIPHER_V3_PREFIX.length);
       const sep = body.indexOf('_');
       if (sep <= 0) return null;
       const iv = base64ToBytes(body.slice(0, sep));
       const cipherBytes = base64ToBytes(body.slice(sep + 1));
-      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipherBytes);
+
+      const hwKey = await getHardwareAesGcmKey();
+      if (hwKey) {
+        try {
+          const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, hwKey, cipherBytes);
+          return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(plainBuf));
+        } catch {
+          // Fall through to legacy key for seamless migration
+        }
+      }
+
+      const legacyKey = await getLegacyAesGcmKey();
+      if (!legacyKey) return null;
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, legacyKey, cipherBytes);
       return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(plainBuf));
     } catch (err) {
       console.warn('[VaultCrypto] AES-GCM decryption failed, returning null:', err);
@@ -337,14 +383,24 @@ export async function openBinaryAsync(cipherBuf: ArrayBuffer): Promise<ArrayBuff
 
   if (hasMagicHeader(bytes, BIN_MAGIC_V3)) {
     try {
-      const key = await getAesGcmKey();
-      if (!key) return null;
       const ivStart = BIN_MAGIC_V3.length;
       const ivEnd = ivStart + 12;
       if (bytes.byteLength <= ivEnd) return null;
       const iv = bytes.slice(ivStart, ivEnd);
       const cipherBytes = bytes.slice(ivEnd);
-      return await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipherBytes);
+
+      const hwKey = await getHardwareAesGcmKey();
+      if (hwKey) {
+        try {
+          return await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, hwKey, cipherBytes);
+        } catch {
+          // Fall through to legacy key
+        }
+      }
+
+      const legacyKey = await getLegacyAesGcmKey();
+      if (!legacyKey) return null;
+      return await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, legacyKey, cipherBytes);
     } catch (err) {
       console.warn('[VaultCrypto] Binary AES-GCM decryption failed:', err);
       return null;

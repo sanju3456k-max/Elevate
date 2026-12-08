@@ -2,6 +2,12 @@ package com.elevatelabs.app;
 
 import java.util.List;
 import java.util.ArrayList;
+import android.content.SharedPreferences;
+import java.security.SecureRandom;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -1029,7 +1035,9 @@ public class PipPlugin extends Plugin {
 
             boolean isEmulator = AppIntegrityGuard.isEmulator();
             boolean isCloned = AppIntegrityGuard.isClonedOrVirtualEnvironment(context);
+            boolean isRooted = AppIntegrityGuard.isRooted(context);
             boolean signatureValid = AppIntegrityGuard.isIntegrityValid(context);
+            String vaultKeySeedB64 = getOrCreateHardwareVaultSeedBase64(context);
 
             JSObject ret = new JSObject();
             ret.put("hardwareDeviceId", hardwareDeviceId);
@@ -1041,8 +1049,10 @@ public class PipPlugin extends Plugin {
             ret.put("appVersion", appVersion != null ? appVersion : "");
             ret.put("isEmulator", isEmulator);
             ret.put("isCloned", isCloned);
+            ret.put("isRooted", isRooted);
             ret.put("signatureValid", signatureValid);
             ret.put("publicKeyB64", publicKeyB64);
+            ret.put("vaultKeySeedB64", vaultKeySeedB64);
             call.resolve(ret);
         } catch (Exception ex) {
             android.util.Log.e("PipPlugin", "getDeviceSecurityProfile failed: " + ex.getMessage(), ex);
@@ -1081,5 +1091,60 @@ public class PipPlugin extends Plugin {
             android.util.Log.w("PipPlugin", "AndroidKeyStore hardware key unavailable: " + t.getMessage());
         }
         return "";
+    }
+
+    private String getOrCreateHardwareVaultSeedBase64(Context context) {
+        if (context == null) return "";
+        final String keyAlias = "elevate_vault_master_key";
+        final String prefsName = "elevate_secure_vault_prefs";
+        final String prefKey = "sealed_vault_seed_v1";
+        try {
+            KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+            keyStore.load(null);
+            if (!keyStore.containsAlias(keyAlias)) {
+                KeyGenerator keyGenerator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES,
+                    "AndroidKeyStore"
+                );
+                KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build();
+                keyGenerator.init(spec);
+                keyGenerator.generateKey();
+            }
+
+            SecretKey masterKey = (SecretKey) keyStore.getKey(keyAlias, null);
+            if (masterKey == null) return "";
+
+            SharedPreferences prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE);
+            String existing = prefs.getString(prefKey, null);
+            if (existing != null && existing.contains(":")) {
+                String[] parts = existing.split(":", 2);
+                byte[] iv = Base64.decode(parts[0], Base64.NO_WRAP);
+                byte[] cipherBytes = Base64.decode(parts[1], Base64.NO_WRAP);
+                Cipher decryptCipher = Cipher.getInstance("AES/GCM/NoPadding");
+                decryptCipher.init(Cipher.DECRYPT_MODE, masterKey, new GCMParameterSpec(128, iv));
+                byte[] seed = decryptCipher.doFinal(cipherBytes);
+                return Base64.encodeToString(seed, Base64.NO_WRAP);
+            }
+
+            byte[] newSeed = new byte[32];
+            new SecureRandom().nextBytes(newSeed);
+            Cipher encryptCipher = Cipher.getInstance("AES/GCM/NoPadding");
+            encryptCipher.init(Cipher.ENCRYPT_MODE, masterKey);
+            byte[] iv = encryptCipher.getIV();
+            byte[] encrypted = encryptCipher.doFinal(newSeed);
+            String stored = Base64.encodeToString(iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(encrypted, Base64.NO_WRAP);
+            prefs.edit().putString(prefKey, stored).apply();
+            return Base64.encodeToString(newSeed, Base64.NO_WRAP);
+        } catch (Throwable t) {
+            android.util.Log.w("PipPlugin", "Hardware vault seed unavailable: " + t.getMessage());
+            return "";
+        }
     }
 }

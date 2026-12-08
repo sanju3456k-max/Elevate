@@ -74,25 +74,34 @@ export async function initSecureVault(): Promise<void> {
     try {
       if (typeof indexedDB !== 'undefined') {
         requestPersistentStorage().catch(() => {});
-        await migrateAllLocalStorageToIndexedDB().catch(() => {});
+        const alreadyMigrated =
+          typeof localStorage !== 'undefined' && localStorage.getItem('elevate_idb_migrated_v1') === '1';
+        if (!alreadyMigrated) {
+          await migrateAllLocalStorageToIndexedDB().catch(() => {});
+          try {
+            localStorage.setItem('elevate_idb_migrated_v1', '1');
+          } catch {}
+        }
 
         const entries = await getAllEncryptedVaultEntries();
-        for (const entry of entries) {
-          const decrypted = await decryptPayloadAsync(entry.value);
-          if (decrypted === null && isEncryptedString(entry.value)) {
-            console.warn(`[SecureStorage] Purging undecryptable vault key: "${entry.key}"`);
-            deleteEncryptedVaultEntry(entry.key).catch(() => {});
-            continue;
-          }
-          if (decrypted !== null) {
-            const valid = validateJsonString(entry.key, decrypted);
-            if (valid === null) {
+        await Promise.all(
+          entries.map(async (entry) => {
+            const decrypted = await decryptPayloadAsync(entry.value);
+            if (decrypted === null && isEncryptedString(entry.value)) {
+              console.warn(`[SecureStorage] Purging undecryptable vault key: "${entry.key}"`);
               deleteEncryptedVaultEntry(entry.key).catch(() => {});
-            } else {
-              l1VaultMap.set(entry.key, valid);
+              return;
             }
-          }
-        }
+            if (decrypted !== null) {
+              const valid = validateJsonString(entry.key, decrypted);
+              if (valid === null) {
+                deleteEncryptedVaultEntry(entry.key).catch(() => {});
+              } else {
+                l1VaultMap.set(entry.key, valid);
+              }
+            }
+          })
+        );
       }
 
       // Sweep remaining non-Firebase localStorage keys into Encrypted IndexedDB and remove them from localStorage

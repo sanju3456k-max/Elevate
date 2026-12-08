@@ -227,6 +227,97 @@ public final class AppIntegrityGuard {
         return false;
     }
 
+    /**
+     * Detects rooted Android environments (su binaries, Magisk, KernelSU, SuperSU, or test-keys).
+     */
+    public static boolean isRooted(Context context) {
+        try {
+            if (Build.TAGS != null && Build.TAGS.contains("test-keys")) {
+                return true;
+            }
+            String[] suPaths = {
+                "/system/bin/su",
+                "/system/xbin/su",
+                "/sbin/su",
+                "/vendor/bin/su",
+                "/data/local/xbin/su",
+                "/data/local/bin/su",
+                "/su/bin/su",
+                "/system/app/Superuser.apk",
+                "/sbin/magisk"
+            };
+            for (String path : suPaths) {
+                if (new File(path).exists()) {
+                    return true;
+                }
+            }
+            if (context != null) {
+                PackageManager pm = context.getPackageManager();
+                String[] rootPackages = {
+                    "com.topjohnwu.magisk",
+                    "eu.chainfire.supersu",
+                    "com.koushikdutta.superuser",
+                    "com.noshufou.android.su",
+                    "me.weishu.kernelsu"
+                };
+                for (String pkg : rootPackages) {
+                    try {
+                        pm.getPackageInfo(pkg, 0);
+                        return true;
+                    } catch (PackageManager.NameNotFoundException ignored) {}
+                }
+            }
+            if (hasRootMountArtifacts() || isBootloaderUnlocked()) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean hasRootMountArtifacts() {
+        String[] procFiles = {"/proc/self/mountinfo", "/proc/self/mounts"};
+        for (String procFile : procFiles) {
+            try (BufferedReader reader = new BufferedReader(new FileReader(procFile))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String lower = line.toLowerCase(Locale.US);
+                    if (lower.contains("magisk")
+                        || lower.contains("zygisk")
+                        || lower.contains("kernelsu")
+                        || lower.contains("/ksu")
+                        || lower.contains("apatch")
+                        || lower.contains("/debug_ramdisk")) {
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    private static boolean isBootloaderUnlocked() {
+        String verifiedBoot = getSystemProperty("ro.boot.verifiedbootstate");
+        if ("orange".equalsIgnoreCase(verifiedBoot) || "red".equalsIgnoreCase(verifiedBoot)) {
+            return true;
+        }
+        String flashLocked = getSystemProperty("ro.boot.flash.locked");
+        if ("0".equals(flashLocked)) {
+            return true;
+        }
+        String vbmetaState = getSystemProperty("ro.boot.vbmeta.device_state");
+        return "unlocked".equalsIgnoreCase(vbmetaState);
+    }
+
+    private static String getSystemProperty(String key) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Object val = sp.getMethod("get", String.class, String.class).invoke(null, key, "");
+            return val != null ? val.toString().trim() : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     private static String toHex(byte[] bytes) {
         StringBuilder sb = new StringBuilder(bytes.length * 2);
         for (byte b : bytes) {

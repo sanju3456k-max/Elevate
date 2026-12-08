@@ -88,13 +88,16 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
   const isSecurityEnvironmentBlock =
     blockedReason === 'emulator_blocked' ||
     blockedReason === 'cloned_blocked' ||
-    blockedReason === 'tamper_blocked';
+    blockedReason === 'tamper_blocked' ||
+    blockedReason === 'root_blocked';
 
   const envTitle =
     blockedReason === 'emulator_blocked'
       ? 'Emulator Not Supported'
       : blockedReason === 'cloned_blocked'
       ? 'Cloned App Not Permitted'
+      : blockedReason === 'root_blocked'
+      ? 'Rooted Device Not Permitted'
       : 'App Integrity Check Failed';
 
   const envSubtitle =
@@ -102,6 +105,8 @@ export const DeviceLockedModal: React.FC<DeviceLockedModalProps> = ({
       ? 'Please sign in on a genuine Android phone or standard web browser.'
       : blockedReason === 'cloned_blocked'
       ? 'Dual-space and app-cloning environments are disabled for security.'
+      : blockedReason === 'root_blocked'
+      ? 'For exam and content security, Elevate cannot run on rooted devices.'
       : `Please install the official ${APP_BRAND.name} release build.`;
 
   return (

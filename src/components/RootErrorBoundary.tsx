@@ -33,9 +33,10 @@ export class RootErrorBoundary extends Component<Props, State> {
     try {
       const msg = String(error?.message || '');
       if (msg.includes('FIRESTORE') && msg.includes('INTERNAL ASSERTION FAILED')) {
-        const key = 'elevate_firestore_assertion_reload';
-        if (!sessionStorage.getItem(key)) {
-          sessionStorage.setItem(key, '1');
+        const key = 'elevate_firestore_assertion_reload_ts';
+        const lastTs = Number(sessionStorage.getItem(key) || '0');
+        if (!Number.isFinite(lastTs) || Date.now() - lastTs > 15_000) {
+          sessionStorage.setItem(key, String(Date.now()));
           window.location.reload();
         }
       }

@@ -42,6 +42,11 @@ import {
   upsertStorefrontOverrideToD1,
   getAnnouncementsFromD1,
   upsertAnnouncementsToD1,
+  getAnnouncementManifestFromD1,
+  upsertAnnouncementManifestToD1,
+  getAnnouncementBucketFromD1,
+  upsertAnnouncementBucketToD1,
+  type AnnouncementBucketMeta,
   getPublicConfigFromD1,
   upsertPublicConfigToD1,
   getBatchCurriculumFromD1,
@@ -2632,6 +2637,58 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       });
     }
 
+    if (pathname === "/api/announcements/manifest" && request.method === "GET") {
+      return serveKvBackedJson({
+        cacheKeyUrl: `${url.origin}/api/announcements/manifest`,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.announcementsManifest,
+        edgeMaxAgeSeconds: 300,
+        kvCacheTtlSeconds: 3600,
+        corsHeaders,
+        ctx,
+        bypassCache: url.searchParams.get("fresh") === "1",
+        originLoader: async () =>
+          (await getAnnouncementManifestFromD1(env.ELEVATE_DB, "global")) || {
+            scopeKey: "global",
+            activeBucketId: "",
+            buckets: [],
+            deletedIds: [],
+            updatedAt: "",
+          },
+      });
+    }
+
+    if (pathname.startsWith("/api/announcements/bucket/") && request.method === "GET") {
+      const bucketId = decodeURIComponent(pathname.slice("/api/announcements/bucket/".length)).trim();
+      if (!bucketId) return jsonResponse({ error: "bucketId is required." }, 400, corsHeaders);
+      const versionParam = url.searchParams.get("v") || "";
+      const cacheKeyUrl = versionParam
+        ? `${url.origin}/api/announcements/bucket/${encodeURIComponent(bucketId)}?v=${encodeURIComponent(versionParam)}`
+        : `${url.origin}/api/announcements/bucket/${encodeURIComponent(bucketId)}`;
+      return serveKvBackedJson({
+        cacheKeyUrl,
+        kv: env.ELEVATE_CATALOG_KV,
+        kvKey: CATALOG_KV_KEYS.announcementBucket(bucketId),
+        edgeMaxAgeSeconds: 3600,
+        kvCacheTtlSeconds: 86400,
+        corsHeaders,
+        ctx,
+        bypassCache: url.searchParams.get("fresh") === "1",
+        originLoader: async () =>
+          (await getAnnouncementBucketFromD1(env.ELEVATE_DB, bucketId, "global")) || {
+            id: bucketId,
+            scopeKey: "global",
+            items: [],
+            count: 0,
+            version: 1,
+            sealed: false,
+            minTs: 0,
+            maxTs: 0,
+            updatedAt: "",
+          },
+      });
+    }
+
     if (pathname === "/api/bootstrap/public" && request.method === "GET") {
       return serveKvBackedJson({
         cacheKeyUrl: `${url.origin}/api/bootstrap/public`,
@@ -2643,14 +2700,24 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         ctx,
         bypassCache: url.searchParams.get("fresh") === "1",
         originLoader: async () => {
-          const [announcements, config] = await Promise.all([
+          const [announcements, config, announcementsManifest] = await Promise.all([
             getAnnouncementsFromD1(env.ELEVATE_DB, "global"),
             getPublicConfigFromD1(env.ELEVATE_DB, "global"),
+            getAnnouncementManifestFromD1(env.ELEVATE_DB, "global"),
           ]);
+          const latestAnnouncementBucket = announcementsManifest?.activeBucketId
+            ? await getAnnouncementBucketFromD1(env.ELEVATE_DB, announcementsManifest.activeBucketId, "global")
+            : null;
           return {
             announcements: announcements || { list: [], deletedIds: [], updatedAt: "" },
+            announcementsManifest: announcementsManifest || null,
+            latestAnnouncementBucket: latestAnnouncementBucket || null,
             config: config || null,
-            updatedAt: config?.updatedAt || announcements?.updatedAt || new Date().toISOString(),
+            updatedAt:
+              config?.updatedAt ||
+              announcementsManifest?.updatedAt ||
+              announcements?.updatedAt ||
+              new Date().toISOString(),
           };
         },
       });
@@ -2849,6 +2916,103 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })),
       ]).catch(() => {});
       return jsonResponse({ ok: true, ...saved }, 200, corsHeaders);
+    }
+
+    if (pathname.startsWith("/api/admin/announcements/bucket/") && request.method === "PUT") {
+      const bucketId = decodeURIComponent(pathname.slice("/api/admin/announcements/bucket/".length)).trim();
+      if (!bucketId) return jsonResponse({ error: "bucketId is required." }, 400, corsHeaders);
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        items?: Record<string, unknown>[];
+        version?: number;
+        sealed?: boolean;
+        minTs?: number;
+        maxTs?: number;
+        manifest?: {
+          activeBucketId: string;
+          buckets: AnnouncementBucketMeta[];
+          deletedIds?: string[];
+        };
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      const savedBucket = await upsertAnnouncementBucketToD1(env.ELEVATE_DB, {
+        id: bucketId,
+        scopeKey: "global",
+        items: Array.isArray(body?.items) ? body.items : [],
+        version: body?.version,
+        sealed: body?.sealed,
+        minTs: body?.minTs,
+        maxTs: body?.maxTs,
+      });
+
+      const savedManifest = body?.manifest
+        ? await upsertAnnouncementManifestToD1(env.ELEVATE_DB, {
+            scopeKey: "global",
+            activeBucketId: body.manifest.activeBucketId,
+            buckets: body.manifest.buckets,
+            deletedIds: body.manifest.deletedIds,
+          })
+        : null;
+
+      await Promise.all([
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.announcementBucket(bucketId), savedBucket),
+        savedManifest
+          ? kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.announcementsManifest, savedManifest)
+          : Promise.resolve(),
+        kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.bootstrapPublic),
+        edgeCache.delete(new Request(`${url.origin}/api/announcements/bucket/${encodeURIComponent(bucketId)}`, { method: "GET" })),
+        edgeCache.delete(new Request(`${url.origin}/api/announcements/manifest`, { method: "GET" })),
+        edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })),
+      ]).catch(() => {});
+
+      return jsonResponse({ ok: true, bucket: savedBucket, manifest: savedManifest }, 200, corsHeaders);
+    }
+
+    if (pathname === "/api/admin/announcements/manifest" && request.method === "PUT") {
+      const auth = await authenticateRequest();
+      if (!auth) return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        activeBucketId?: string;
+        buckets?: AnnouncementBucketMeta[];
+        deletedIds?: string[];
+      } | null;
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId || url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+
+      const savedManifest = await upsertAnnouncementManifestToD1(env.ELEVATE_DB, {
+        scopeKey: "global",
+        activeBucketId: body?.activeBucketId || "bucket_0001",
+        buckets: Array.isArray(body?.buckets) ? body.buckets : [],
+        deletedIds: Array.isArray(body?.deletedIds) ? body.deletedIds : [],
+      });
+
+      await Promise.all([
+        kvPutJson(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.announcementsManifest, savedManifest),
+        kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.bootstrapPublic),
+        edgeCache.delete(new Request(`${url.origin}/api/announcements/manifest`, { method: "GET" })),
+        edgeCache.delete(new Request(`${url.origin}/api/bootstrap/public`, { method: "GET" })),
+      ]).catch(() => {});
+
+      return jsonResponse({ ok: true, manifest: savedManifest }, 200, corsHeaders);
     }
 
     if (pathname === "/api/apps-script/bridge" && request.method === "POST") {

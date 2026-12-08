@@ -73,6 +73,7 @@ import {
   isDirectiveEligibleForStudent,
   materializeRemedialTest, 
   fetchCloudAssignedRemedialTests,
+  hydrateMissingRemedialSourceTests,
   fetchMasterDispatchLedgerFromCloud,
   getMasterDispatchLedger,
   isMasterUser,
@@ -357,9 +358,12 @@ export const TestList: React.FC<TestListProps> = ({
     window.addEventListener('remedial-tests-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
 
-    // Initial fetch from Cloud once on mount
+    // Initial fetch from Cloud once on mount (passing known batchIds so batch-scoped directives are never skipped)
     if (currentUser?.uid || currentUser?.email) {
-      fetchCloudAssignedRemedialTests(currentUser?.uid, currentUser?.email)
+      const knownBatchIds = Array.from(
+        new Set(tests.map((t) => t.batchId).filter(Boolean) as string[])
+      );
+      fetchCloudAssignedRemedialTests(currentUser?.uid, currentUser?.email, false, knownBatchIds)
         .then((cloudAssignments) => {
           if (cloudAssignments && cloudAssignments.length > 0) {
             setRemedialUpdateCounter((c) => c + 1);
@@ -453,6 +457,12 @@ export const TestList: React.FC<TestListProps> = ({
     return list;
   }, [assignedRemedialTests, tests, attempts, userProfile, currentUser]);
 
+  // Hydrate any missing source test papers referenced by assigned remedial directives (fresh/uncached devices)
+  useEffect(() => {
+    if (assignedRemedialTests.length === 0) return;
+    hydrateMissingRemedialSourceTests(assignedRemedialTests, tests).catch(() => {});
+  }, [assignedRemedialTests, tests]);
+
   const handleLaunchAssignedTest = (assigned: AssignedRemedialTest, mode: 'timed' | 'practice' = 'timed') => {
     const materialized = materializeRemedialTest(assigned, tests, attempts, userProfile);
     onStartTest(materialized, mode);
@@ -515,13 +525,18 @@ export const TestList: React.FC<TestListProps> = ({
     }
     const entries = getLocalLeaderboardEntries(testItem.id, testItem.title, testItem.paperRevision);
     const uid = attemptItem.userId || currentUser?.uid;
+    const uemail = (attemptItem.userEmail || currentUser?.email || '').trim().toLowerCase();
     const uname = attemptItem.userName || currentUser?.displayName;
     let list = [...entries];
-    const hasMatch = list.some(e => (uid && e.userId === uid) || (uname && e.userName === uname));
+    const matchesCurrentUser = (e: any) =>
+      (uid && e.userId === uid) ||
+      (!uid && uemail && (e.userEmail || '').trim().toLowerCase() === uemail);
+    const hasMatch = list.some(matchesCurrentUser);
     if (!hasMatch && attemptItem.score !== undefined) {
       list.push({
         userId: uid || 'current',
         userName: uname || 'Learner',
+        userEmail: uemail || undefined,
         score: attemptItem.score,
         timeSpentSeconds: attemptItem.timeSpentSeconds || 0,
       } as any);
@@ -530,7 +545,7 @@ export const TestList: React.FC<TestListProps> = ({
       if (b.score !== a.score) return b.score - a.score;
       return (a.timeSpentSeconds || 0) - (b.timeSpentSeconds || 0);
     });
-    const matchIdx = list.findIndex(e => (uid && e.userId === uid) || (uname && e.userName === uname));
+    const matchIdx = list.findIndex(matchesCurrentUser);
     if (matchIdx >= 0) {
       return { rank: matchIdx + 1, total: list.length };
     }

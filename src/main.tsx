@@ -100,6 +100,35 @@ applyM3ThemeToDOM();
 registerServiceWorker();
 
 if (typeof window !== 'undefined') {
+  const handleFirestoreInternalAssertion = (errLike: unknown): boolean => {
+    const msg = String((errLike as any)?.message || errLike || '');
+    if (msg.includes('FIRESTORE') && msg.includes('INTERNAL ASSERTION FAILED')) {
+      console.warn('[Elevate] Intercepted transient Firestore internal assertion:', msg);
+      try {
+        const key = 'elevate_firestore_assertion_reload_ts';
+        const lastTs = Number(sessionStorage.getItem(key) || '0');
+        if (!Number.isFinite(lastTs) || Date.now() - lastTs > 15_000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {}
+      return true;
+    }
+    return false;
+  };
+
+  window.addEventListener('error', (event) => {
+    if (handleFirestoreInternalAssertion(event.error || event.message)) {
+      event.preventDefault();
+    }
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    if (handleFirestoreInternalAssertion(event.reason)) {
+      event.preventDefault();
+    }
+  });
+
   window.addEventListener('pagehide', () => {
     flushSecureVaultWrites().catch(() => {});
   });
@@ -108,7 +137,7 @@ if (typeof window !== 'undefined') {
 async function bootstrapApp() {
   await Promise.race([
     initSecureVault().catch(() => {}),
-    new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    new Promise<void>((resolve) => setTimeout(resolve, 4000)),
   ]);
 
   const rootElement = document.getElementById('root');
