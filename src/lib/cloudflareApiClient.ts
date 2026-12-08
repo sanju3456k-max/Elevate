@@ -147,6 +147,20 @@ export async function cfRegradeLeaderboard(
   return res.ok ? res.data || { ok: true } : null;
 }
 
+export async function cfClearLeaderboard(
+  canonicalId: string,
+  workspaceId?: string
+): Promise<{ ok: boolean; deletedCount?: number } | null> {
+  if (!canonicalId) return null;
+  const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+  const res = await cfRequest<{ ok: boolean; deletedCount?: number }>(
+    `/api/admin/leaderboard/${encodeURIComponent(canonicalId)}${qs}`,
+    { method: 'DELETE' },
+    { requireAuth: true }
+  );
+  return res.ok ? res.data || { ok: true } : null;
+}
+
 export async function cfFetchAdminCohort(
   canonicalId: string,
   options: { includeGuests?: boolean; batchId?: string; workspaceId?: string } = {}

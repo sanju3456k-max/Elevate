@@ -842,17 +842,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (serverBeacon && localBeacon && serverBeacon === localBeacon) {
             return;
           }
-          fetchBatchesFromFirestore({ forceRefresh: Boolean(serverBeacon && localBeacon && serverBeacon !== localBeacon) })
+          fetchBatchesFromFirestore({ forceRefresh: Boolean(serverBeacon && serverBeacon !== localBeacon) })
             .then((cloudBatches) => {
               if (cloudBatches && cloudBatches.length > 0) {
+                let batchesChanged = false;
                 setBatches((prev) => {
                   const isFallbackOnly = cloudBatches.length === 1 && cloudBatches[0].id === 'batch_testing_01';
                   const hasCustomLocal = prev.some((b) => b.id !== 'batch_testing_01');
                   if (isFallbackOnly && hasCustomLocal) return prev;
-                  return hasArrayChanged(prev, cloudBatches, (b) => `${b.id}:${b.updatedAt || ''}:${b.isPublished}:${b.isPrivateRosterOnly}:${b.allowGuestAccess}:${b.title}`)
-                    ? cloudBatches
-                    : prev;
+                  const changed = hasArrayChanged(prev, cloudBatches, (b) => `${b.id}:${b.updatedAt || ''}:${b.isPublished}:${b.isPrivateRosterOnly}:${b.allowGuestAccess}:${b.title}`);
+                  if (!changed) return prev;
+                  batchesChanged = true;
+                  try {
+                    secureStorage.setItem(STORAGE_KEYS.BATCHES, JSON.stringify(cloudBatches));
+                  } catch {}
+                  return cloudBatches;
                 });
+                if (batchesChanged && typeof window !== 'undefined') {
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('tests-published-updated')), 0);
+                }
                 if (serverBeacon) {
                   setCachedBatchCatalogBeacon(serverBeacon);
                 }
@@ -862,19 +870,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     secureStorage.removeItem(`math_mock_batch_curr_time_${cb.id}`);
                   }
                 } catch {}
-                // Real-time UI refresh for open batch or enrolled students in Test Library / Home
+                // Real-time UI refresh for open batch or enrolled/guest-accessible batches in Test Library / Home
                 const curActiveBatch = activeBatchIdRef.current;
-                if (curActiveBatch && serverBeacon && localBeacon && serverBeacon !== localBeacon) {
+                if (curActiveBatch && serverBeacon && serverBeacon !== localBeacon) {
                   loadCurriculumForBatchRef.current?.(curActiveBatch, true).catch(() => {});
-                } else if (serverBeacon && localBeacon && serverBeacon !== localBeacon && !isMasterUser(auth.currentUser)) {
-                  const enrolledIds = Array.from(verifiedCloudBatchIdsRef.current);
-                  if (enrolledIds.length > 0) {
-                    enrolledIds.forEach((bId) => {
-                      loadCurriculumForBatchRef.current?.(bId, true).catch(() => {});
+                }
+                if (serverBeacon && serverBeacon !== localBeacon && !isMasterUser(auth.currentUser)) {
+                  const accessibleIds = Array.from(new Set([
+                    ...Array.from(verifiedCloudBatchIdsRef.current),
+                    ...cloudBatches
+                      .filter((cb) => cb.isPublished !== false && (cb.allowGuestAccess || userRef.current.enrolledBatchIds.includes(cb.id)))
+                      .map((cb) => cb.id),
+                  ]));
+                  if (accessibleIds.length > 0) {
+                    accessibleIds.forEach((bId) => {
+                      if (bId !== curActiveBatch) {
+                        loadCurriculumForBatchRef.current?.(bId, true).catch(() => {});
+                      }
                     });
                     Promise.all(
-                      enrolledIds.map((bId) =>
-                        fetchBatchTestsFromFirestore(bId)
+                      accessibleIds.map((bId) =>
+                        fetchBatchTestsFromFirestore(bId, true)
                           .then((ct) => ({ bId, tests: (ct || []).filter((t: any) => !isDeprecatedTest(t) && !isBatchTestPendingDelete(t)) }))
                           .catch(() => ({ bId, tests: [] as any[] }))
                       )
@@ -882,18 +898,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                       .then((results) => {
                         const fetchedByBatch = new Map(results.map((r) => [r.bId, r.tests]));
                         const allFetched = results.flatMap((r) => r.tests);
+                        let savedNext: BatchTestCard[] | null = null;
                         setBatchTests((prev) => {
                           const untouched = prev.filter((t) => !fetchedByBatch.has(t.batchId) && !isDeprecatedTest(t));
                           const next = [...untouched, ...allFetched];
-                          if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}`)) {
+                          if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}:${t.questionCount || 0}`)) {
                             return prev;
                           }
+                          savedNext = next;
                           try {
                             secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
                           } catch {}
-                          window.dispatchEvent(new CustomEvent('tests-published-updated'));
                           return next;
                         });
+                        setTimeout(() => {
+                          if (savedNext) {
+                            try {
+                              secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(savedNext));
+                            } catch {}
+                            window.dispatchEvent(new CustomEvent('tests-published-updated'));
+                          }
+                        }, 0);
                       })
                       .catch(() => {});
                   }
@@ -1206,6 +1231,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(cleanList));
           } catch {}
           window.dispatchEvent(new CustomEvent('batch-tests-updated'));
+          window.dispatchEvent(new CustomEvent('tests-published-updated'));
         }
       } catch (err) {
         console.warn('Batch tests background sync notice:', err);
@@ -1614,6 +1640,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     } else {
       showSecurityToast(`Batch "${newBatch.title}" successfully synced to Cloud Firestore.`);
+      if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
+        cfSavePublicBootstrap({ catalogMetaUpdatedAt: new Date().toISOString() }).catch(() => {});
+      }
     }
   };
 
@@ -1912,6 +1941,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             questionCount: testObj?.questions?.length || (testObj as any)?.questionCount || 20,
             difficulty: (testObj?.difficulty as any) || 'medium',
             passingScorePercentage: testObj?.passingScorePercentage || 40,
+            paperRevision: (testObj as any)?.paperRevision || 1,
+            revisionNumber: (testObj as any)?.revisionNumber || 1,
             catalogChunkId: 'chunk_1',
             chunkEstimatedBytes: 85 * 1024,
             publishedAt: new Date().toISOString(),
@@ -2212,7 +2243,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
 
         // 3. Batch Tests Authoritative Reconciliation
-        fetchBatchTestsFromFirestore(batchId).then((cloudTests) => {
+        fetchBatchTestsFromFirestore(batchId, forceRefresh).then((cloudTests) => {
           const cleanCloud = (cloudTests || []).filter((t: any) => !isDeprecatedTest(t) && !isBatchTestPendingDelete(t));
           cleanCloud.forEach((ct: any) => {
             const cId = ct?.testId || ct?.id;
@@ -2222,20 +2253,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               } catch {}
             }
           });
+          let savedNext: BatchTestCard[] | null = null;
           setBatchTests((prev) => {
             const otherBatchTests = prev.filter((t) => t.batchId !== batchId && !isDeprecatedTest(t));
             const next = [...otherBatchTests, ...cleanCloud];
-            if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}`)) {
+            if (!hasArrayChanged(prev, next, (t: any) => `${t.id || t.testId}:${t.batchId}:${t.title}:${t.updatedAt || ''}:${(t.questions || []).length}:${t.questionCount || 0}`)) {
               return prev;
             }
+            savedNext = next;
             try {
               secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(next));
             } catch {}
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('tests-published-updated'));
-            }
             return next;
           });
+          setTimeout(() => {
+            if (savedNext && typeof window !== 'undefined') {
+              try {
+                secureStorage.setItem(STORAGE_KEYS.BATCH_TESTS, JSON.stringify(savedNext));
+              } catch {}
+              window.dispatchEvent(new CustomEvent('tests-published-updated'));
+            }
+          }, 0);
         }).catch(() => {});
       } catch (err) {
         console.warn(`Curriculum load error for batch ${batchId}:`, err);
@@ -3261,7 +3299,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return next;
     });
 
-    // Also update chapter so that its testIds array includes cleanTestId
+    // Update local chapter state immediately, but persist chapter.testIds & send push only after test catalog/doc are saved
+    let updatedChapterToSync: Chapter | null = null;
     if (resolvedChapterId) {
       setChapters((prev) => {
         const next = prev.map((c) => {
@@ -3273,7 +3312,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             testIds: [...currentTests, cleanTestId],
             updatedAt: new Date().toISOString(),
           };
-          syncChapterToFirestore(batchId, updated).catch(() => {});
+          updatedChapterToSync = updated;
           return updated;
         });
         try {
@@ -3283,9 +3322,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
-    publishTestToBatchCatalog(batchId, fullTestPaper).catch(() => {});
-    syncBatchTestToFirestore(batchId, fullTestPaper)
+    Promise.all([
+      publishTestToBatchCatalog(batchId, fullTestPaper).catch(() => {}),
+      syncBatchTestToFirestore(batchId, fullTestPaper).catch(() => {}),
+    ])
       .then(() => {
+        if (updatedChapterToSync) {
+          syncChapterToFirestore(batchId, updatedChapterToSync).catch(() => {});
+        }
         triggerAdminPushBroadcast({
           title: 'New Mock Test Published',
           body: newTestCard.title,

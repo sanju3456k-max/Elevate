@@ -1346,6 +1346,8 @@ export function mergePublishedMasterTests(
         catalogChunkId: bt.catalogChunkId || (bt as any).chunkId || 'chunk_1',
         chunkId: (bt as any).chunkId || bt.catalogChunkId || 'chunk_1',
         passingScorePercentage: bt.passingScorePercentage || 40,
+        paperRevision: (bt as any).paperRevision || 1,
+        revisionNumber: (bt as any).revisionNumber || 1,
         publishedAt: bt.publishedAt,
         createdAt: bt.publishedAt || (bt as any).createdAt,
       } as any);
@@ -3966,9 +3968,10 @@ export async function fetchCohortAttemptsForTest(
     const canonicalId = getCanonicalLeaderboardId(
       activeTest.id,
       activeTest.title,
-      activeTest.paperRevision
+      activeTest.paperRevision,
+      (activeTest as any).batchId || null
     );
-    const targetIds = Array.from(new Set([canonicalId, activeTest.id])).filter(Boolean);
+    const targetIds = Array.from(new Set([canonicalId, ...(activeTest.batchId ? [] : [activeTest.id])])).filter(Boolean);
 
     // 1. Check local storage across all accounts and sessions on this browser
     try {

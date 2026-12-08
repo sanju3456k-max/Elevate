@@ -3,6 +3,9 @@ apply plugin: 'com.android.application'
 android {
     namespace = "com.elevatelabs.app"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
         applicationId "com.elevate.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -61,7 +64,10 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix ".local"
             signingConfig signingConfigs.debug
+            resValue "string", "app_name", "Elevate (Local)"
+            resValue "string", "title_activity_main", "Elevate (Local)"
         }
         release {
             minifyEnabled true

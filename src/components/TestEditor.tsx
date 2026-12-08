@@ -11,6 +11,7 @@ import {
 import { triggerBlobDownload, triggerSystemPrint } from '../lib/omrPrintDownload';
 import { setAppThemeColor } from '../lib/appThemeColor';
 import { secureStorage } from '../lib/secureStorage';
+import { useApp } from '../lms/LmsContext';
 import { syncNativeStatusBarTheme } from '../lib/nativeHardwareBridge';
 import {
   computePaperStructureSignature,
@@ -114,7 +115,10 @@ interface TestEditorProps {
   initialOpenAiPrompt?: boolean;
   allTests?: MathTest[];
   currentUser: User | null;
-  onSaveTest: (test: MathTest) => void;
+  onSaveTest: (
+    test: MathTest,
+    options?: { mode?: 'local_only' | 'revise' | 'new_session'; targetBatchIds?: string[] }
+  ) => void;
   onDeleteTest?: (testId: string) => void;
   onCancel: () => void;
   onExportJson?: (test: MathTest, format?: 'txt' | 'json') => void;
@@ -622,6 +626,58 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   const [reviseConfigs, setReviseConfigs] = useState<
     Record<string, { graceMode: 'none' | 'all' | 'attempted'; isDropped: boolean; keepSnapshot: boolean }>
   >({});
+  const [selectedReviseBatchIds, setSelectedReviseBatchIds] = useState<string[]>([]);
+  const preSaveSnapshotRef = useRef<{
+    testId: string;
+    questions: MathQuestion[];
+    paperRevision: number;
+    revisionNumber: number;
+  } | null>(null);
+
+  const lmsCtx = useApp();
+  const linkedPublishedBatches = useMemo(() => {
+    if (!editingTestId) return [] as Array<{ id: string; title: string }>;
+    const batchMap = new Map<string, string>();
+    const allBatches = [...(lmsCtx?.batches || [])];
+    try {
+      const rawB = secureStorage.getItem('elevatelabs_batches_v2');
+      if (rawB) {
+        const parsedB = JSON.parse(rawB);
+        if (Array.isArray(parsedB)) {
+          parsedB.forEach((b: any) => {
+            if (b?.id && !allBatches.some((x) => x.id === b.id)) allBatches.push(b);
+          });
+        }
+      }
+    } catch {}
+    const titleById = new Map<string, string>(allBatches.map((b) => [b.id, b.title || b.id]));
+
+    (lmsCtx?.batchTests || []).forEach((bt: any) => {
+      if (bt && (bt.testId === editingTestId || bt.id === editingTestId) && bt.batchId) {
+        batchMap.set(String(bt.batchId), titleById.get(String(bt.batchId)) || String(bt.batchId));
+      }
+    });
+    (lmsCtx?.chapters || []).forEach((ch: any) => {
+      if (ch?.batchId && Array.isArray(ch.testIds) && ch.testIds.includes(editingTestId)) {
+        batchMap.set(String(ch.batchId), titleById.get(String(ch.batchId)) || String(ch.batchId));
+      }
+    });
+    try {
+      const rawBt = secureStorage.getItem('elevatelabs_batch_tests_v2');
+      if (rawBt) {
+        const parsedBt = JSON.parse(rawBt);
+        if (Array.isArray(parsedBt)) {
+          parsedBt.forEach((bt: any) => {
+            if (bt && (bt.testId === editingTestId || bt.id === editingTestId) && bt.batchId) {
+              batchMap.set(String(bt.batchId), titleById.get(String(bt.batchId)) || String(bt.batchId));
+            }
+          });
+        }
+      }
+    } catch {}
+
+    return Array.from(batchMap.entries()).map(([id, title]) => ({ id, title }));
+  }, [editingTestId, lmsCtx?.batches, lmsCtx?.batchTests, lmsCtx?.chapters]);
   const [diagramModalTarget, setDiagramModalTarget] = useState<{
     isOpen: boolean;
     targetType: 'question' | 'option' | 'explanation';
@@ -2585,6 +2641,58 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         setErrorMessage('Please include at least 1 question.');
         return;
       }
+
+      if (editingTestId) {
+        const existingTarget =
+          allTests.find((t) => t.id === editingTestId) ||
+          (initialTest?.id === editingTestId ? initialTest : null);
+        // Snapshot pre-edit questions & version before preserving locally so Revise diffs remain intact
+        if (existingTarget && preSaveSnapshotRef.current?.testId !== editingTestId) {
+          preSaveSnapshotRef.current = {
+            testId: editingTestId,
+            questions: Array.isArray(existingTarget.questions) ? [...existingTarget.questions] : [],
+            paperRevision: existingTarget.paperRevision || 1,
+            revisionNumber: existingTarget.revisionNumber || 1,
+          };
+        }
+        const mins =
+          typeof parsed.time === 'number'
+            ? parsed.time
+            : typeof parsed.timeLimitMinutes === 'number'
+              ? parsed.timeLimitMinutes
+              : timeLimitMinutes;
+        const normalizedLocalQs = Array.isArray(parsed.questions)
+          ? parsed.questions.map((q: any, idx: number) => {
+              const existingStateQ = questions[idx];
+              const mergedQ =
+                existingStateQ?.paperLayout && !q.paperLayout
+                  ? { ...q, paperLayout: existingStateQ.paperLayout }
+                  : q;
+              return normalizeQuestion(mergedQ, idx);
+            })
+          : questions.map((q, idx) => normalizeQuestion(q, idx));
+        const localPreservePayload: MathTest = {
+          ...(existingTarget || ({} as any)),
+          id: editingTestId,
+          title: (parsed.title || title || 'New Mathematics Assessment').trim(),
+          description: parsed.description?.trim() || existingTarget?.description || 'Curated mock assessment with derivations.',
+          topic: (parsed.topic || topic || 'General Mathematics').trim(),
+          difficulty: (parsed.difficulty as DifficultyLevel) || existingTarget?.difficulty || 'Medium',
+          time: mins,
+          timeLimitMinutes: mins,
+          passingScorePercentage:
+            typeof parsed.passingScorePercentage === 'number'
+              ? parsed.passingScorePercentage
+              : existingTarget?.passingScorePercentage || 60,
+          questions: normalizedLocalQs,
+          paperRevision: preSaveSnapshotRef.current?.paperRevision || existingTarget?.paperRevision || 1,
+          revisionNumber: preSaveSnapshotRef.current?.revisionNumber || existingTarget?.revisionNumber || 1,
+          updatedAt: new Date().toISOString(),
+        };
+        onSaveTest(localPreservePayload, { mode: 'local_only' });
+        setSelectedReviseBatchIds(linkedPublishedBatches.map((b) => b.id));
+      }
+
       setForceNewPaperVersion(false);
       setIsSaveConfirmModalOpen(true);
     } catch {
@@ -2611,7 +2719,11 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       const existingTarget = editingTestId
         ? allTests.find((t) => t.id === editingTestId) || (initialTest?.id === editingTestId ? initialTest : null)
         : null;
-      const diffs = diffTestQuestionsForRevision(existingTarget?.questions || [], normalizedQs);
+      const prevQuestions =
+        preSaveSnapshotRef.current?.testId === editingTestId
+          ? preSaveSnapshotRef.current.questions
+          : existingTarget?.questions || [];
+      const diffs = diffTestQuestionsForRevision(prevQuestions, normalizedQs);
       const initialConfigs: Record<string, { graceMode: 'none' | 'all' | 'attempted'; isDropped: boolean; keepSnapshot: boolean }> = {};
       normalizedQs.forEach((nq: MathQuestion, idx: number) => {
         const qId = nq.id || `q_${idx + 1}`;
@@ -2625,6 +2737,9 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       setReviseDiffs(diffs);
       setReviseConfigs(initialConfigs);
       setReviseShowAllQuestions(diffs.length === 0);
+      if (selectedReviseBatchIds.length === 0 && linkedPublishedBatches.length > 0) {
+        setSelectedReviseBatchIds(linkedPublishedBatches.map((b) => b.id));
+      }
       setIsSaveConfirmModalOpen(false);
       setIsRevisePanelOpen(true);
     } catch (err: any) {
@@ -2651,8 +2766,21 @@ export const TestEditor: React.FC<TestEditorProps> = ({
           })
         : questions.map((q, idx) => normalizeQuestion(q, idx));
 
-      const existingTarget = editingTestId
+      const existingTargetRaw = editingTestId
         ? allTests.find((t) => t.id === editingTestId) || (initialTest?.id === editingTestId ? initialTest : null)
+        : null;
+      const snap = preSaveSnapshotRef.current?.testId === editingTestId ? preSaveSnapshotRef.current : null;
+      const existingTarget = existingTargetRaw
+        ? {
+            ...existingTargetRaw,
+            ...(snap
+              ? {
+                  questions: snap.questions,
+                  paperRevision: snap.paperRevision,
+                  revisionNumber: snap.revisionNumber,
+                }
+              : {}),
+          }
         : null;
 
       const normalizedQs = baseNormalizedQs.map((q: MathQuestion, idx: number) => {
@@ -2719,8 +2847,18 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       setIsSaveConfirmModalOpen(false);
       setIsRevisePanelOpen(false);
       setForceNewPaperVersion(false);
+      preSaveSnapshotRef.current = null;
       setEditingTestId(testPayload.id);
-      onSaveTest(testPayload);
+      const targetBatchIds =
+        saveMode === 'revise'
+          ? selectedReviseBatchIds
+          : saveMode === 'new_session'
+            ? linkedPublishedBatches.map((b) => b.id)
+            : undefined;
+      onSaveTest(testPayload, {
+        mode: saveMode === 'revise' || saveMode === 'new_session' ? saveMode : undefined,
+        targetBatchIds,
+      });
       setSaveSuccessNotice(
         saveMode === 'revise'
           ? `Assessment "${testPayload.title}" revised (v${versionInfo.paperRevision}.${nextRevisionNumber}) & leaderboard recomputed!`
@@ -5097,14 +5235,22 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               <div className="w-12 h-12 rounded-full bg-[#d3e3fd] dark:bg-[#004a77] text-[#0b57d0] dark:text-[#c2e7ff] flex items-center justify-center mx-auto shadow-2xs">
                 <Save className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-semibold text-slate-900 dark:text-zinc-100">Save Assessment?</h3>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
+                {editingTestId ? 'Saved in System — Choose Release Mode' : 'Save Assessment?'}
+              </h3>
               <p className="text-xs text-slate-500 dark:text-zinc-400">
                 {editingTestId
-                  ? `Choose whether to revise "${title}" in-place (keeps rankings & recomputes scores) or start a fresh session.`
+                  ? `"${title}" is preserved in your system library. Choose how to publish changes${linkedPublishedBatches.length > 0 ? ` across ${linkedPublishedBatches.length} batch(es)` : ''}:`
                   : `Are you sure you want to save "${title}"?`}
               </p>
               {editingTestId ? (
                 <div className="space-y-2 pt-2">
+                  {linkedPublishedBatches.length > 0 && (
+                    <div className="text-left p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900/70 border border-slate-200/70 dark:border-zinc-800 text-[11px] text-slate-600 dark:text-zinc-300">
+                      <span className="font-bold text-slate-800 dark:text-zinc-100">Published Batches ({linkedPublishedBatches.length}):</span>{' '}
+                      {linkedPublishedBatches.map((b) => b.title).join(', ')}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={handleOpenRevisePanel}
@@ -5117,14 +5263,17 @@ export const TestEditor: React.FC<TestEditorProps> = ({
                     onClick={() => handleConfirmSave('new_session')}
                     className="w-full py-2.5 px-4 text-xs font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-[#d3e3fd]/60 dark:bg-[#004a77]/40 hover:bg-[#d3e3fd] rounded-full cursor-pointer transition-colors"
                   >
-                    Start New Session (Fresh Leaderboard)
+                    Start Live New Session (Fresh Corrected Test)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsSaveConfirmModalOpen(false)}
+                    onClick={() => {
+                      preSaveSnapshotRef.current = null;
+                      setIsSaveConfirmModalOpen(false);
+                    }}
                     className="w-full py-2 text-xs font-semibold text-[#1d283a] dark:text-zinc-300 bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] rounded-full cursor-pointer transition-colors"
                   >
-                    Cancel
+                    Keep Saved Locally Only (Done)
                   </button>
                 </div>
               ) : (
@@ -5183,6 +5332,46 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               </div>
 
               <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+                {linkedPublishedBatches.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/40 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                        Published Batches Affected ({selectedReviseBatchIds.length}/{linkedPublishedBatches.length})
+                      </span>
+                      <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-300">
+                        All selected batches will revise & regrade
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {linkedPublishedBatches.map((b) => {
+                        const checked = selectedReviseBatchIds.includes(b.id);
+                        return (
+                          <label
+                            key={b.id}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold cursor-pointer border transition ${
+                              checked
+                                ? 'bg-white dark:bg-zinc-900 border-indigo-400 text-indigo-800 dark:text-indigo-200'
+                                : 'bg-white/50 dark:bg-zinc-900/40 border-slate-200 dark:border-zinc-700 text-slate-500'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setSelectedReviseBatchIds((prev) =>
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, b.id]))
+                                    : prev.filter((id) => id !== b.id)
+                                );
+                              }}
+                            />
+                            <span>{b.title}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 {(reviseShowAllQuestions
                   ? questions.map((q, idx) => {
                       const existingDiff = reviseDiffs.find((d) => d.index === idx);

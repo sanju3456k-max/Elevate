@@ -308,7 +308,13 @@ function areTestsEqual(a: MathTest[], b: MathTest[]): boolean {
     if (!itemA || !itemA.id) return false;
     const itemB = bMap.get(itemA.id);
     if (!itemB) return false;
-    if (itemA.updatedAt !== itemB.updatedAt || itemA.title !== itemB.title || itemA.questions?.length !== itemB.questions?.length) {
+    if (
+      itemA.updatedAt !== itemB.updatedAt ||
+      itemA.title !== itemB.title ||
+      itemA.questions?.length !== itemB.questions?.length ||
+      itemA.questionCount !== itemB.questionCount ||
+      itemA.batchId !== itemB.batchId
+    ) {
       return false;
     }
   }
@@ -2452,8 +2458,26 @@ export default function App() {
       matchedSourceTest?.paperSignature ||
       (matchedSourceTest?.questions?.length ? computePaperStructureSignature(matchedSourceTest.questions) : undefined);
 
+    let resolvedBatchId: string | undefined =
+      (attempt as any).batchId ||
+      (currentTest as any)?.batchId ||
+      (attempt as any)?.test?.batchId ||
+      publishedAppTests.find((t) => t.id === attempt.testId)?.batchId ||
+      undefined;
+    if (!resolvedBatchId) {
+      try {
+        const rawBt = secureStorage.getItem('elevatelabs_batch_tests_v2');
+        const parsedBt = rawBt ? JSON.parse(rawBt) : [];
+        const matchBt = Array.isArray(parsedBt)
+          ? parsedBt.find((bt: any) => bt && (bt.testId === attempt.testId || bt.id === attempt.testId) && bt.batchId)
+          : null;
+        if (matchBt?.batchId) resolvedBatchId = String(matchBt.batchId);
+      } catch {}
+    }
+
     const validatedAttempt: TestAttempt = {
       ...attempt,
+      ...(resolvedBatchId ? { batchId: resolvedBatchId } : {}),
       userId: activeUid || 'guest-user',
       userEmail: activeEmail,
       userName: attempt.userName || currentUser?.displayName || activeEmail.split('@')[0] || 'Learner',
@@ -2482,7 +2506,7 @@ export default function App() {
 
     // Update local userProfile immediately so test detail modal and stats refresh without lag
     // Keyed strictly by testId + paperRevision so identical titles never collide
-    const safeKey = getTestHistoryStorageKey(validatedAttempt.testId || 'test', validatedAttempt.paperRevision);
+    const safeKey = getTestHistoryStorageKey(validatedAttempt.testId || 'test', validatedAttempt.paperRevision, resolvedBatchId || null);
     const isRemedialAttempt = Boolean(validatedAttempt.testId && validatedAttempt.testId.startsWith('remedial_'));
     setUserProfile((prev) => {
       if (!prev) return prev;
@@ -2618,7 +2642,10 @@ export default function App() {
     setActiveTab('create');
   };
 
-  const handleSaveTest = async (test: MathTest) => {
+  const handleSaveTest = async (
+    test: MathTest,
+    saveOptions?: { mode?: 'local_only' | 'revise' | 'new_session'; targetBatchIds?: string[] }
+  ) => {
     const isMaster = isMasterUser(currentUser || cachedUser);
     const existingTest = tests.find((t) => t.id === test.id);
     // If a student loads an institutional/batch test in Test Creator Studio and saves,
@@ -2696,20 +2723,74 @@ export default function App() {
     });
 
     setEditingTest(validatedTest);
-    // If this save is an in-place revision, recompute edge leaderboard & local attempts
+    // If this is a Step-1 local-only preservation save, persist to local system library only
+    if (saveOptions?.mode === 'local_only') {
+      return;
+    }
+
+    // Collect all batches where this test is linked so revisions & new sessions fan out to every batch
+    const linkedBatchRecords: Array<{ batchId: string; card?: any }> = [];
+    const explicitBatchSet = new Set<string>(
+      Array.isArray(saveOptions?.targetBatchIds) ? saveOptions!.targetBatchIds.filter(Boolean) : []
+    );
+    try {
+      const rawBt = secureStorage.getItem('elevatelabs_batch_tests_v2');
+      const parsedBt = rawBt ? JSON.parse(rawBt) : [];
+      if (Array.isArray(parsedBt)) {
+        parsedBt.forEach((bt: any) => {
+          if (bt && (bt.testId === validatedTest.id || bt.id === validatedTest.id) && bt.batchId) {
+            const bId = String(bt.batchId);
+            if (explicitBatchSet.size === 0 || explicitBatchSet.has(bId)) {
+              if (!linkedBatchRecords.some((r) => r.batchId === bId)) {
+                linkedBatchRecords.push({ batchId: bId, card: bt });
+              }
+            }
+          }
+        });
+      }
+    } catch {}
+    explicitBatchSet.forEach((bId) => {
+      if (!linkedBatchRecords.some((r) => r.batchId === bId)) {
+        linkedBatchRecords.push({ batchId: bId });
+      }
+    });
+    if ((validatedTest as any).batchId && !linkedBatchRecords.some((r) => r.batchId === (validatedTest as any).batchId)) {
+      linkedBatchRecords.push({ batchId: String((validatedTest as any).batchId) });
+    }
+
+    // If this save is an in-place revision, recompute edge leaderboard & local attempts across all linked batches
+    const isNewSessionSave = saveOptions?.mode === 'new_session';
     const isInPlaceRevision =
-      Boolean(existingTest) &&
-      (validatedTest.revisionNumber || 1) > (existingTest?.revisionNumber || 1) &&
-      (validatedTest.paperRevision || 1) === (existingTest?.paperRevision || 1);
+      !isNewSessionSave &&
+      (saveOptions?.mode === 'revise' ||
+        (Boolean(existingTest) &&
+          (validatedTest.revisionNumber || 1) > (existingTest?.revisionNumber || 1) &&
+          (validatedTest.paperRevision || 1) === (existingTest?.paperRevision || 1)));
+
+    if (isNewSessionSave) {
+      // Clear any stale in-progress session so students start the fresh corrected session cleanly
+      clearScopedActiveSession(targetUid, validatedTest.id);
+      clearScopedActiveSession(null, validatedTest.id);
+      setActiveSessionsMap((prev) => {
+        if (!prev[validatedTest.id]) return prev;
+        const next = { ...prev };
+        delete next[validatedTest.id];
+        return next;
+      });
+    }
+
     if (isInPlaceRevision) {
       import('./lib/cloudflareApiClient').then(({ cfRegradeLeaderboard }) => {
-        const canonicalId = getStrictLeaderboardId(validatedTest.id, validatedTest.paperRevision);
-        cfRegradeLeaderboard(
-          canonicalId,
-          validatedTest.questions,
-          validatedTest.revisionNumber || 1,
-          validatedTest.workspaceId
-        ).catch(() => {});
+        const targetBatchIds: Array<string | null> = [null, ...linkedBatchRecords.map((r) => r.batchId)];
+        targetBatchIds.forEach((bId) => {
+          const canonicalId = getStrictLeaderboardId(validatedTest.id, validatedTest.paperRevision, bId);
+          cfRegradeLeaderboard(
+            canonicalId,
+            validatedTest.questions,
+            validatedTest.revisionNumber || 1,
+            validatedTest.workspaceId
+          ).catch(() => {});
+        });
       }).catch(() => {});
       setAttempts((prevAttempts) => {
         let changed = false;
@@ -2734,9 +2815,57 @@ export default function App() {
 
     // Master / Cloud Authoritative Propagation:
     // When Master user saves a test, or when an official/master test is saved,
-    // propagate full paper & layout changes to global published tests in Firestore
+    // propagate full paper & layout changes to global published tests AND all linked batches (Firestore + D1)
     if (isMaster || (validatedTest as any).isMasterTest || (validatedTest as any).publishedToStudents) {
       publishMasterTest(validatedTest).catch(console.warn);
+      if (linkedBatchRecords.length > 0) {
+        Promise.all([
+          import('./lib/batchCloudSync'),
+          import('./lib/cloudflareApiClient'),
+          import('./config/featureSwitches'),
+        ]).then(([bcs, cf, ff]) => {
+          linkedBatchRecords.forEach(({ batchId: bId, card }) => {
+            const updatedCard = {
+              ...(card || {}),
+              id: validatedTest.id,
+              testId: validatedTest.id,
+              batchId: bId,
+              title: validatedTest.title,
+              topic: validatedTest.topic,
+              difficulty: validatedTest.difficulty,
+              timeLimitMinutes: validatedTest.timeLimitMinutes,
+              time: validatedTest.timeLimitMinutes,
+              durationMinutes: validatedTest.timeLimitMinutes,
+              questionCount: validatedTest.questions?.length || 0,
+              passingScorePercentage: validatedTest.passingScorePercentage || 40,
+              revisionNumber: validatedTest.revisionNumber || 1,
+              paperRevision: validatedTest.paperRevision || 1,
+              updatedAt: new Date().toISOString(),
+            };
+            try {
+              secureStorage.setItem(`batch_${bId}_test_${validatedTest.id}`, JSON.stringify({ ...validatedTest, batchId: bId }));
+            } catch {}
+            bcs.syncBatchTestToFirestore(bId, {
+              ...updatedCard,
+              questions: validatedTest.questions || [],
+            }).catch(() => {});
+            if (ff.isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && cf.isCloudflareApiConfigured()) {
+              cf.cfPublishCatalogTest({
+                batchId: bId,
+                workspaceId: validatedTest.workspaceId || 'primary',
+                test: {
+                  ...(validatedTest as any),
+                  id: validatedTest.id,
+                  testId: validatedTest.id,
+                  batchId: bId,
+                  questions: validatedTest.questions || [],
+                },
+                card: updatedCard,
+              }).catch(() => {});
+            }
+          });
+        }).catch(() => {});
+      }
     }
     if (isMaster) {
       syncWorkspaceTestToCloud(validatedTest.workspaceId || PRIMARY_WORKSPACE_ID, validatedTest).catch(console.warn);

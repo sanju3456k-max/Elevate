@@ -1799,7 +1799,17 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
         {/* Test Leaderboard Modal */}
         <TestLeaderboardModal
           isOpen={isLeaderboardOpen}
-          test={(test || (attempt ? { id: attempt.testId, title: attempt.testTitle || 'Mock Test', paperRevision: attempt.paperRevision, questions: [] } : null)) as MathTest}
+          test={((test || attempt)
+            ? {
+                ...(test || { id: attempt!.testId, title: attempt!.testTitle || 'Mock Test', questions: [] }),
+                id: test?.id || attempt!.testId,
+                title: test?.title || attempt!.testTitle || 'Mock Test',
+                paperRevision: attempt?.paperRevision || test?.paperRevision,
+                ...(((attempt as any)?.batchId || (test as any)?.batchId)
+                  ? { batchId: (attempt as any)?.batchId || (test as any)?.batchId }
+                  : {}),
+              }
+            : null) as MathTest}
           currentUser={currentUser || null}
           onClose={() => setIsLeaderboardOpen(false)}
         />
@@ -2186,7 +2196,15 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
       {/* Test Leaderboard Modal */}
       <TestLeaderboardModal
         isOpen={isLeaderboardOpen}
-        test={test}
+        test={(test
+          ? {
+              ...test,
+              paperRevision: attempt?.paperRevision || test.paperRevision,
+              ...(((attempt as any)?.batchId || (test as any)?.batchId)
+                ? { batchId: (attempt as any)?.batchId || (test as any)?.batchId }
+                : {}),
+            }
+          : test)}
         currentUser={currentUser || null}
         onClose={() => setIsLeaderboardOpen(false)}
       />

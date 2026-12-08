@@ -291,8 +291,9 @@ export const db = (() => {
   }
 })();
 
-// Validate connection to Firestore on boot (at most once per session)
-if (typeof window !== 'undefined') {
+// Validate connection to Firestore on boot (at most once per session, AFTER emulator attachment below)
+function runBootFirestoreConnectionCheck(): void {
+  if (typeof window === 'undefined') return;
   try {
     const hasTestedConn = sessionStorage.getItem('firebase_conn_tested');
     if (!hasTestedConn) {
@@ -368,7 +369,9 @@ export function attachLocalEmulatorsIfEnabled(
   if (targetDb) {
     try {
       connectFirestoreEmulator(targetDb, fsHost, fsPort);
-    } catch {}
+    } catch (err) {
+      console.warn('[LOCAL EMULATOR MODE] connectFirestoreEmulator notice:', err);
+    }
   }
   if (targetAuth) {
     try {
@@ -384,6 +387,7 @@ export function attachLocalEmulatorsIfEnabled(
 }
 
 attachLocalEmulatorsIfEnabled(db, auth);
+runBootFirestoreConnectionCheck();
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -1289,6 +1293,59 @@ export async function signInWithGoogleRedirect(): Promise<void> {
   await signInWithRedirect(auth, googleProvider);
 }
 
+export async function signInWithEmulatorAccount(
+  presetOrEmail?: 'master' | 'student1' | 'student2' | string,
+  customName?: string
+): Promise<User | null> {
+  if ((import.meta as any).env?.VITE_USE_EMULATORS !== 'true') {
+    return null;
+  }
+  const masterEmail = APP_BRAND.ownerEmail || 'sanjukumar.official2003@gmail.com';
+  let choice = (presetOrEmail || '').trim();
+  if (!choice && typeof window !== 'undefined' && typeof window.prompt === 'function') {
+    const raw = window.prompt(
+      `Local Emulator Sign-In (Offline):\n` +
+        `1 = Master Console (${masterEmail})\n` +
+        `2 = Student 1 (student1@elevate.local)\n` +
+        `3 = Student 2 (student2@elevate.local)\n` +
+        `Or enter any custom email:`,
+      '1'
+    );
+    if (raw === null) return null;
+    choice = raw.trim();
+  }
+  let email = masterEmail;
+  let name = 'Sanju Kumar (Master)';
+  if (choice === '2' || choice.toLowerCase() === 'student1') {
+    email = 'student1@elevate.local';
+    name = customName || 'Student 1 (Emulator)';
+  } else if (choice === '3' || choice.toLowerCase() === 'student2') {
+    email = 'student2@elevate.local';
+    name = customName || 'Student 2 (Emulator)';
+  } else if (choice && choice !== '1' && choice.toLowerCase() !== 'master' && choice.includes('@')) {
+    email = choice.toLowerCase();
+    name = customName || email.split('@')[0];
+  }
+  const sub = `emu_${email.replace(/[^a-zA-Z0-9]/g, '_')}`;
+  const fakeIdToken = JSON.stringify({
+    sub,
+    email,
+    name,
+    email_verified: true,
+  });
+  const credential = GoogleAuthProvider.credential(fakeIdToken);
+  const userCred = await signInWithCredential(auth, credential);
+  if (userCred.user) {
+    syncUserProfile(userCred.user).catch(() => {});
+    return userCred.user;
+  }
+  return null;
+}
+
+if (typeof window !== 'undefined' && (import.meta as any).env?.VITE_USE_EMULATORS === 'true') {
+  (window as any).__elevateEmulatorSignIn = signInWithEmulatorAccount;
+}
+
 export async function signInWithGoogle(): Promise<User | null> {
   if (activeSignInPromise) {
     return activeSignInPromise;
@@ -1297,6 +1354,11 @@ export async function signInWithGoogle(): Promise<User | null> {
   activeSignInPromise = (async () => {
     try {
       const start = performance.now();
+
+      // 0. Local Emulator Mode: skip Google Play Services popup and use offline Auth Emulator sign-in
+      if ((import.meta as any).env?.VITE_USE_EMULATORS === 'true') {
+        return await signInWithEmulatorAccount();
+      }
 
       // 1. Native Android Device Accounts: Use Google Play Services native bottom sheet (No Chrome redirect!)
       if (isNativeAndroid()) {
@@ -1352,6 +1414,10 @@ export async function signInWithGoogle(): Promise<User | null> {
           // If user dismissed the account chooser dialog without selecting, return null quietly
           if (errMsg.includes('cancelled') || errMsg.includes('12501')) {
             return null;
+          }
+          if ((import.meta as any).env?.VITE_USE_EMULATORS === 'true') {
+            console.warn('[EmulatorAuth] Native Google Sign-In unavailable; using Local Auth Emulator sign-in.');
+            return await signInWithEmulatorAccount();
           }
           console.error('[NativeAuth] Native Google Sign-In failed on Android:', nativeErr);
           throw new Error(`Google Sign-In failed: ${nativeErr?.message || 'Authentication error'}`);
@@ -2453,21 +2519,36 @@ const LOCAL_LEADERBOARD_KEY_PREFIX = 'math_mock_lb_';
 const LEADERBOARD_CACHE_TTL_MS = 15000; // 15s cache for fast live updates
 const inMemoryLeaderboardCache = new Map<string, { data: TestLeaderboardSummary; timestamp: number }>();
 
-export function getCanonicalLeaderboardId(testId: string, _testTitle?: string, paperRevision?: number): string {
-  return getStrictLeaderboardId(testId, paperRevision);
+export function getCanonicalLeaderboardId(
+  testId: string,
+  _testTitle?: string,
+  paperRevision?: number,
+  batchId?: string | null
+): string {
+  return getStrictLeaderboardId(testId, paperRevision, batchId);
 }
 
-function getLocalLeaderboardKey(testId: string, testTitle?: string, paperRevision?: number): string {
-  const safeId = getCanonicalLeaderboardId(testId, testTitle, paperRevision);
+function getLocalLeaderboardKey(
+  testId: string,
+  testTitle?: string,
+  paperRevision?: number,
+  batchId?: string | null
+): string {
+  const safeId = getCanonicalLeaderboardId(testId, testTitle, paperRevision, batchId);
   return `${LOCAL_LEADERBOARD_KEY_PREFIX}${safeId}`;
 }
 
-export function getLocalLeaderboardEntries(testId: string, testTitle?: string, paperRevision?: number): LeaderboardEntry[] {
+export function getLocalLeaderboardEntries(
+  testId: string,
+  testTitle?: string,
+  paperRevision?: number,
+  batchId?: string | null
+): LeaderboardEntry[] {
   try {
-    const key = getLocalLeaderboardKey(testId, testTitle, paperRevision);
+    const key = getLocalLeaderboardKey(testId, testTitle, paperRevision, batchId);
     const raw = secureStorage.getItem(key);
     if (!raw) {
-      if (!paperRevision || paperRevision <= 1) {
+      if (!batchId && (!paperRevision || paperRevision <= 1)) {
         const fallbackKey = `${LOCAL_LEADERBOARD_KEY_PREFIX}${sanitizeTestKeySegment(testId || '')}`;
         const fallbackRaw = fallbackKey !== key ? secureStorage.getItem(fallbackKey) : null;
         if (fallbackRaw) return JSON.parse(fallbackRaw) as LeaderboardEntry[];
@@ -2488,16 +2569,17 @@ export function getSynchronousCachedLeaderboard(
   testId: string,
   testTitle?: string,
   currentUserId?: string,
-  paperRevision?: number
+  paperRevision?: number,
+  batchId?: string | null
 ): TestLeaderboardSummary | null {
   try {
-    const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision);
-    const rawSafeId = (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
+    const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision, batchId);
+    const rawSafeId = !batchId && (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
     const cached = inMemoryLeaderboardCache.get(canonicalId) || (rawSafeId ? inMemoryLeaderboardCache.get(rawSafeId) : undefined);
     if (cached?.data) {
       return cached.data;
     }
-    const local = getLocalLeaderboardEntries(testId, testTitle, paperRevision);
+    const local = getLocalLeaderboardEntries(testId, testTitle, paperRevision, batchId);
     if (local && local.length > 0) {
       const uid = currentUserId || auth.currentUser?.uid;
       return buildLeaderboardSummaryFromList(local, uid);
@@ -2510,7 +2592,8 @@ export function saveLocalLeaderboardEntry(
   testId: string,
   entry: LeaderboardEntry,
   testTitle?: string,
-  paperRevision?: number
+  paperRevision?: number,
+  batchId?: string | null
 ): boolean {
   try {
     // Strictly disallow guest users from ranking facilities
@@ -2519,8 +2602,8 @@ export function saveLocalLeaderboardEntry(
       return false;
     }
 
-    const canonicalKey = getLocalLeaderboardKey(testId, testTitle, paperRevision);
-    const rawKey = (!paperRevision || paperRevision <= 1)
+    const canonicalKey = getLocalLeaderboardKey(testId, testTitle, paperRevision, batchId);
+    const rawKey = !batchId && (!paperRevision || paperRevision <= 1)
       ? `${LOCAL_LEADERBOARD_KEY_PREFIX}${sanitizeTestKeySegment(testId || '')}`
       : canonicalKey;
 
@@ -2628,11 +2711,12 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
   }
 
   const effectiveUid = isGuestContext ? (resolvedGuestUid || 'guest_device') : currentUid;
-  const canonicalId = getCanonicalLeaderboardId(attempt.testId, attempt.testTitle, attempt.paperRevision);
-  const rawSafeId = (!attempt.paperRevision || attempt.paperRevision <= 1) ? sanitizeTestKeySegment(attempt.testId || '') : '';
+  const attemptBatchId = (attempt as any).batchId || null;
+  const canonicalId = getCanonicalLeaderboardId(attempt.testId, attempt.testTitle, attempt.paperRevision, attemptBatchId);
+  const rawSafeId = !attemptBatchId && (!attempt.paperRevision || attempt.paperRevision <= 1) ? sanitizeTestKeySegment(attempt.testId || '') : '';
 
   // Fast client-side check: does user already have an initial attempt cached locally?
-  const existingLocal = getLocalLeaderboardEntries(attempt.testId, attempt.testTitle, attempt.paperRevision);
+  const existingLocal = getLocalLeaderboardEntries(attempt.testId, attempt.testTitle, attempt.paperRevision, attemptBatchId);
   const alreadyHasInitialAttemptLocally = existingLocal.some((e) => e.userId === effectiveUid);
 
   // Extract wrong, unattempted, and flagged question indices for Master Console cohort analytics
@@ -2687,12 +2771,22 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
     wrongQuestionIndices: wrongQuestionIndices.length > 0 ? wrongQuestionIndices : undefined,
     unattemptedQuestionIndices: unattemptedQuestionIndices.length > 0 ? unattemptedQuestionIndices : undefined,
     flaggedQuestionIndices: flaggedQuestionIndices.length > 0 ? flaggedQuestionIndices : undefined,
-    userAnswers: attempt.userAnswers || undefined,
+    userAnswers: (() => {
+      const map: Record<string, string | number> = { ...(attempt.userAnswers || {}) };
+      if (attempt.answers && typeof attempt.answers === 'object') {
+        Object.entries(attempt.answers).forEach(([k, v]: [string, any]) => {
+          if (map[k] === undefined && v && v.selectedOption !== undefined && v.selectedOption !== null && String(v.selectedOption).trim() !== '') {
+            map[k] = v.selectedOption;
+          }
+        });
+      }
+      return Object.keys(map).length > 0 ? map : undefined;
+    })(),
     questionsCount: attempt.answers ? Object.keys(attempt.answers).length : (Array.isArray((attempt as any).questions) ? (attempt as any).questions.length : undefined),
   };
 
   // 1. Cache locally. If already exists, saveLocalLeaderboardEntry returns false.
-  const isFirstLocal = saveLocalLeaderboardEntry(attempt.testId, newEntry, attempt.testTitle, attempt.paperRevision);
+  const isFirstLocal = saveLocalLeaderboardEntry(attempt.testId, newEntry, attempt.testTitle, attempt.paperRevision, attemptBatchId);
   inMemoryLeaderboardCache.delete(canonicalId);
   if (rawSafeId) inMemoryLeaderboardCache.delete(rawSafeId);
 
@@ -3087,7 +3181,8 @@ export async function syncLeaderboardEntry(attempt: TestAttempt, overrideUserId?
 export async function syncAllUserAttemptsToLeaderboard(
   userId?: string,
   targetTestId?: string,
-  targetPaperRevision?: number
+  targetPaperRevision?: number,
+  targetBatchId?: string | null
 ): Promise<void> {
   const currentUid = userId || auth.currentUser?.uid;
   if (!currentUid) return;
@@ -3112,19 +3207,21 @@ export async function syncAllUserAttemptsToLeaderboard(
 
     for (const att of sortedAttempts) {
       if (!att || (!att.testId && !att.testTitle)) continue;
-      const key = getCanonicalLeaderboardId(att.testId, att.testTitle, att.paperRevision);
+      const key = getCanonicalLeaderboardId(att.testId, att.testTitle, att.paperRevision, (att as any).batchId || null);
       if (!firstAttemptByTest.has(key)) {
         firstAttemptByTest.set(key, att);
       }
     }
 
     const firstAttemptsList = Array.from(firstAttemptByTest.values());
-    const targetCanonical = targetTestId ? getCanonicalLeaderboardId(targetTestId, undefined, targetPaperRevision) : '';
+    const targetCanonical = targetTestId ? getCanonicalLeaderboardId(targetTestId, undefined, targetPaperRevision, targetBatchId) : '';
     const filtered = targetTestId 
       ? firstAttemptsList.filter((a) => {
           if (!a) return false;
-          const aKey = getCanonicalLeaderboardId(a.testId, a.testTitle, a.paperRevision);
-          return aKey === targetCanonical || (a.testId === targetTestId && (!targetPaperRevision || (a.paperRevision || 1) === targetPaperRevision)) || a.id === targetTestId;
+          const aBatch = (a as any).batchId || null;
+          if (targetBatchId && aBatch && aBatch !== targetBatchId) return false;
+          const aKey = getCanonicalLeaderboardId(a.testId, a.testTitle, a.paperRevision, aBatch);
+          return aKey === targetCanonical || (!targetBatchId && a.testId === targetTestId && (!targetPaperRevision || (a.paperRevision || 1) === targetPaperRevision)) || a.id === targetTestId;
         })
       : firstAttemptsList;
 
@@ -3261,14 +3358,15 @@ export function subscribeToTestLeaderboard(
   testId: string,
   testTitle: string | undefined,
   onUpdate: (summary: TestLeaderboardSummary) => void,
-  paperRevision?: number
+  paperRevision?: number,
+  batchId?: string | null
 ): () => void {
   if (isOfflineLocalOnlyMode() || typeof window === 'undefined' || (!testId && !testTitle)) {
     return () => {};
   }
 
-  const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision);
-  const rawSafeId = (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
+  const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision, batchId);
+  const rawSafeId = !batchId && (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
   const path = `test_leaderboards/${canonicalId}/summary/cohort_bucket_1`;
 
   if (isFeatureEnabled('CLOUDFLARE_LEADERBOARDS') && isCloudflareApiConfigured()) {
@@ -3542,10 +3640,11 @@ function subscribeToTestLeaderboardFirestoreFallback(
 export async function purgeGuestLeaderboardEntries(
   testId: string,
   testTitle?: string,
-  paperRevision?: number
+  paperRevision?: number,
+  batchId?: string | null
 ): Promise<{ deletedCount: number; errors: string[] }> {
-  const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision);
-  const rawSafeId = (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
+  const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision, batchId);
+  const rawSafeId = !batchId && (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
   const targetIds = Array.from(new Set([canonicalId, rawSafeId].filter(Boolean)));
   let deletedCount = 0;
   const errors: string[] = [];
@@ -3713,14 +3812,15 @@ export async function fetchTestLeaderboard(
   testId: string, 
   testTitle?: string,
   forceRefresh = false,
-  paperRevision?: number
+  paperRevision?: number,
+  batchId?: string | null
 ): Promise<TestLeaderboardSummary> {
   if (!testId && !testTitle) {
     return { entries: [], totalParticipants: 0 };
   }
 
-  const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision);
-  const rawSafeId = (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
+  const canonicalId = getCanonicalLeaderboardId(testId, testTitle, paperRevision, batchId);
+  const rawSafeId = !batchId && (!paperRevision || paperRevision <= 1) ? sanitizeTestKeySegment(testId || '') : '';
   const now = Date.now();
 
   if (forceRefresh) {
@@ -3735,8 +3835,8 @@ export async function fetchTestLeaderboard(
 
   const currentUid = auth.currentUser?.uid;
   const localEntries = [
-    ...getLocalLeaderboardEntries(testId, testTitle, paperRevision),
-    ...(canonicalId ? getLocalLeaderboardEntries(canonicalId, undefined, paperRevision) : []),
+    ...getLocalLeaderboardEntries(testId, testTitle, paperRevision, batchId),
+    ...(canonicalId ? getLocalLeaderboardEntries(canonicalId, undefined, paperRevision, batchId) : []),
   ];
 
   // 1. Fetch from local backend server

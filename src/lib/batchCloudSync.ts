@@ -1464,13 +1464,13 @@ export function mapBatchTestsSnapshot(batchId: string, snap: any): any[] {
   return list;
 }
 
-export async function fetchBatchTestsFromFirestore(batchId: string): Promise<any[]> {
+export async function fetchBatchTestsFromFirestore(batchId: string, forceRefresh = false): Promise<any[]> {
   if (!batchId) return [];
   try {
-    // Prefer Cloudflare D1 Edge Cache manifest (avoids Firestore collection scan, even for empty batches)
+    // Prefer Cloudflare D1 Edge Cache manifest (avoids Firestore collection scan)
     if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
-      const cfManifest = await cfFetchBatchManifest(batchId).catch(() => null);
-      if (cfManifest && Array.isArray(cfManifest.tests)) {
+      const cfManifest = await cfFetchBatchManifest(batchId, forceRefresh).catch(() => null);
+      if (cfManifest && Array.isArray(cfManifest.tests) && (cfManifest.tests.length > 0 || !forceRefresh)) {
         return cfManifest.tests
           .map((t: any) => {
             const tid = t.testId || t.id;

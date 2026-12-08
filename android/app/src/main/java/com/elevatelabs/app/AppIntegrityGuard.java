@@ -29,6 +29,9 @@ public final class AppIntegrityGuard {
 
     public static boolean verifyOrTerminate(Activity activity) {
         if (activity == null) return false;
+        if (BuildConfig.DEBUG) {
+            return true;
+        }
 
         boolean valid =
             hasExpectedReleaseSignature(activity) &&
@@ -147,8 +150,11 @@ public final class AppIntegrityGuard {
      * absence of debugger/debuggable flag, and absence of hooking libraries.
      */
     public static boolean isIntegrityValid(Context context) {
-        return context != null
-            && hasExpectedReleaseSignature(context)
+        if (context == null) return false;
+        if (BuildConfig.DEBUG) {
+            return !hasHookingLibraries();
+        }
+        return hasExpectedReleaseSignature(context)
             && !isDebuggableOrAttached(context)
             && !hasHookingLibraries();
     }

@@ -6,11 +6,14 @@ export function isNativeCapacitorApp(): boolean {
 }
 
 function getConfiguredLiveApiUrl(): string {
-  const raw = ((import.meta as any).env?.VITE_LIVE_API_URL || '').trim();
+  const env = (import.meta as any).env;
+  const raw = (env?.VITE_LIVE_API_URL || '').trim();
   const normalized = raw.replace(/\/+$/, '');
   if (!normalized) return '';
-  // Enforce HTTPS in production & native builds
-  if (!(import.meta as any).env?.DEV && /^http:\/\//i.test(normalized)) {
+  const isLocalEmulatorLoopback =
+    env?.VITE_USE_EMULATORS === 'true' && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(normalized);
+  // Enforce HTTPS in production & native builds (except explicit local emulator loopback)
+  if (!env?.DEV && !isLocalEmulatorLoopback && /^http:\/\//i.test(normalized)) {
     return normalized.replace(/^http:\/\//i, 'https://');
   }
   return normalized;

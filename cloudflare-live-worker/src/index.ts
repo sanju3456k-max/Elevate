@@ -2220,6 +2220,34 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       return jsonResponse({ ok: true, canonicalId, ...result }, 200, corsHeaders);
     }
 
+    const adminClearLeaderboardMatch = pathname.match(/^\/api\/admin\/leaderboard\/([^/]+)$/);
+    if (adminClearLeaderboardMatch && request.method === "DELETE") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: url.searchParams.get("workspaceId"),
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin authorization required." }, 403, corsHeaders);
+      }
+      const canonicalId = decodeURIComponent(adminClearLeaderboardMatch[1]).trim().slice(0, 180);
+      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+      const result = await lbStub.clearAllEntries();
+      const cache = (caches as unknown as { default: Cache }).default;
+      await Promise.all([
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=100`, { method: "GET" })),
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=250`, { method: "GET" })),
+      ]).catch(() => {});
+      return jsonResponse({ ok: true, canonicalId, ...result }, 200, corsHeaders);
+    }
+
     // =========================================================================
     // Phase 2: Remedial Directives (Cloudflare D1 - Strongly Consistent SQL)
     // =========================================================================

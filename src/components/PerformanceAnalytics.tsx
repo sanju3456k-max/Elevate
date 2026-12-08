@@ -259,21 +259,23 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
   // Asynchronously resolve leaderboard ranks for test history cards
   useEffect(() => {
     let isMounted = true;
-    const testMetaByKey = new Map<string, { testId: string; testTitle?: string; paperRevision?: number }>();
+    const testMetaByKey = new Map<string, { testId: string; testTitle?: string; paperRevision?: number; batchId?: string | null }>();
     attempts.forEach(a => {
-      const key = getStrictLeaderboardId(a.testId || '', a.paperRevision);
+      const bId = (a as any).batchId || null;
+      const key = getStrictLeaderboardId(a.testId || '', a.paperRevision, bId);
       if (!testMetaByKey.has(key)) {
         testMetaByKey.set(key, {
           testId: a.testId || '',
           testTitle: a.testTitle,
           paperRevision: a.paperRevision,
+          batchId: bId,
         });
       }
     });
 
-    testMetaByKey.forEach(async ({ testId, testTitle, paperRevision }, key) => {
+    testMetaByKey.forEach(async ({ testId, testTitle, paperRevision, batchId }, key) => {
       try {
-        const summary = await fetchTestLeaderboard(testId, testTitle, false, paperRevision);
+        const summary = await fetchTestLeaderboard(testId, testTitle, true, paperRevision, batchId);
         if (!isMounted || !summary) return;
 
         let rank = summary.currentUserRank;
@@ -633,11 +635,12 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
 
   // Helper to resolve verified leaderboard rank from first attempt (strictly by testId + paperRevision)
   const getFirstAttemptRank = (group: { testId: string; paperRevision?: number; testTitle: string; firstAttempt: TestAttempt }) => {
-    const key = getStrictLeaderboardId(group.testId || '', group.paperRevision ?? group.firstAttempt.paperRevision);
+    const bId = (group.firstAttempt as any).batchId || null;
+    const key = getStrictLeaderboardId(group.testId || '', group.paperRevision ?? group.firstAttempt.paperRevision, bId);
     if (testRanks[key]) {
       return testRanks[key];
     }
-    const entries = getLocalLeaderboardEntries(group.testId, group.testTitle, group.paperRevision ?? group.firstAttempt.paperRevision);
+    const entries = getLocalLeaderboardEntries(group.testId, group.testTitle, group.paperRevision ?? group.firstAttempt.paperRevision, bId);
     const uid = group.firstAttempt.userId || currentUser?.uid;
     const uname = group.firstAttempt.userName || currentUser?.displayName;
     let list = [...entries];
@@ -760,10 +763,17 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
       ? parentGroup.firstAttempt.id === selectedReportAttempt.id || parentGroup.attempts.length <= 1
       : true;
 
-    const reportTest =
+    const baseReportTest =
       (selectedReportAttempt as any)?.test ||
       tests.find((t) => doesAttemptBelongToTestPaper(selectedReportAttempt, t)) ||
       tests.find((t) => t && t.id && t.id === selectedReportAttempt.testId);
+    const reportTest = baseReportTest
+      ? {
+          ...baseReportTest,
+          paperRevision: selectedReportAttempt.paperRevision || baseReportTest.paperRevision,
+          ...((selectedReportAttempt as any)?.batchId ? { batchId: (selectedReportAttempt as any).batchId } : {}),
+        }
+      : undefined;
 
     const node = (
       <div className="fixed inset-0 z-[120] overflow-y-auto bg-white dark:bg-[#0b0c10]">

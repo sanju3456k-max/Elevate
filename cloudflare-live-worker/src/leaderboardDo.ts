@@ -589,4 +589,18 @@ export class TestLeaderboardDO extends DurableObject<Env> {
       totalParticipants: this.getTotalCount(),
     };
   }
+
+  /**
+   * Wipe all entries and metadata from this Durable Object's SQLite store.
+   */
+  async clearAllEntries(): Promise<{ deletedCount: number; totalParticipants: number }> {
+    const prevCount = this.getTotalCount();
+    this.sql.exec(`DELETE FROM leaderboard_entries`);
+    this.sql.exec(`DELETE FROM leaderboard_meta`);
+    this.setMeta("updatedAt", new Date().toISOString());
+    return {
+      deletedCount: prevCount,
+      totalParticipants: 0,
+    };
+  }
 }

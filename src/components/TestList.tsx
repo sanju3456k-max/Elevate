@@ -481,14 +481,15 @@ export const TestList: React.FC<TestListProps> = ({
   // Scoped strictly by testId + paperRevision (never by title).
   useEffect(() => {
     if (!detailedTest || isRemedialTest(detailedTest)) return;
-    const key = getStrictLeaderboardId(detailedTest.id, detailedTest.paperRevision);
+    const key = getStrictLeaderboardId(detailedTest.id, detailedTest.paperRevision, (detailedTest as any).batchId || null);
 
     try {
       const summary = getSynchronousCachedLeaderboard(
         detailedTest.id,
         detailedTest.title,
         currentUser?.uid,
-        detailedTest.paperRevision
+        detailedTest.paperRevision,
+        (detailedTest as any).batchId || null
       );
       if (!summary) return;
 
@@ -519,11 +520,12 @@ export const TestList: React.FC<TestListProps> = ({
 
   // Helper to resolve verified leaderboard rank for an attempt card
   const getAttemptRank = (testItem: MathTest, attemptItem: TestAttempt) => {
-    const key = getStrictLeaderboardId(testItem.id, testItem.paperRevision);
+    const bId = (testItem as any).batchId || (attemptItem as any).batchId || null;
+    const key = getStrictLeaderboardId(testItem.id, testItem.paperRevision, bId);
     if (testRanks[key]) {
       return testRanks[key];
     }
-    const entries = getLocalLeaderboardEntries(testItem.id, testItem.title, testItem.paperRevision);
+    const entries = getLocalLeaderboardEntries(testItem.id, testItem.title, testItem.paperRevision, bId);
     const uid = attemptItem.userId || currentUser?.uid;
     const uemail = (attemptItem.userEmail || currentUser?.email || '').trim().toLowerCase();
     const uname = attemptItem.userName || currentUser?.displayName;

@@ -382,11 +382,16 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
     };
   }, [test, attempt, allTests]);
 
+  const resolvedLbPaperRev = attempt?.paperRevision || test?.paperRevision;
+  const resolvedLbBatchId = (attempt as any)?.batchId || (test as any)?.batchId || null;
+
   useEffect(() => {
     if (!isRemedial && (attempt?.testId || attempt?.testTitle)) {
-      fetchTestLeaderboard(attempt.testId || '', attempt.testTitle).then(setLeaderboardSummary).catch(() => {});
+      fetchTestLeaderboard(attempt.testId || '', attempt.testTitle, true, resolvedLbPaperRev, resolvedLbBatchId)
+        .then(setLeaderboardSummary)
+        .catch(() => {});
     }
-  }, [attempt?.testId, attempt?.testTitle, isRemedial]);
+  }, [attempt?.testId, attempt?.testTitle, resolvedLbPaperRev, resolvedLbBatchId, isRemedial]);
   const [extraAddonsPrompt, setExtraAddonsPrompt] = useState<string>('');
   const promptBarInputRef = useRef<HTMLInputElement>(null);
   const [isWindowObscured, setIsWindowObscured] = useState<boolean>(false);
@@ -2787,7 +2792,13 @@ export const TestReportAnalysisView: React.FC<TestReportAnalysisViewProps> = ({
       {/* Leaderboard Modal */}
       <TestLeaderboardModal
         isOpen={isLeaderboardOpen}
-        test={(test || { id: attempt.testId, title: attempt.testTitle, paperRevision: attempt.paperRevision, questions: [] }) as MathTest}
+        test={{
+          ...(test || { id: attempt.testId, title: attempt.testTitle, questions: [] }),
+          id: test?.id || attempt.testId,
+          title: test?.title || attempt.testTitle,
+          paperRevision: resolvedLbPaperRev,
+          ...(resolvedLbBatchId ? { batchId: resolvedLbBatchId } : {}),
+        } as MathTest}
         currentUser={attempt.userId ? ({ uid: attempt.userId } as any) : null}
         onClose={() => setIsLeaderboardOpen(false)}
       />

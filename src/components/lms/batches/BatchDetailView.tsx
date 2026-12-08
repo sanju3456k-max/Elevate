@@ -183,6 +183,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
 
   // Modal state for Creating New Batch (Master User)
   const [isCreateBatchModalOpen, setIsCreateBatchModalOpen] = useState(false);
+  const [hydrationTick, setHydrationTick] = useState(0);
 
   // Modal states for Editing Batch & Batch Roster (Master User)
   const [isEditBatchModalOpen, setIsEditBatchModalOpen] = useState(false);
@@ -837,6 +838,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
             questionCount: 20,
             questions: [],
             isPublic: true,
+            _isPlaceholder: true,
           } as any);
         }
       });
@@ -898,7 +900,35 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
     });
 
     return rootList.filter((t) => !isDeprecatedTest(t));
-  }, [allCandidateTests, currentFolder, selectedChapterId, chapters, currentBatch, selectedBatchId, batchTests]);
+  }, [allCandidateTests, currentFolder, selectedChapterId, chapters, currentBatch, selectedBatchId, batchTests, hydrationTick]);
+
+  // Auto-hydrate any placeholder test cards in the background so users never see "Mock Test (Chapter ...)" with 20 Qs
+  const hydratedPlaceholderIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const activeBatchId = currentBatch?.id || selectedBatchId;
+    if (!activeBatchId || folderTests.length === 0) return;
+    const placeholders = folderTests.filter((t) => (t as any)._isPlaceholder && t.id && !hydratedPlaceholderIdsRef.current.has(t.id));
+    if (placeholders.length === 0) return;
+
+    let cancelled = false;
+    placeholders.forEach((p) => {
+      hydratedPlaceholderIdsRef.current.add(p.id);
+      loadFullTestOnDemand(p.id, availableTests, (currentUser as any)?.uid || null, activeBatchId, null, true)
+        .then((loaded) => {
+          if (!cancelled && loaded && Array.isArray(loaded.questions) && loaded.questions.length > 0) {
+            try {
+              secureStorage.setItem(`batch_${activeBatchId}_test_${p.id}`, JSON.stringify(loaded));
+            } catch {}
+            setHydrationTick((n) => n + 1);
+            window.dispatchEvent(new CustomEvent('tests-published-updated', { detail: { testId: p.id, batchId: activeBatchId } }));
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [folderTests, currentBatch?.id, selectedBatchId, availableTests, currentUser]);
 
   // Total tests count
   const totalFolderTestsCount = useMemo(() => {

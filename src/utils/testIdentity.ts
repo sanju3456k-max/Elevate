@@ -60,19 +60,21 @@ export function computePaperStructureSignature(questions: MathQuestion[] = []): 
  * Canonical strictly-isolated leaderboard / storage key for a test & paper revision.
  * Never derives keys from `testTitle`, eliminating identical-title collisions.
  */
-export function getStrictLeaderboardId(testId: string, paperRevision?: number): string {
+export function getStrictLeaderboardId(testId: string, paperRevision?: number, batchId?: string | null): string {
   const safeId = sanitizeTestKeySegment(testId || 'default');
+  const cleanBatch = batchId ? sanitizeTestKeySegment(String(batchId).trim()) : '';
+  const base = cleanBatch ? `${cleanBatch}__${safeId}` : safeId;
   if (typeof paperRevision === 'number' && Number.isFinite(paperRevision) && paperRevision > 1) {
-    return `${safeId}__r${Math.floor(paperRevision)}`;
+    return `${base}__r${Math.floor(paperRevision)}`;
   }
-  return safeId;
+  return base;
 }
 
 /**
  * Canonical storage key inside `userProfile.testHistories`.
  */
-export function getTestHistoryStorageKey(testId: string, paperRevision?: number): string {
-  return getStrictLeaderboardId(testId, paperRevision);
+export function getTestHistoryStorageKey(testId: string, paperRevision?: number, batchId?: string | null): string {
+  return getStrictLeaderboardId(testId, paperRevision, batchId);
 }
 
 /**
@@ -464,7 +466,8 @@ export function resolveAttemptsForTest(
     };
   }
 
-  const historyKey = getTestHistoryStorageKey(test.id, test.paperRevision);
+  const testBatchId = (test as any).batchId || null;
+  const historyKey = getTestHistoryStorageKey(test.id, test.paperRevision, testBatchId);
   const rawSafeKey = sanitizeTestKeySegment(test.id);
   const isInitialRev = !test.paperRevision || test.paperRevision <= 1;
 

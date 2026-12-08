@@ -140,14 +140,27 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
   });
 
   // Comprehensive strict resolver for test attempts (testId + paperRevision, never conflated by title)
+  const effectiveTestForHistory = useMemo(() => {
+    if (!test) return test;
+    if (test.paperRevision && test.paperRevision > 1) return test;
+    const tBatchId = (test as any).batchId || null;
+    const matched = attempts.find(
+      (a) => a && a.testId === test.id && (!tBatchId || !(a as any).batchId || (a as any).batchId === tBatchId)
+    );
+    if (matched?.paperRevision && matched.paperRevision > 1) {
+      return { ...test, paperRevision: matched.paperRevision };
+    }
+    return test;
+  }, [test, attempts]);
+
   const {
     attempts: testAttempts,
     firstAttempt: first,
     lastAttempt: last,
     recordedAttemptCount,
   } = useMemo(() => {
-    return resolveAttemptsForTest(test, attempts, userProfile);
-  }, [test, attempts, userProfile]);
+    return resolveAttemptsForTest(effectiveTestForHistory, attempts, userProfile);
+  }, [effectiveTestForHistory, attempts, userProfile]);
 
   if (!test) return null;
 
@@ -176,9 +189,10 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
     try {
       const targetId = test.id;
       const rev = test.paperRevision;
+      const bId = (test as any).batchId || null;
       const cached =
-        getSynchronousCachedLeaderboard(targetId, undefined, undefined, rev) ||
-        getLocalLeaderboardEntries(targetId, undefined, rev);
+        getSynchronousCachedLeaderboard(targetId, undefined, undefined, rev, bId) ||
+        getLocalLeaderboardEntries(targetId, undefined, rev, bId);
       let entries: any[] = [];
       if (Array.isArray(cached)) {
         entries = cached;
@@ -650,14 +664,27 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
       {!selectedReportAttempt && (typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent)}
 
       {/* Leaderboard Modal */}
-      {isLeaderboardOpen && (
-        <TestLeaderboardModal
-          isOpen={isLeaderboardOpen}
-          test={test}
-          currentUser={currentUser}
-          onClose={() => setIsLeaderboardOpen(false)}
-        />
-      )}
+      {isLeaderboardOpen && (() => {
+        const matchingAttemptRev =
+          first?.paperRevision ||
+          last?.paperRevision ||
+          attempts.find((a) => a && a.testId === test.id && (!((test as any).batchId) || (a as any).batchId === (test as any).batchId))?.paperRevision;
+        const resolvedLbPaperRev =
+          test.paperRevision && test.paperRevision > 1
+            ? test.paperRevision
+            : (matchingAttemptRev || test.paperRevision || 1);
+        return (
+          <TestLeaderboardModal
+            isOpen={isLeaderboardOpen}
+            test={{
+              ...test,
+              paperRevision: resolvedLbPaperRev,
+            }}
+            currentUser={currentUser}
+            onClose={() => setIsLeaderboardOpen(false)}
+          />
+        );
+      })()}
 
       {/* Performance Report Analysis View */}
       {selectedReportAttempt && (() => {
