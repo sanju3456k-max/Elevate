@@ -12,7 +12,12 @@ import { triggerBlobDownload, triggerSystemPrint } from '../lib/omrPrintDownload
 import { setAppThemeColor } from '../lib/appThemeColor';
 import { secureStorage } from '../lib/secureStorage';
 import { syncNativeStatusBarTheme } from '../lib/nativeHardwareBridge';
-import { computePaperStructureSignature, resolveTestPaperVersion } from '../utils/testIdentity';
+import {
+  computePaperStructureSignature,
+  resolveTestPaperVersion,
+  diffTestQuestionsForRevision,
+  type QuestionRevisionDiff,
+} from '../utils/testIdentity';
 import { 
   Save, 
   Eye, 
@@ -611,6 +616,12 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   // Save Confirmation Modal State
   const [isSaveConfirmModalOpen, setIsSaveConfirmModalOpen] = useState<boolean>(false);
   const [forceNewPaperVersion, setForceNewPaperVersion] = useState<boolean>(false);
+  const [isRevisePanelOpen, setIsRevisePanelOpen] = useState<boolean>(false);
+  const [reviseShowAllQuestions, setReviseShowAllQuestions] = useState<boolean>(false);
+  const [reviseDiffs, setReviseDiffs] = useState<QuestionRevisionDiff[]>([]);
+  const [reviseConfigs, setReviseConfigs] = useState<
+    Record<string, { graceMode: 'none' | 'all' | 'attempted'; isDropped: boolean; keepSnapshot: boolean }>
+  >({});
   const [diagramModalTarget, setDiagramModalTarget] = useState<{
     isOpen: boolean;
     targetType: 'question' | 'option' | 'explanation';
@@ -2581,13 +2592,11 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     }
   };
 
-  const handleConfirmSave = () => {
+  const handleOpenRevisePanel = () => {
     try {
       const parsed = isJsonFormat(jsonText)
         ? JSON.parse(jsonText)
         : parseTestFromText(jsonText, topic);
-      const finalTopic = (parsed.topic || topic || 'General Mathematics').trim();
-      const mins = typeof parsed.time === 'number' ? parsed.time : (typeof parsed.timeLimitMinutes === 'number' ? parsed.timeLimitMinutes : timeLimitMinutes);
       const normalizedQs = Array.isArray(parsed.questions)
         ? parsed.questions.map((q: any, idx: number) => {
             const existingStateQ = questions[idx];
@@ -2602,7 +2611,89 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       const existingTarget = editingTestId
         ? allTests.find((t) => t.id === editingTestId) || (initialTest?.id === editingTestId ? initialTest : null)
         : null;
-      const versionInfo = resolveTestPaperVersion(normalizedQs, existingTarget, forceNewPaperVersion);
+      const diffs = diffTestQuestionsForRevision(existingTarget?.questions || [], normalizedQs);
+      const initialConfigs: Record<string, { graceMode: 'none' | 'all' | 'attempted'; isDropped: boolean; keepSnapshot: boolean }> = {};
+      normalizedQs.forEach((nq: MathQuestion, idx: number) => {
+        const qId = nq.id || `q_${idx + 1}`;
+        const matchedDiff = diffs.find((d) => d.index === idx);
+        initialConfigs[qId] = {
+          graceMode: nq.graceMode || 'none',
+          isDropped: Boolean(nq.isDropped),
+          keepSnapshot: Boolean(matchedDiff?.textOrOptionsChanged && matchedDiff?.prevQuestion),
+        };
+      });
+      setReviseDiffs(diffs);
+      setReviseConfigs(initialConfigs);
+      setReviseShowAllQuestions(diffs.length === 0);
+      setIsSaveConfirmModalOpen(false);
+      setIsRevisePanelOpen(true);
+    } catch (err: any) {
+      setErrorMessage(`Could not prepare revision view: ${err.message}`);
+      setIsSaveConfirmModalOpen(false);
+    }
+  };
+
+  const handleConfirmSave = (saveMode: 'auto' | 'revise' | 'new_session' = 'auto') => {
+    try {
+      const parsed = isJsonFormat(jsonText)
+        ? JSON.parse(jsonText)
+        : parseTestFromText(jsonText, topic);
+      const finalTopic = (parsed.topic || topic || 'General Mathematics').trim();
+      const mins = typeof parsed.time === 'number' ? parsed.time : (typeof parsed.timeLimitMinutes === 'number' ? parsed.timeLimitMinutes : timeLimitMinutes);
+      const baseNormalizedQs = Array.isArray(parsed.questions)
+        ? parsed.questions.map((q: any, idx: number) => {
+            const existingStateQ = questions[idx];
+            const mergedQ =
+              existingStateQ?.paperLayout && !q.paperLayout
+                ? { ...q, paperLayout: existingStateQ.paperLayout }
+                : q;
+            return normalizeQuestion(mergedQ, idx);
+          })
+        : questions.map((q, idx) => normalizeQuestion(q, idx));
+
+      const existingTarget = editingTestId
+        ? allTests.find((t) => t.id === editingTestId) || (initialTest?.id === editingTestId ? initialTest : null)
+        : null;
+
+      const normalizedQs = baseNormalizedQs.map((q: MathQuestion, idx: number) => {
+        const qId = q.id || `q_${idx + 1}`;
+        const prevQ =
+          existingTarget?.questions?.find((pq) => pq.id && pq.id === qId) ||
+          existingTarget?.questions?.[idx];
+        if (saveMode !== 'revise') {
+          return q;
+        }
+        const cfg = reviseConfigs[qId];
+        const nextGrace = cfg?.isDropped ? 'all' : (cfg?.graceMode || q.graceMode || 'none');
+        const keepSnap = cfg?.keepSnapshot && prevQ;
+        return {
+          ...q,
+          id: prevQ?.id || qId,
+          graceMode: nextGrace,
+          isDropped: Boolean(cfg?.isDropped),
+          previousSnapshot: keepSnap
+            ? {
+                text: String(prevQ.text || prevQ.question || ''),
+                options: Array.isArray(prevQ.options) ? [...prevQ.options] : [],
+                correctAnswer: Number(prevQ.correctAnswer ?? 0),
+                explanation: prevQ.explanation || prevQ.solution || undefined,
+              }
+            : q.previousSnapshot,
+        };
+      });
+
+      const versionInfo = resolveTestPaperVersion(
+        normalizedQs,
+        existingTarget,
+        forceNewPaperVersion || saveMode === 'new_session',
+        saveMode
+      );
+      const nextRevisionNumber =
+        saveMode === 'revise'
+          ? (typeof existingTarget?.revisionNumber === 'number' ? existingTarget.revisionNumber : 1) + 1
+          : versionInfo.didBumpRevision
+            ? 1
+            : (existingTarget?.revisionNumber || 1);
 
       const testPayload: MathTest = {
         id: editingTestId || `test-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2616,6 +2707,8 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         questions: normalizedQs,
         paperSignature: versionInfo.paperSignature,
         paperRevision: versionInfo.paperRevision,
+        revisionNumber: nextRevisionNumber,
+        ...(saveMode === 'revise' ? { revisedAt: new Date().toISOString() } : {}),
         authorId: currentUser?.uid || auth.currentUser?.uid || getCachedAuthUser()?.uid || 'local-user',
         authorName: currentUser?.displayName || auth.currentUser?.displayName || getCachedAuthUser()?.displayName || 'Teacher',
         isPublic: true,
@@ -2624,18 +2717,22 @@ export const TestEditor: React.FC<TestEditorProps> = ({
       };
       saveCustomTopic(finalTopic);
       setIsSaveConfirmModalOpen(false);
+      setIsRevisePanelOpen(false);
       setForceNewPaperVersion(false);
       setEditingTestId(testPayload.id);
       onSaveTest(testPayload);
       setSaveSuccessNotice(
-        versionInfo.didBumpRevision
-          ? `Assessment "${testPayload.title}" saved as Paper v${versionInfo.paperRevision} (isolated history & leaderboard)!`
-          : `Assessment "${testPayload.title}" saved successfully!`
+        saveMode === 'revise'
+          ? `Assessment "${testPayload.title}" revised (v${versionInfo.paperRevision}.${nextRevisionNumber}) & leaderboard recomputed!`
+          : versionInfo.didBumpRevision
+            ? `Assessment "${testPayload.title}" saved as Paper v${versionInfo.paperRevision} (new session)!`
+            : `Assessment "${testPayload.title}" saved successfully!`
       );
       setTimeout(() => setSaveSuccessNotice(''), 3500);
     } catch (err: any) {
       setErrorMessage(`Save failed: ${err.message}`);
       setIsSaveConfirmModalOpen(false);
+      setIsRevisePanelOpen(false);
     }
   };
 
@@ -5002,38 +5099,198 @@ export const TestEditor: React.FC<TestEditorProps> = ({
               </div>
               <h3 className="text-base font-semibold text-slate-900 dark:text-zinc-100">Save Assessment?</h3>
               <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Are you sure you want to save "{title}"? All changes will be updated successfully.
+                {editingTestId
+                  ? `Choose whether to revise "${title}" in-place (keeps rankings & recomputes scores) or start a fresh session.`
+                  : `Are you sure you want to save "${title}"?`}
               </p>
-              {editingTestId && (
-                <label className="flex items-start gap-2.5 text-left p-3 rounded-2xl bg-[#f0f4f9] dark:bg-[#17191f] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={forceNewPaperVersion}
-                    onChange={(e) => setForceNewPaperVersion(e.target.checked)}
-                    className="mt-0.5 rounded border-0 text-[#0b57d0] focus:ring-0"
-                  />
-                  <span className="text-[11px] leading-snug text-[#1f1f1f] dark:text-[#e3e3e3]">
-                    <strong className="font-semibold block">Start New Paper Version</strong>
-                    <span className="text-[#5e5e5e] dark:text-[#9aa0a6]">
-                      Isolate new attempts, solutions & leaderboard from prior attempts (auto-enabled if questions/answers changed).
-                    </span>
-                  </span>
-                </label>
+              {editingTestId ? (
+                <div className="space-y-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenRevisePanel}
+                    className="w-full py-2.5 px-4 text-xs font-bold text-white bg-[#0b57d0] hover:bg-[#0842a0] rounded-full shadow-md cursor-pointer transition-[transform,opacity,background-color,color]"
+                  >
+                    Revise This Test (Keep Rankings & Grace)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmSave('new_session')}
+                    className="w-full py-2.5 px-4 text-xs font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-[#d3e3fd]/60 dark:bg-[#004a77]/40 hover:bg-[#d3e3fd] rounded-full cursor-pointer transition-colors"
+                  >
+                    Start New Session (Fresh Leaderboard)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSaveConfirmModalOpen(false)}
+                    className="w-full py-2 text-xs font-semibold text-[#1d283a] dark:text-zinc-300 bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] rounded-full cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSaveConfirmModalOpen(false)}
+                    className="flex-1 py-2.5 text-xs font-semibold text-[#1d283a] dark:text-zinc-300 bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] rounded-full cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmSave('auto')}
+                    className="flex-1 py-2.5 text-xs font-bold text-white bg-[#0b57d0] hover:bg-[#0842a0] rounded-full shadow-md cursor-pointer transition-[transform,opacity,background-color,color]"
+                  >
+                    Yes, Save Now
+                  </button>
+                </div>
               )}
-              <div className="flex items-center gap-2 pt-2">
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* REVISE TEST PANEL MODAL */}
+      <AnimatePresence>
+        {isRevisePanelOpen && (
+          <motion.div
+            variants={studioBackdropVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="fixed inset-0 z-[130] bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          >
+            <motion.div
+              variants={studioModalVariants}
+              className="bg-white dark:bg-[#1a1c22] border-0 rounded-[28px] max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+            >
+              <div className="p-5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
+                    Revise Published Test
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Configure grace marks, dropped questions, and original-vs-corrected Flip snapshots. Rankings will recompute automatically.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setIsSaveConfirmModalOpen(false)}
-                  className="flex-1 py-2.5 text-xs font-semibold text-[#1d283a] dark:text-zinc-300 bg-slate-100 dark:bg-[#222634] hover:bg-[#dedcd6] dark:hover:bg-[#282a39] rounded-full cursor-pointer transition-colors"
+                  onClick={() => setReviseShowAllQuestions((v) => !v)}
+                  className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 border-0 cursor-pointer shrink-0"
                 >
-                  Cancel
+                  {reviseShowAllQuestions ? `Changed Only (${reviseDiffs.length})` : `Show All (${questions.length})`}
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+                {(reviseShowAllQuestions
+                  ? questions.map((q, idx) => {
+                      const existingDiff = reviseDiffs.find((d) => d.index === idx);
+                      return existingDiff || {
+                        index: idx,
+                        questionId: q.id || `q_${idx + 1}`,
+                        prevQuestion: q,
+                        nextQuestion: q,
+                        textOrOptionsChanged: false,
+                        answerKeyChanged: false,
+                        isNewOrReplaced: false,
+                      };
+                    })
+                  : reviseDiffs
+                ).map((diff) => {
+                  const qId = diff.questionId;
+                  const cfg = reviseConfigs[qId] || { graceMode: 'none', isDropped: false, keepSnapshot: false };
+                  const qText = String(diff.nextQuestion.text || diff.nextQuestion.question || '').slice(0, 140);
+                  return (
+                    <div
+                      key={qId}
+                      className="p-3.5 rounded-2xl bg-[#f6f8fc] dark:bg-[#13151b] border border-slate-200/80 dark:border-zinc-800 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-black text-[#0b57d0] dark:text-[#a8c7fa]">
+                              Q{diff.index + 1}
+                            </span>
+                            {diff.answerKeyChanged && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                Key Updated
+                              </span>
+                            )}
+                            {diff.textOrOptionsChanged && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                Statement/Options Edited
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-zinc-300 mt-1 line-clamp-2">
+                            {qText || 'Question'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={cfg.isDropped ? 'drop' : cfg.graceMode}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setReviseConfigs((prev) => ({
+                              ...prev,
+                              [qId]: {
+                                ...cfg,
+                                isDropped: val === 'drop',
+                                graceMode: val === 'drop' ? 'all' : (val as 'none' | 'all' | 'attempted'),
+                              },
+                            }));
+                          }}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-slate-800 dark:text-zinc-100"
+                        >
+                          <option value="none">Standard Key Grading</option>
+                          <option value="all">Grace Marks to All (+Marks)</option>
+                          <option value="attempted">Grace Marks to Attempted Only</option>
+                          <option value="drop">Drop Question (Grace Prior + Hide New)</option>
+                        </select>
+
+                        {diff.prevQuestion && diff.textOrOptionsChanged && (
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={cfg.keepSnapshot}
+                              onChange={(e) =>
+                                setReviseConfigs((prev) => ({
+                                  ...prev,
+                                  [qId]: { ...cfg, keepSnapshot: e.target.checked },
+                                }))
+                              }
+                            />
+                            <span>Enable Original ↔ Corrected Flip in Solutions</span>
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {!reviseShowAllQuestions && reviseDiffs.length === 0 && (
+                  <p className="text-xs text-center text-slate-500 py-6">
+                    No question changes detected. Click &ldquo;Show All&rdquo; above if you want to grant grace marks or drop a question.
+                  </p>
+                )}
+              </div>
+
+              <div className="p-4 border-t border-slate-200 dark:border-zinc-800 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsRevisePanelOpen(false)}
+                  className="px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-zinc-800 rounded-full border-0 cursor-pointer"
+                >
+                  Back
                 </button>
                 <button
                   type="button"
-                  onClick={handleConfirmSave}
-                  className="flex-1 py-2.5 text-xs font-bold text-white bg-[#0b57d0] hover:bg-[#0842a0] rounded-full shadow-md cursor-pointer transition-[transform,opacity,background-color,color]"
+                  onClick={() => handleConfirmSave('revise')}
+                  className="flex-1 py-2.5 px-4 text-xs font-bold text-white bg-[#0b57d0] hover:bg-[#0842a0] rounded-full shadow-md border-0 cursor-pointer"
                 >
-                  Yes, Save Now
+                  Publish Revision & Recompute Leaderboard
                 </button>
               </div>
             </motion.div>

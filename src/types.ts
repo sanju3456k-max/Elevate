@@ -61,6 +61,16 @@ export interface MathQuestion {
     fixedVars: Record<string, number | string>;
     inferredArchetype?: string;
   };
+  // In-Place Test Revision & Grace Marks metadata
+  graceMode?: 'none' | 'all' | 'attempted';
+  graceMarks?: number;
+  isDropped?: boolean;
+  previousSnapshot?: {
+    text: string;
+    options: string[];
+    correctAnswer: number;
+    explanation?: string;
+  };
 }
 
 export type Question = MathQuestion;
@@ -99,6 +109,8 @@ export interface MathTest {
   ownerEmail?: string;
   paperSignature?: string;
   paperRevision?: number;
+  revisionNumber?: number;
+  revisedAt?: string;
 }
 
 export interface UserCustomNote {
@@ -297,6 +309,8 @@ export interface QuestionAnswer {
   isCorrect: boolean;
   flagged: boolean;
   timeSpentSeconds: number;
+  graceAwarded?: boolean;
+  graceMarks?: number;
 }
 
 export interface TestAttempt {
@@ -330,6 +344,8 @@ export interface TestAttempt {
   unansweredCount?: number;
   paperSignature?: string;
   paperRevision?: number;
+  revisionNumber?: number;
+  revisedAt?: string;
 }
 
 export interface OmrBubbleReading {
@@ -409,6 +425,7 @@ export interface TestLeaderboardSummary {
   currentUserRank?: number;
   currentUserEntry?: LeaderboardEntry;
   fromBucket?: boolean;
+  revisionNumber?: number;
 }
 
 export interface TopicStatRollup {

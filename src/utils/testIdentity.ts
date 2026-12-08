@@ -163,7 +163,8 @@ export function areQuestionsStructurallyEquivalent(
 export function resolveTestPaperVersion(
   nextQuestions: MathQuestion[],
   existingTest?: Pick<MathTest, 'paperSignature' | 'paperRevision' | 'questions'> | null,
-  forceBumpRevision = false
+  forceBumpRevision = false,
+  mode: 'auto' | 'revise' | 'new_session' = 'auto'
 ): { paperSignature: string; paperRevision: number; didBumpRevision: boolean } {
   const nextSignature = computePaperStructureSignature(nextQuestions);
   if (!existingTest) {
@@ -176,6 +177,16 @@ export function resolveTestPaperVersion(
       : 1;
   const prevSignature = existingTest.paperSignature || '';
 
+  // Under explicit 'revise' mode, NEVER bump paperRevision or change paperSignature
+  // so existing student attempts & leaderboards stay bound to the same paper!
+  if (mode === 'revise') {
+    return {
+      paperSignature: prevSignature || nextSignature,
+      paperRevision: prevRevision,
+      didBumpRevision: false,
+    };
+  }
+
   let signatureChanged = false;
   if (Array.isArray(existingTest.questions) && existingTest.questions.length > 0) {
     signatureChanged = !areQuestionsStructurallyEquivalent(existingTest.questions, nextQuestions);
@@ -183,7 +194,7 @@ export function resolveTestPaperVersion(
     signatureChanged = true;
   }
 
-  if (forceBumpRevision || signatureChanged) {
+  if (mode === 'new_session' || forceBumpRevision || signatureChanged) {
     return {
       paperSignature: nextSignature || prevSignature,
       paperRevision: prevRevision + 1,
@@ -195,6 +206,212 @@ export function resolveTestPaperVersion(
     paperSignature: prevSignature || nextSignature,
     paperRevision: prevRevision,
     didBumpRevision: false,
+  };
+}
+
+export interface QuestionRevisionDiff {
+  index: number;
+  questionId: string;
+  prevQuestion?: MathQuestion;
+  nextQuestion: MathQuestion;
+  textOrOptionsChanged: boolean;
+  answerKeyChanged: boolean;
+  isNewOrReplaced: boolean;
+}
+
+/**
+ * Compares previous published questions with edited questions for the Revise Test panel.
+ */
+export function diffTestQuestionsForRevision(
+  prevQuestions: MathQuestion[] = [],
+  nextQuestions: MathQuestion[] = []
+): QuestionRevisionDiff[] {
+  const diffs: QuestionRevisionDiff[] = [];
+  nextQuestions.forEach((nextQ, idx) => {
+    const prevQ =
+      prevQuestions.find((pq) => pq.id && nextQ.id && pq.id === nextQ.id) ||
+      prevQuestions[idx];
+    if (!prevQ) {
+      diffs.push({
+        index: idx,
+        questionId: nextQ.id || `q_${idx + 1}`,
+        nextQuestion: nextQ,
+        textOrOptionsChanged: true,
+        answerKeyChanged: true,
+        isNewOrReplaced: true,
+      });
+      return;
+    }
+
+    const prevText = String(prevQ.text || prevQ.question || '').trim();
+    const nextText = String(nextQ.text || nextQ.question || '').trim();
+    const prevOpts = (prevQ.options || []).map((o) => String(o || '').trim()).join('||');
+    const nextOpts = (nextQ.options || []).map((o) => String(o || '').trim()).join('||');
+    const textOrOptionsChanged = prevText !== nextText || prevOpts !== nextOpts;
+
+    const prevKey = `${Number(prevQ.correctAnswer ?? -1)}:${(prevQ.correctAnswers || []).join(',')}`;
+    const nextKey = `${Number(nextQ.correctAnswer ?? -1)}:${(nextQ.correctAnswers || []).join(',')}`;
+    const answerKeyChanged = prevKey !== nextKey;
+
+    if (textOrOptionsChanged || answerKeyChanged || nextQ.graceMode && nextQ.graceMode !== 'none' || nextQ.isDropped) {
+      diffs.push({
+        index: idx,
+        questionId: nextQ.id || prevQ.id || `q_${idx + 1}`,
+        prevQuestion: prevQ,
+        nextQuestion: nextQ,
+        textOrOptionsChanged,
+        answerKeyChanged,
+        isNewOrReplaced: false,
+      });
+    }
+  });
+  return diffs;
+}
+
+/**
+ * Deterministically re-grades a prior TestAttempt against a revised MathTest.
+ * Updates score, totalPoints, percentage, passed, wrong/unattempted indices, and per-question answers.
+ */
+export function regradeAttemptFromRevisedTest(
+  attempt: TestAttempt,
+  revisedTest: MathTest
+): TestAttempt {
+  if (!attempt || !revisedTest || !Array.isArray(revisedTest.questions)) return attempt;
+
+  const nextAnswers: Record<string, any> = { ...(attempt.answers || {}) };
+  const wrongIndices: number[] = [];
+  const unattemptedIndices: number[] = [];
+  const flaggedIndices: number[] = [];
+  const appliedGraceByQuestion: Record<string, number> = {};
+
+  let totalScore = 0;
+  let totalPoints = 0;
+  let correctCount = 0;
+  let incorrectCount = 0;
+  let unansweredCount = 0;
+
+  revisedTest.questions.forEach((q, idx) => {
+    const qId = q.id || `q_${idx + 1}`;
+    const posMarks = typeof (q as any).marks === 'number' ? Number((q as any).marks) : (typeof (q as any).positiveMarks === 'number' ? Number((q as any).positiveMarks) : 4);
+    const negMarks = typeof (q as any).negativeMarks === 'number' ? Number((q as any).negativeMarks) : 1;
+
+    const rawUserAns =
+      attempt.userAnswers?.[qId] ??
+      attempt.userAnswers?.[String(idx)] ??
+      attempt.answers?.[qId]?.selectedOption ??
+      attempt.answers?.[String(idx)]?.selectedOption;
+
+    const ansStr = rawUserAns !== undefined && rawUserAns !== null ? String(rawUserAns).trim() : '';
+    const isAttempted = ansStr !== '';
+    const prevAnsEntry = attempt.answers?.[qId] || attempt.answers?.[String(idx)];
+    const isFlagged = Boolean(prevAnsEntry?.flagged || attempt.flaggedQuestionIndices?.includes(idx));
+    if (isFlagged) flaggedIndices.push(idx);
+
+    const graceMode = q.isDropped ? 'all' : (q.graceMode || 'none');
+    const customGrace = typeof q.graceMarks === 'number' && Number.isFinite(q.graceMarks) ? q.graceMarks : posMarks;
+
+    if (q.isDropped && graceMode === 'all') {
+      // Dropped question converted to universal grace: award +customGrace without inflating denominator, or include in points
+      totalPoints += posMarks;
+      totalScore += customGrace;
+      correctCount += 1;
+      appliedGraceByQuestion[qId] = customGrace;
+      nextAnswers[qId] = {
+        ...(prevAnsEntry || {}),
+        questionId: qId,
+        selectedOption: ansStr,
+        isCorrect: true,
+        flagged: isFlagged,
+        timeSpentSeconds: prevAnsEntry?.timeSpentSeconds || 0,
+        graceAwarded: true,
+        graceMarks: customGrace,
+      };
+      return;
+    }
+
+    totalPoints += posMarks;
+
+    if (graceMode === 'all' || (graceMode === 'attempted' && isAttempted)) {
+      totalScore += customGrace;
+      correctCount += 1;
+      appliedGraceByQuestion[qId] = customGrace;
+      nextAnswers[qId] = {
+        ...(prevAnsEntry || {}),
+        questionId: qId,
+        selectedOption: ansStr,
+        isCorrect: true,
+        flagged: isFlagged,
+        timeSpentSeconds: prevAnsEntry?.timeSpentSeconds || 0,
+        graceAwarded: true,
+        graceMarks: customGrace,
+      };
+      return;
+    }
+
+    if (!isAttempted) {
+      unansweredCount += 1;
+      unattemptedIndices.push(idx);
+      nextAnswers[qId] = {
+        ...(prevAnsEntry || {}),
+        questionId: qId,
+        selectedOption: '',
+        isCorrect: false,
+        flagged: isFlagged,
+        timeSpentSeconds: prevAnsEntry?.timeSpentSeconds || 0,
+        graceAwarded: false,
+        graceMarks: 0,
+      };
+      return;
+    }
+
+    const ansNum = Number(ansStr);
+    const letterIdx = ['A', 'B', 'C', 'D'].indexOf(ansStr.toUpperCase());
+    const chosenIdx = Number.isFinite(ansNum) && ansStr !== '' ? ansNum : letterIdx;
+
+    const validAnswers = Array.isArray(q.correctAnswers) && q.correctAnswers.length > 0
+      ? q.correctAnswers
+      : [Number(q.correctAnswer ?? 0)];
+    const isRight = validAnswers.includes(chosenIdx) || String(q.correctAnswer) === ansStr;
+
+    if (isRight) {
+      totalScore += posMarks;
+      correctCount += 1;
+    } else {
+      totalScore -= negMarks;
+      incorrectCount += 1;
+      wrongIndices.push(idx);
+    }
+
+    nextAnswers[qId] = {
+      ...(prevAnsEntry || {}),
+      questionId: qId,
+      selectedOption: ansStr,
+      isCorrect: isRight,
+      flagged: isFlagged,
+      timeSpentSeconds: prevAnsEntry?.timeSpentSeconds || 0,
+      graceAwarded: false,
+      graceMarks: 0,
+    };
+  });
+
+  const percentage = totalPoints > 0 ? Math.max(0, Math.round((totalScore / totalPoints) * 100)) : 0;
+  const passingPct = typeof revisedTest.passingScorePercentage === 'number' ? revisedTest.passingScorePercentage : 40;
+
+  return {
+    ...attempt,
+    score: totalScore,
+    totalPoints,
+    percentage,
+    passed: percentage >= passingPct,
+    correctCount,
+    incorrectCount,
+    unansweredCount,
+    wrongQuestionIndices: wrongIndices,
+    unattemptedQuestionIndices: unattemptedIndices,
+    flaggedQuestionIndices: flaggedIndices,
+    answers: nextAnswers,
+    revisionNumber: revisedTest.revisionNumber || attempt.revisionNumber || 1,
+    appliedGraceByQuestion,
   };
 }
 

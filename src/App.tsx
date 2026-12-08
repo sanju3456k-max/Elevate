@@ -39,7 +39,9 @@ import { checkPlatformAccess, isLocalhostBrowser } from './lib/platformSecurityG
 import {
   computePaperStructureSignature,
   doesAttemptBelongToTestPaper,
+  getStrictLeaderboardId,
   getTestHistoryStorageKey,
+  regradeAttemptFromRevisedTest,
   resolveTestPaperVersion,
 } from './utils/testIdentity';
 import { syncHub } from './lib/syncEngine';
@@ -2694,6 +2696,37 @@ export default function App() {
     });
 
     setEditingTest(validatedTest);
+    // If this save is an in-place revision, recompute edge leaderboard & local attempts
+    const isInPlaceRevision =
+      Boolean(existingTest) &&
+      (validatedTest.revisionNumber || 1) > (existingTest?.revisionNumber || 1) &&
+      (validatedTest.paperRevision || 1) === (existingTest?.paperRevision || 1);
+    if (isInPlaceRevision) {
+      import('./lib/cloudflareApiClient').then(({ cfRegradeLeaderboard }) => {
+        const canonicalId = getStrictLeaderboardId(validatedTest.id, validatedTest.paperRevision);
+        cfRegradeLeaderboard(
+          canonicalId,
+          validatedTest.questions,
+          validatedTest.revisionNumber || 1,
+          validatedTest.workspaceId
+        ).catch(() => {});
+      }).catch(() => {});
+      setAttempts((prevAttempts) => {
+        let changed = false;
+        const nextAttempts = prevAttempts.map((att) => {
+          if (doesAttemptBelongToTestPaper(att, validatedTest)) {
+            changed = true;
+            return regradeAttemptFromRevisedTest(att, validatedTest);
+          }
+          return att;
+        });
+        if (!changed) return prevAttempts;
+        lastSavedAttemptsRef.current = nextAttempts;
+        setTimeout(() => saveScopedAttempts(targetUid, nextAttempts), 0);
+        return nextAttempts;
+      });
+    }
+
     // Direct real-time write to Firebase for authenticated users
     if (isAuthenticUser) {
       saveTestToFirestore(validatedTest, targetUid).catch(console.warn);

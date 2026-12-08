@@ -46,6 +46,7 @@ export interface PublicLeaderboardSummary {
   entries: PublicLeaderboardEntry[];
   totalParticipants: number;
   updatedAt: string;
+  revisionNumber?: number;
 }
 
 function safeParseJson<T>(raw: unknown): T | undefined {
@@ -368,6 +369,7 @@ export class TestLeaderboardDO extends DurableObject<Env> {
       entries,
       totalParticipants: this.getTotalCount(),
       updatedAt: this.getMeta("updatedAt") || new Date().toISOString(),
+      revisionNumber: Number(this.getMeta("revisionNumber") || 1) || 1,
     };
   }
 
@@ -478,6 +480,111 @@ export class TestLeaderboardDO extends DurableObject<Env> {
     }
     return {
       deletedCount: cursor.rowsWritten,
+      totalParticipants: this.getTotalCount(),
+    };
+  }
+
+  async regradeEntries(
+    questions: Array<{
+      id?: string;
+      correctAnswer?: number;
+      correctAnswers?: number[];
+      marks?: number;
+      positiveMarks?: number;
+      negativeMarks?: number;
+      graceMode?: "none" | "all" | "attempted";
+      graceMarks?: number;
+      isDropped?: boolean;
+    }>,
+    revisionNumber = 1
+  ): Promise<{ regradedCount: number; revisionNumber: number; totalParticipants: number }> {
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return { regradedCount: 0, revisionNumber, totalParticipants: this.getTotalCount() };
+    }
+
+    const rows = this.sql
+      .exec<{ user_id: string; user_answers_json: string | null }>(
+        `SELECT user_id, user_answers_json FROM leaderboard_entries`
+      )
+      .toArray();
+
+    let regradedCount = 0;
+    for (const row of rows) {
+      const userAnswers = safeParseJson<Record<string, unknown>>(row.user_answers_json) || {};
+      let totalScore = 0;
+      let totalPoints = 0;
+      const wrongIndices: number[] = [];
+      const unattemptedIndices: number[] = [];
+
+      questions.forEach((q, idx) => {
+        const qId = q.id || `q_${idx + 1}`;
+        const posMarks =
+          typeof q.marks === "number"
+            ? Number(q.marks)
+            : typeof q.positiveMarks === "number"
+              ? Number(q.positiveMarks)
+              : 4;
+        const negMarks = typeof q.negativeMarks === "number" ? Number(q.negativeMarks) : 1;
+
+        const rawAns = userAnswers[qId] ?? userAnswers[String(idx)];
+        const ansStr = rawAns !== undefined && rawAns !== null ? String(rawAns).trim() : "";
+        const isAttempted = ansStr !== "";
+
+        const graceMode = q.isDropped ? "all" : q.graceMode || "none";
+        const customGrace =
+          typeof q.graceMarks === "number" && Number.isFinite(q.graceMarks) ? q.graceMarks : posMarks;
+
+        totalPoints += posMarks;
+
+        if (graceMode === "all" || (graceMode === "attempted" && isAttempted)) {
+          totalScore += customGrace;
+          return;
+        }
+
+        if (!isAttempted) {
+          unattemptedIndices.push(idx);
+          return;
+        }
+
+        const ansNum = Number(ansStr);
+        const letterIdx = ["A", "B", "C", "D"].indexOf(ansStr.toUpperCase());
+        const chosenIdx = Number.isFinite(ansNum) && ansStr !== "" ? ansNum : letterIdx;
+        const validAnswers =
+          Array.isArray(q.correctAnswers) && q.correctAnswers.length > 0
+            ? q.correctAnswers
+            : [Number(q.correctAnswer ?? 0)];
+        const isRight = validAnswers.includes(chosenIdx) || String(q.correctAnswer) === ansStr;
+
+        if (isRight) {
+          totalScore += posMarks;
+        } else {
+          totalScore -= negMarks;
+          wrongIndices.push(idx);
+        }
+      });
+
+      const pct = totalPoints > 0 ? Math.max(0, Math.round((totalScore / totalPoints) * 100)) : 0;
+      this.sql.exec(
+        `UPDATE leaderboard_entries
+         SET score = ?, total_points = ?, percentage = ?, wrong_indices_json = ?, unattempted_indices_json = ?
+         WHERE user_id = ?`,
+        totalScore,
+        totalPoints,
+        pct,
+        wrongIndices.length > 0 ? JSON.stringify(wrongIndices) : null,
+        unattemptedIndices.length > 0 ? JSON.stringify(unattemptedIndices) : null,
+        row.user_id
+      );
+      regradedCount += 1;
+    }
+
+    const cleanRev = Math.max(1, Math.floor(Number(revisionNumber) || 1));
+    this.setMeta("revisionNumber", String(cleanRev));
+    this.setMeta("updatedAt", new Date().toISOString());
+
+    return {
+      regradedCount,
+      revisionNumber: cleanRev,
       totalParticipants: this.getTotalCount(),
     };
   }

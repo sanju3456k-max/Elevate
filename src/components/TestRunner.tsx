@@ -89,10 +89,10 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
   // Resilient Question Catalog State: Ensures questions are NEVER 0 or blank
   const [activeQuestions, setActiveQuestions] = useState<MathQuestion[]>(() => {
     if (test.questions && Array.isArray(test.questions) && test.questions.length > 0) {
-      return normalizeQuestions(test.questions).map(interpolateQuestionWithFixedVars);
+      return normalizeQuestions(test.questions).filter((q) => !q.isDropped).map(interpolateQuestionWithFixedVars);
     }
     const count = test.questionCount || 10;
-    return hydrateQuestionsForTest(test, count).map(interpolateQuestionWithFixedVars);
+    return hydrateQuestionsForTest(test, count).filter((q) => !q.isDropped).map(interpolateQuestionWithFixedVars);
   });
 
   useEffect(() => {
@@ -101,11 +101,11 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
 
   useEffect(() => {
     if (test.questions && Array.isArray(test.questions) && test.questions.length > 0) {
-      setActiveQuestions(normalizeQuestions(test.questions).map(interpolateQuestionWithFixedVars));
+      setActiveQuestions(normalizeQuestions(test.questions).filter((q) => !q.isDropped).map(interpolateQuestionWithFixedVars));
     } else if (test.id) {
       loadFullTestOnDemand(test.id, undefined, currentUser?.uid, (test as any).batchId).then((full) => {
         if (full && Array.isArray(full.questions) && full.questions.length > 0) {
-          setActiveQuestions(normalizeQuestions(full.questions).map(interpolateQuestionWithFixedVars));
+          setActiveQuestions(normalizeQuestions(full.questions).filter((q) => !q.isDropped).map(interpolateQuestionWithFixedVars));
         }
       });
     }
@@ -744,6 +744,7 @@ export const TestRunner: React.FC<TestRunnerProps> = ({
         attemptMode: 'online',
         completedAt: new Date().toISOString(),
         createdAt: new Date().toISOString(),
+        revisionNumber: test.revisionNumber || 1,
         wrongQuestionIndices,
         unattemptedQuestionIndices,
         flaggedQuestionIndices,

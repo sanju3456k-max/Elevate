@@ -120,6 +120,33 @@ export async function cfSubmitLeaderboardEntry(
   return res.ok ? res.data || { ok: true } : null;
 }
 
+export async function cfRegradeLeaderboard(
+  canonicalId: string,
+  questions: Array<{
+    id?: string;
+    correctAnswer?: number;
+    correctAnswers?: number[];
+    marks?: number;
+    positiveMarks?: number;
+    negativeMarks?: number;
+    graceMode?: 'none' | 'all' | 'attempted';
+    graceMarks?: number;
+    isDropped?: boolean;
+  }>,
+  revisionNumber = 1,
+  workspaceId?: string
+): Promise<{ ok: boolean; regradedCount?: number; revisionNumber?: number } | null> {
+  const res = await cfRequest<{ ok: boolean; regradedCount?: number; revisionNumber?: number }>(
+    `/api/leaderboards/${encodeURIComponent(canonicalId)}/regrade`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ questions, revisionNumber, workspaceId }),
+    },
+    { includeAuthIfAvailable: true }
+  );
+  return res.ok ? res.data || { ok: true } : null;
+}
+
 export async function cfFetchAdminCohort(
   canonicalId: string,
   options: { includeGuests?: boolean; batchId?: string; workspaceId?: string } = {}

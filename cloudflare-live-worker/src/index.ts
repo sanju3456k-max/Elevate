@@ -1949,6 +1949,55 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       return jsonResponse({ ok: true, canonicalId, ...result }, 200, corsHeaders);
     }
 
+    const regradeMatch = pathname.match(/^\/api\/leaderboards\/([^/]+)\/regrade$/);
+    if (regradeMatch && request.method === "POST") {
+      const auth = await authenticateRequest();
+      if (!auth) {
+        return jsonResponse({ error: "Authentication required." }, 401, corsHeaders);
+      }
+      const body = (await request.json().catch(() => null)) as {
+        workspaceId?: string;
+        revisionNumber?: number;
+        questions?: Array<{
+          id?: string;
+          correctAnswer?: number;
+          correctAnswers?: number[];
+          marks?: number;
+          positiveMarks?: number;
+          negativeMarks?: number;
+          graceMode?: "none" | "all" | "attempted";
+          graceMarks?: number;
+          isDropped?: boolean;
+        }>;
+      } | null;
+
+      const allowed = await isAuthorizedWorkspaceAdmin({
+        user: auth.user,
+        role: auth.role,
+        token: auth.token,
+        projectId,
+        workspaceId: body?.workspaceId,
+        db: env.ELEVATE_DB,
+      });
+      if (!allowed) {
+        return jsonResponse({ error: "Admin or workspace instructor authorization required." }, 403, corsHeaders);
+      }
+
+      const canonicalId = decodeURIComponent(regradeMatch[1]).trim().slice(0, 180);
+      const questions = Array.isArray(body?.questions) ? body.questions : [];
+      const revisionNumber = Number(body?.revisionNumber || 1) || 1;
+      const lbStub = env.TEST_LEADERBOARD.get(env.TEST_LEADERBOARD.idFromName(canonicalId));
+      const result = await lbStub.regradeEntries(questions, revisionNumber);
+
+      const cache = (caches as unknown as { default: Cache }).default;
+      await Promise.all([
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=100`, { method: "GET" })),
+        cache.delete(new Request(`${url.origin}/api/leaderboards/${encodeURIComponent(canonicalId)}?limit=250`, { method: "GET" })),
+      ]).catch(() => {});
+
+      return jsonResponse({ ok: true, canonicalId, ...result }, 200, corsHeaders);
+    }
+
     const adminCohortMatch = pathname.match(/^\/api\/admin\/cohort\/([^/]+)$/);
     if (adminCohortMatch && request.method === "GET") {
       const auth = await authenticateRequest();

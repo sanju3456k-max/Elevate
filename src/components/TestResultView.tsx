@@ -193,6 +193,7 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [isSplitView, setIsSplitView] = useState<boolean>(false);
   const [isWindowObscured, setIsWindowObscured] = useState<boolean>(false);
+  const [showOriginalSnapshotMap, setShowOriginalSnapshotMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const cleanupFocus = initFocusLossProtector((obscured) => {
@@ -954,20 +955,48 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
   const attemptedCount = correctCount + incorrectCount;
 
   const rawCurrentQ = testQuestions[reviewIndex] || testQuestions[0] || null;
+  const rawQId = rawCurrentQ?.id || `q-${reviewIndex}`;
+  const isShowingOriginal = Boolean(rawCurrentQ?.previousSnapshot && showOriginalSnapshotMap[rawQId]);
   const currentQ = useMemo(() => {
-    return rawCurrentQ ? interpolateQuestionWithFixedVars(rawCurrentQ) : null;
-  }, [rawCurrentQ]);
+    if (!rawCurrentQ) return null;
+    const baseQ = interpolateQuestionWithFixedVars(rawCurrentQ);
+    if (isShowingOriginal && rawCurrentQ.previousSnapshot) {
+      return {
+        ...baseQ,
+        text: rawCurrentQ.previousSnapshot.text,
+        question: rawCurrentQ.previousSnapshot.text,
+        options: rawCurrentQ.previousSnapshot.options,
+        correctAnswer: rawCurrentQ.previousSnapshot.correctAnswer,
+        explanation: rawCurrentQ.previousSnapshot.explanation ?? baseQ.explanation,
+        solution: rawCurrentQ.previousSnapshot.explanation ?? baseQ.solution,
+      };
+    }
+    return baseQ;
+  }, [rawCurrentQ, isShowingOriginal]);
   const qId = currentQ?.id || `q-${reviewIndex}`;
   const currentUserAns = currentQ 
     ? (safeAnswers[qId] || (currentQ.id ? safeAnswers[currentQ.id] : null) || safeAnswers[`q-${reviewIndex}`] || Object.values(safeAnswers)[reviewIndex]) 
     : null;
-  const isCurrentCorrect = currentUserAns ? (
+  const isCurrentAttempted = !!currentUserAns?.selectedOption;
+  const isCurrentGraceAwarded = Boolean(
+    currentQ && (
+      currentUserAns?.graceAwarded ||
+      currentQ.isDropped ||
+      currentQ.graceMode === 'all' ||
+      (currentQ.graceMode === 'attempted' && isCurrentAttempted)
+    )
+  );
+  const currentGraceMarks = typeof currentUserAns?.graceMarks === 'number'
+    ? currentUserAns.graceMarks
+    : typeof currentQ?.graceMarks === 'number'
+      ? currentQ.graceMarks
+      : (currentQ?.points || 4);
+  const isCurrentCorrect = isCurrentGraceAwarded || (currentUserAns ? (
     currentUserAns.isCorrect || 
     (isMcqQuestion(currentQ) && currentQ.options 
       ? currentQ.options.some((opt, idx) => checkIsOptionSelected(opt, idx, currentUserAns.selectedOption) && checkIsOptionCorrect(opt, idx, currentQ))
       : checkIsOptionCorrect(currentUserAns.selectedOption, -1, currentQ))
-  ) : false;
-  const isCurrentAttempted = !!currentUserAns?.selectedOption;
+  ) : false);
   const isCurrentMarked = !!(flaggedMap[qId] ?? currentUserAns?.flagged);
 
   // Next incorrect question shortcut
@@ -1516,7 +1545,23 @@ export const TestResultView: React.FC<TestResultViewProps> = ({
                       <span>Time: {formatDuration(currentUserAns?.timeSpentSeconds || 0)}</span>
                     </div>
 
-                    <div>
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                      {rawCurrentQ?.previousSnapshot && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowOriginalSnapshotMap((prev) => ({ ...prev, [rawQId]: !prev[rawQId] }))
+                          }
+                          className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-[#edf2f9] dark:bg-[#26282e] text-[#0b57d0] dark:text-[#a8c7fa] border-0 cursor-pointer transition hover:opacity-85"
+                        >
+                          {isShowingOriginal ? 'Show Corrected' : 'Flip: Original Q'}
+                        </button>
+                      )}
+                      {isCurrentGraceAwarded && (
+                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                          +Grace (+{currentGraceMarks})
+                        </span>
+                      )}
                       {isCurrentAttempted ? (
                         isCurrentCorrect ? (
                           <span className="flex items-center gap-1 text-[11px] font-bold text-[#0b57d0] dark:text-[#a8c7fa] bg-transparent px-2.5 py-0.5 rounded-[28px] border-0">
