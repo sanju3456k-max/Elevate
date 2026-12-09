@@ -1025,7 +1025,7 @@ export const ElevateAiPage: React.FC<ElevateAiPageProps> = ({
       <div className="min-h-[50px] border-b border-slate-100 dark:border-zinc-800/80 bg-white dark:bg-[#0b0c10] px-3 sm:px-6 py-1.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className="font-heading text-[15px] sm:text-base font-medium tracking-[0.02em] text-slate-900 dark:text-white select-none"
+            className="font-heading text-[15px] sm:text-base font-normal tracking-[0.02em] text-slate-900 dark:text-white select-none"
             title={`${workspaceName} · ${isDigestWarm ? 'Digest Warm' : 'Idle'}`}
           >
             ElevateAi

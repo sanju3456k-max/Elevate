@@ -362,7 +362,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   />
                 </div>
                 <div className="flex flex-col justify-center min-w-0">
-                  <span className="font-heading font-semibold text-base sm:text-lg text-[#0b57d0] dark:text-[#a8c7fa] tracking-wide leading-tight truncate">
+                  <span className="font-heading font-medium text-base sm:text-lg text-[#0b57d0] dark:text-[#a8c7fa] tracking-wide leading-tight truncate">
                     {APP_BRAND.name}
                   </span>
                   {activeInstituteName && !APP_BRAND.isWhiteLabel && activeInstituteName !== 'Elevate Primary Institute (Sanju)' && activeInstituteName !== 'Elevate' && (

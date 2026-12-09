@@ -956,7 +956,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       {latestLectureBatchTitle}
                     </span>
                   )}
-                  <h3 className="font-heading text-sm sm:text-base font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug line-clamp-2">
+                  <h3 className="font-heading text-sm sm:text-base font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug line-clamp-2">
                     {latestLecture.title}
                   </h3>
                 </div>
@@ -979,7 +979,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       {latestTest.topic}
                     </span>
                   )}
-                  <h3 className="web-scalable-card-title font-heading text-[16px] sm:text-[17px] font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
+                  <h3 className="web-scalable-card-title font-heading text-[16px] sm:text-[17px] font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
                     {latestTest.title}
                   </h3>
                 </div>
@@ -1027,7 +1027,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           <div id="coaching-batches-section" className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-heading text-base sm:text-lg font-medium tracking-[0.01em] text-[var(--md-sys-color-on-surface)] flex items-center space-x-2">
+                <h2 className="font-heading text-base sm:text-lg font-normal tracking-[0.01em] text-[var(--md-sys-color-on-surface)] flex items-center space-x-2">
                   <BookOpen className="w-4 h-4 text-[var(--md-sys-color-primary)]" />
                   <span>{activeView === 'my-batches' ? 'My Enrolled Batches' : 'Course Batches'}</span>
                 </h2>

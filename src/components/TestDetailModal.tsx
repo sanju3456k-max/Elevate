@@ -455,18 +455,22 @@ export const TestDetailModal: React.FC<TestDetailModalProps> = ({
               >
                 <ChevronLeft className="w-6 h-6 stroke-[2.2]" />
               </button>
-              <div className="min-w-0">
-                {isRemedial && (
-                  <span className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400 block truncate">
-                    Personalized Test
-                  </span>
+              <div className="min-w-0 space-y-1">
+                {(isRemedial || (test as any).batchTitle) && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {(test as any).batchTitle && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-semibold tracking-wide bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 max-w-full truncate">
+                        {(test as any).batchTitle}
+                      </span>
+                    )}
+                    {isRemedial && (
+                      <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-orange-600 dark:text-orange-400 truncate">
+                        Personalized Test
+                      </span>
+                    )}
+                  </div>
                 )}
-                {(test as any).batchTitle && (
-                  <span className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block truncate">
-                    Batch: {(test as any).batchTitle}
-                  </span>
-                )}
-                <h2 className="font-bold text-base sm:text-xl text-[#1f1f1f] dark:text-[#e3e3e3] tracking-tight truncate">
+                <h2 className="font-heading font-normal text-base sm:text-xl text-[#1f1f1f] dark:text-[#e3e3e3] tracking-[0.008em] leading-snug break-words line-clamp-2">
                   {test.title}
                 </h2>
               </div>

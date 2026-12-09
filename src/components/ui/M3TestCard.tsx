@@ -137,7 +137,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
             <h3
               className={
                 titleClassName ||
-                'web-scalable-card-title font-heading text-[17px] sm:text-[17px] font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words'
+                'web-scalable-card-title font-heading text-[17px] sm:text-[17px] font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words'
               }
             >
               {test.title}
@@ -148,7 +148,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
             <h3
               className={
                 titleClassName ||
-                'web-scalable-card-title font-heading text-[17px] sm:text-[17px] font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words min-w-0'
+                'web-scalable-card-title font-heading text-[17px] sm:text-[17px] font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words min-w-0'
               }
             >
               {test.title}

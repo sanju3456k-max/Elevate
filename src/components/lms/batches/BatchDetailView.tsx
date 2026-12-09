@@ -1995,7 +1995,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h4 className="text-sm sm:text-[14.5px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition break-words leading-snug">
+                        <h4 className="font-heading text-[15.5px] sm:text-base font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition break-words leading-snug">
                           {fld.title}
                         </h4>
                         <p className="text-[11.5px] sm:text-xs text-slate-700 dark:text-zinc-300 font-medium tabular-nums truncate mt-0.5">
@@ -2185,7 +2185,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
 
                         {/* Lecture Meta & Title */}
                         <div className="min-w-0 flex-1 py-0.5">
-                          <h4 className="text-sm sm:text-[14.5px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition break-words leading-snug">
+                          <h4 className="font-heading text-[15.5px] sm:text-base font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition break-words leading-snug">
                             {lec.title}
                           </h4>
                           {lec.description && (
@@ -2355,7 +2355,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                                 {noteIsImage ? <ImageIcon className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <h4 className="text-sm sm:text-[14.5px] font-semibold text-slate-800 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors break-words leading-snug">
+                                <h4 className="font-heading text-[15.5px] sm:text-base font-normal tracking-[0.008em] text-slate-800 dark:text-slate-100 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors break-words leading-snug">
                                   {stripFileExtension(note.title || 'Untitled Note')}
                                 </h4>
                                 <div className="flex items-center gap-1.5 mt-0.5">
@@ -2487,7 +2487,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
                       variant="flat"
                       showPartitionLine={!isNativeAndroidApp}
                       isMaster={isMaster && !!selectedChapterId}
-                      titleClassName="text-sm sm:text-[14.5px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words"
+                      titleClassName="font-heading text-[15.5px] sm:text-base font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words"
                       onDelete={() => {
                         const targetBatchId = currentBatch?.id || selectedBatchId;
                         deleteBatchTest(targetBatchId, t.id, t.title);
@@ -2769,7 +2769,7 @@ export const BatchDetailView: React.FC<BatchDetailViewProps> = ({
 
           <div className="px-3.5 sm:px-6 lg:px-0">
             <div className="bg-[var(--md-sys-color-surface-container)] rounded-2xl sm:rounded-3xl p-4 sm:p-5 space-y-2 shadow-xs">
-              <h1 className="text-base sm:text-lg font-bold text-[#1f1f1f] dark:text-[#e3e3e3] leading-snug">
+              <h1 className="font-heading text-[17px] sm:text-xl font-normal tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] leading-snug break-words">
                 {activeLecture.title}
               </h1>
               <p className="text-xs text-slate-700 dark:text-zinc-300 font-medium leading-relaxed">
