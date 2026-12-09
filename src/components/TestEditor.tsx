@@ -17,6 +17,8 @@ import {
   computePaperStructureSignature,
   resolveTestPaperVersion,
   diffTestQuestionsForRevision,
+  getBatchScopedTestId,
+  getSourceTestId,
   type QuestionRevisionDiff,
 } from '../utils/testIdentity';
 import { 
@@ -637,6 +639,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
   const lmsCtx = useApp();
   const linkedPublishedBatches = useMemo(() => {
     if (!editingTestId) return [] as Array<{ id: string; title: string }>;
+    const sourceId = getSourceTestId(initialTest || { id: editingTestId });
     const batchMap = new Map<string, string>();
     const allBatches = [...(lmsCtx?.batches || [])];
     try {
@@ -652,14 +655,32 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     } catch {}
     const titleById = new Map<string, string>(allBatches.map((b) => [b.id, b.title || b.id]));
 
+    const matchesTest = (bt: any) => {
+      if (!bt || !bt.batchId) return false;
+      const bId = String(bt.batchId);
+      const scopedId = getBatchScopedTestId(bId, sourceId);
+      return (
+        bt.originalTestId === sourceId ||
+        bt.testId === sourceId ||
+        bt.id === sourceId ||
+        bt.testId === scopedId ||
+        bt.id === scopedId ||
+        bt.testId === editingTestId ||
+        bt.id === editingTestId
+      );
+    };
+
     (lmsCtx?.batchTests || []).forEach((bt: any) => {
-      if (bt && (bt.testId === editingTestId || bt.id === editingTestId) && bt.batchId) {
+      if (matchesTest(bt)) {
         batchMap.set(String(bt.batchId), titleById.get(String(bt.batchId)) || String(bt.batchId));
       }
     });
     (lmsCtx?.chapters || []).forEach((ch: any) => {
-      if (ch?.batchId && Array.isArray(ch.testIds) && ch.testIds.includes(editingTestId)) {
-        batchMap.set(String(ch.batchId), titleById.get(String(ch.batchId)) || String(ch.batchId));
+      if (ch?.batchId && Array.isArray(ch.testIds)) {
+        const scopedId = getBatchScopedTestId(String(ch.batchId), sourceId);
+        if (ch.testIds.includes(sourceId) || ch.testIds.includes(scopedId) || ch.testIds.includes(editingTestId)) {
+          batchMap.set(String(ch.batchId), titleById.get(String(ch.batchId)) || String(ch.batchId));
+        }
       }
     });
     try {
@@ -668,7 +689,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
         const parsedBt = JSON.parse(rawBt);
         if (Array.isArray(parsedBt)) {
           parsedBt.forEach((bt: any) => {
-            if (bt && (bt.testId === editingTestId || bt.id === editingTestId) && bt.batchId) {
+            if (matchesTest(bt)) {
               batchMap.set(String(bt.batchId), titleById.get(String(bt.batchId)) || String(bt.batchId));
             }
           });
@@ -677,7 +698,7 @@ export const TestEditor: React.FC<TestEditorProps> = ({
     } catch {}
 
     return Array.from(batchMap.entries()).map(([id, title]) => ({ id, title }));
-  }, [editingTestId, lmsCtx?.batches, lmsCtx?.batchTests, lmsCtx?.chapters]);
+  }, [editingTestId, initialTest, lmsCtx?.batches, lmsCtx?.batchTests, lmsCtx?.chapters]);
   const [diagramModalTarget, setDiagramModalTarget] = useState<{
     isOpen: boolean;
     targetType: 'question' | 'option' | 'explanation';

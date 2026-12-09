@@ -4256,10 +4256,19 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                   const isPublishedInBatch = !!linkedBatchTest;
                   const targetFolder = linkedBatchTest?.chapterId
                     ? currentBatchChapters.find((c) => c.id === linkedBatchTest.chapterId)
-                    : currentBatchChapters.find((c) => c.testIds?.includes(test.id));
+                    : currentBatchChapters.find((c) =>
+                        c.testIds?.includes(test.id) ||
+                        (linkedBatchTest?.testId ? c.testIds?.includes(linkedBatchTest.testId) : false)
+                      );
                   const selectedTargetFolder = currentBatchChapters.find((c) => c.id === selectedPublishChapterId);
-                  const testCohortList = cloudCohortAttemptsMap[test.id] || [];
-                  const localAttemptsCount = attempts.filter((a) => a.testId === test.id || a.testTitle === test.title).length;
+                  const testCohortList = cloudCohortAttemptsMap[test.id] || (linkedBatchTest?.testId ? cloudCohortAttemptsMap[linkedBatchTest.testId] : undefined) || [];
+                  const localAttemptsCount = attempts.filter(
+                    (a) =>
+                      a.testId === test.id ||
+                      (linkedBatchTest?.testId && a.testId === linkedBatchTest.testId) ||
+                      (a as any).originalTestId === test.id ||
+                      a.testTitle === test.title
+                  ).length;
                   const testMetadataAttempts = (test as any).totalAttempts || (test as any).attemptCount || ((test.id === 'test_batch_mock_01' || test.id === 'test_explorer_mock_01') ? 4000 : 0);
                   const attemptsCount = Math.max(localAttemptsCount, testCohortList.length, testMetadataAttempts);
 

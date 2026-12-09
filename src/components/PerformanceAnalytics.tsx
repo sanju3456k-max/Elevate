@@ -370,7 +370,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
       const testAttemptsMap = new Map<string, TestAttempt[]>();
       attempts.forEach((att) => {
         localTime += att.timeSpentSeconds || 0; // Cumulative practice duration across all attempts is preserved
-        const canonicalKey = getTestHistoryStorageKey(att.testId || 'unknown', att.paperRevision);
+        const canonicalKey = getTestHistoryStorageKey(att.testId || 'unknown', att.paperRevision, (att as any).batchId || null);
         let list = testAttemptsMap.get(canonicalKey);
         if (!list) {
           list = [];
@@ -557,7 +557,7 @@ export const PerformanceAnalytics: React.FC<PerformanceAnalyticsProps> = ({
     }>();
 
     attempts.forEach((att) => {
-      const canonicalKey = getTestHistoryStorageKey(att.testId || 'unknown', att.paperRevision);
+      const canonicalKey = getTestHistoryStorageKey(att.testId || 'unknown', att.paperRevision, (att as any).batchId || null);
       let group = groupMap.get(canonicalKey);
       if (!group) {
         const foundTest =

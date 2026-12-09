@@ -39,6 +39,8 @@ import { checkPlatformAccess, isLocalhostBrowser } from './lib/platformSecurityG
 import {
   computePaperStructureSignature,
   doesAttemptBelongToTestPaper,
+  getBatchScopedTestId,
+  getSourceTestId,
   getStrictLeaderboardId,
   getTestHistoryStorageKey,
   regradeAttemptFromRevisedTest,
@@ -2733,7 +2735,8 @@ export default function App() {
     }
 
     // Collect all batches where this test is linked so revisions & new sessions fan out to every batch
-    const linkedBatchRecords: Array<{ batchId: string; card?: any }> = [];
+    const sourceTestId = getSourceTestId(validatedTest);
+    const linkedBatchRecords: Array<{ batchId: string; instanceId: string; card?: any }> = [];
     const explicitBatchSet = new Set<string>(
       Array.isArray(saveOptions?.targetBatchIds) ? saveOptions!.targetBatchIds.filter(Boolean) : []
     );
@@ -2742,11 +2745,22 @@ export default function App() {
       const parsedBt = rawBt ? JSON.parse(rawBt) : [];
       if (Array.isArray(parsedBt)) {
         parsedBt.forEach((bt: any) => {
-          if (bt && (bt.testId === validatedTest.id || bt.id === validatedTest.id) && bt.batchId) {
-            const bId = String(bt.batchId);
+          if (!bt || !bt.batchId) return;
+          const bId = String(bt.batchId);
+          const scopedId = getBatchScopedTestId(bId, sourceTestId);
+          const matchesBt =
+            bt.originalTestId === sourceTestId ||
+            bt.testId === sourceTestId ||
+            bt.id === sourceTestId ||
+            bt.testId === scopedId ||
+            bt.id === scopedId ||
+            bt.testId === validatedTest.id ||
+            bt.id === validatedTest.id;
+          if (matchesBt) {
             if (explicitBatchSet.size === 0 || explicitBatchSet.has(bId)) {
               if (!linkedBatchRecords.some((r) => r.batchId === bId)) {
-                linkedBatchRecords.push({ batchId: bId, card: bt });
+                const instanceId = String(bt.testId || bt.id || scopedId);
+                linkedBatchRecords.push({ batchId: bId, instanceId, card: bt });
               }
             }
           }
@@ -2755,11 +2769,12 @@ export default function App() {
     } catch {}
     explicitBatchSet.forEach((bId) => {
       if (!linkedBatchRecords.some((r) => r.batchId === bId)) {
-        linkedBatchRecords.push({ batchId: bId });
+        linkedBatchRecords.push({ batchId: bId, instanceId: getBatchScopedTestId(bId, sourceTestId) });
       }
     });
     if ((validatedTest as any).batchId && !linkedBatchRecords.some((r) => r.batchId === (validatedTest as any).batchId)) {
-      linkedBatchRecords.push({ batchId: String((validatedTest as any).batchId) });
+      const bId = String((validatedTest as any).batchId);
+      linkedBatchRecords.push({ batchId: bId, instanceId: getBatchScopedTestId(bId, sourceTestId) });
     }
 
     // If this save is an in-place revision, recompute edge leaderboard & local attempts across all linked batches
@@ -2772,22 +2787,35 @@ export default function App() {
           (validatedTest.paperRevision || 1) === (existingTest?.paperRevision || 1)));
 
     if (isNewSessionSave) {
-      // Clear any stale in-progress session so students start the fresh corrected session cleanly
-      clearScopedActiveSession(targetUid, validatedTest.id);
-      clearScopedActiveSession(null, validatedTest.id);
+      // Clear any stale in-progress session across library + all batch instances so students start cleanly
+      const sessionKeysToClear = Array.from(
+        new Set([validatedTest.id, sourceTestId, ...linkedBatchRecords.map((r) => r.instanceId)])
+      );
+      sessionKeysToClear.forEach((sid) => {
+        clearScopedActiveSession(targetUid, sid);
+        clearScopedActiveSession(null, sid);
+      });
       setActiveSessionsMap((prev) => {
-        if (!prev[validatedTest.id]) return prev;
+        let changed = false;
         const next = { ...prev };
-        delete next[validatedTest.id];
-        return next;
+        sessionKeysToClear.forEach((sid) => {
+          if (next[sid]) {
+            delete next[sid];
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
       });
     }
 
     if (isInPlaceRevision) {
       import('./lib/cloudflareApiClient').then(({ cfRegradeLeaderboard }) => {
-        const targetBatchIds: Array<string | null> = [null, ...linkedBatchRecords.map((r) => r.batchId)];
-        targetBatchIds.forEach((bId) => {
-          const canonicalId = getStrictLeaderboardId(validatedTest.id, validatedTest.paperRevision, bId);
+        const targets: Array<{ testId: string; batchId: string | null }> = [
+          { testId: sourceTestId, batchId: null },
+          ...linkedBatchRecords.map((r) => ({ testId: r.instanceId, batchId: r.batchId })),
+        ];
+        targets.forEach(({ testId: tId, batchId: bId }) => {
+          const canonicalId = getStrictLeaderboardId(tId, validatedTest.paperRevision, bId);
           cfRegradeLeaderboard(
             canonicalId,
             validatedTest.questions,
@@ -2799,7 +2827,14 @@ export default function App() {
       setAttempts((prevAttempts) => {
         let changed = false;
         const nextAttempts = prevAttempts.map((att) => {
-          if (doesAttemptBelongToTestPaper(att, validatedTest)) {
+          const attBatchId = (att as any).batchId || null;
+          const batchCandidateTest = attBatchId
+            ? { ...validatedTest, id: getBatchScopedTestId(attBatchId, sourceTestId), batchId: attBatchId }
+            : validatedTest;
+          if (
+            doesAttemptBelongToTestPaper(att, validatedTest) ||
+            doesAttemptBelongToTestPaper(att, batchCandidateTest)
+          ) {
             changed = true;
             return regradeAttemptFromRevisedTest(att, validatedTest);
           }
@@ -2828,11 +2863,12 @@ export default function App() {
           import('./lib/cloudflareApiClient'),
           import('./config/featureSwitches'),
         ]).then(([bcs, cf, ff]) => {
-          linkedBatchRecords.forEach(({ batchId: bId, card }) => {
+          linkedBatchRecords.forEach(({ batchId: bId, instanceId, card }) => {
             const updatedCard = {
               ...(card || {}),
-              id: validatedTest.id,
-              testId: validatedTest.id,
+              id: instanceId,
+              testId: instanceId,
+              originalTestId: sourceTestId,
               batchId: bId,
               title: validatedTest.title,
               topic: validatedTest.topic,
@@ -2846,8 +2882,16 @@ export default function App() {
               paperRevision: validatedTest.paperRevision || 1,
               updatedAt: new Date().toISOString(),
             };
+            const batchPaper = {
+              ...(validatedTest as any),
+              id: instanceId,
+              testId: instanceId,
+              originalTestId: sourceTestId,
+              batchId: bId,
+              questions: validatedTest.questions || [],
+            };
             try {
-              secureStorage.setItem(`batch_${bId}_test_${validatedTest.id}`, JSON.stringify({ ...validatedTest, batchId: bId }));
+              secureStorage.setItem(`batch_${bId}_test_${instanceId}`, JSON.stringify(batchPaper));
             } catch {}
             bcs.syncBatchTestToFirestore(bId, {
               ...updatedCard,
@@ -2857,13 +2901,7 @@ export default function App() {
               cf.cfPublishCatalogTest({
                 batchId: bId,
                 workspaceId: validatedTest.workspaceId || 'primary',
-                test: {
-                  ...(validatedTest as any),
-                  id: validatedTest.id,
-                  testId: validatedTest.id,
-                  batchId: bId,
-                  questions: validatedTest.questions || [],
-                },
+                test: batchPaper,
                 card: updatedCard,
               }).catch(() => {});
             }
@@ -2890,9 +2928,13 @@ export default function App() {
           batchTestsList.forEach((bt: any) => {
             const btId = bt?.testId || bt?.id;
             const origId = bt?.originalTestId;
+            const scopedId = bt?.batchId ? getBatchScopedTestId(String(bt.batchId), sourceTestId) : '';
             if (
               bt?.batchId &&
               (btId === validatedTest.id ||
+                btId === sourceTestId ||
+                btId === scopedId ||
+                origId === sourceTestId ||
                 origId === validatedTest.id ||
                 (bt.title && validatedTest.title && bt.title.trim().toLowerCase() === validatedTest.title.trim().toLowerCase()))
             ) {
@@ -2908,8 +2950,11 @@ export default function App() {
         const chaptersList = JSON.parse(rawChapters);
         if (Array.isArray(chaptersList)) {
           chaptersList.forEach((ch: any) => {
-            if (ch?.batchId && Array.isArray(ch.testIds) && ch.testIds.includes(validatedTest.id)) {
-              targetBatchIds.add(ch.batchId);
+            if (ch?.batchId && Array.isArray(ch.testIds)) {
+              const scopedId = getBatchScopedTestId(String(ch.batchId), sourceTestId);
+              if (ch.testIds.includes(validatedTest.id) || ch.testIds.includes(sourceTestId) || ch.testIds.includes(scopedId)) {
+                targetBatchIds.add(ch.batchId);
+              }
             }
           });
         }
@@ -2949,21 +2994,22 @@ export default function App() {
       }
 
       targetBatchIds.forEach((bId) => {
+        if (explicitBatchSet.size > 0 && !explicitBatchSet.has(bId)) return;
         const existingMeta = batchTestMetaByBatch.get(bId) || {};
-        const preservedBatchDocId = existingMeta.id || validatedTest.id;
-        const preservedTestId = existingMeta.testId || validatedTest.id;
+        const preservedBatchDocId = existingMeta.id || getBatchScopedTestId(bId, sourceTestId);
+        const preservedTestId = existingMeta.testId || getBatchScopedTestId(bId, sourceTestId);
         const batchPayload = {
           ...existingMeta,
           ...validatedTest,
           id: preservedBatchDocId,
           testId: preservedTestId,
-          originalTestId: existingMeta.originalTestId || validatedTest.id,
+          originalTestId: existingMeta.originalTestId || sourceTestId,
           batchId: bId,
           timeLimitMinutes: validatedTest.timeLimitMinutes || validatedTest.time || existingMeta.timeLimitMinutes || 25,
           questionCount: validatedTest.questions?.length || existingMeta.questionCount || 0,
         };
         syncBatchTestToFirestore(bId, batchPayload).catch(console.warn);
-        publishTestToBatchCatalog(bId, validatedTest).catch(console.warn);
+        publishTestToBatchCatalog(bId, { ...validatedTest, originalTestId: sourceTestId } as MathTest).catch(console.warn);
       });
 
       // Update local batch_tests cache in-place so local state immediately reflects updated layout/questions
@@ -2974,19 +3020,24 @@ export default function App() {
             const updatedBatchTests = batchTestsList.map((bt: any) => {
               const btId = bt?.testId || bt?.id;
               const origId = bt?.originalTestId;
+              const scopedId = bt?.batchId ? getBatchScopedTestId(String(bt.batchId), sourceTestId) : '';
               if (
                 bt?.batchId &&
                 targetBatchIds.has(bt.batchId) &&
+                (explicitBatchSet.size === 0 || explicitBatchSet.has(bt.batchId)) &&
                 (btId === validatedTest.id ||
+                  btId === sourceTestId ||
+                  btId === scopedId ||
+                  origId === sourceTestId ||
                   origId === validatedTest.id ||
                   (bt.title && validatedTest.title && bt.title.trim().toLowerCase() === validatedTest.title.trim().toLowerCase()))
               ) {
                 return {
                   ...bt,
                   ...validatedTest,
-                  id: bt.id || validatedTest.id,
-                  testId: bt.testId || validatedTest.id,
-                  originalTestId: bt.originalTestId || validatedTest.id,
+                  id: bt.id || scopedId || validatedTest.id,
+                  testId: bt.testId || scopedId || validatedTest.id,
+                  originalTestId: bt.originalTestId || sourceTestId,
                   batchId: bt.batchId,
                   updatedAt: validatedTest.updatedAt,
                 };

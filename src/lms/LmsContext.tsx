@@ -89,6 +89,7 @@ import {
   getCachedBatchRevision,
   setCachedBatchRevision,
 } from '../lib/batchCloudSync';
+import { getBatchScopedTestId, getSourceTestId } from '../utils/testIdentity';
 
 
 export type ThemeMode = 'light' | 'dark';
@@ -3262,7 +3263,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     passingScorePercentage?: number;
     questions?: any[];
   }) => {
-    const cleanTestId = testId?.trim() || `btest_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+    const rawSourceId = testId?.trim() || `btest_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+    const sourceTestId = getSourceTestId({ id: rawSourceId, batchId });
+    const cleanTestId = getBatchScopedTestId(batchId, sourceTestId);
     const chunkId = `chunk_${Math.floor(batchTests.filter((t) => t.batchId === batchId).length / 6) + 1}`;
     const dur = Number(timeLimitMinutes) || 60;
     const cleanTitle = title.trim();
@@ -3284,6 +3287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fullTestPaper: any = {
       id: cleanTestId,
       testId: cleanTestId,
+      originalTestId: sourceTestId,
       batchId,
       chapterId: resolvedChapterId,
       folderId: resolvedChapterId,
@@ -3306,6 +3310,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newTestCard: BatchTestCard = {
       testId: cleanTestId,
       id: cleanTestId,
+      originalTestId: sourceTestId,
       batchId,
       chapterId: resolvedChapterId,
       folderId: resolvedChapterId,
@@ -3392,13 +3397,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteBatchTest = useCallback((batchId: string, testId: string, testTitle?: string) => {
     const matchingDeletedIds = new Set<string>();
-    if (testId) matchingDeletedIds.add(testId);
+    if (testId) {
+      matchingDeletedIds.add(testId);
+      if (batchId) {
+        matchingDeletedIds.add(getBatchScopedTestId(batchId, testId));
+        matchingDeletedIds.add(getSourceTestId({ id: testId, batchId }));
+      }
+    }
 
     setBatchTests((prev) => {
       const next = prev.filter((t) => {
         const matchesBatch = !batchId || t.batchId === batchId;
         if (!matchesBatch) return true;
-        const matchesId = (t.testId || t.id) === testId || (t as any).originalTestId === testId;
+        const tIds = [t.testId, t.id, (t as any).originalTestId].filter(Boolean).map(String);
+        const matchesId = tIds.some((id) => matchingDeletedIds.has(id));
         const matchesTitle = testTitle && t.title && t.title.trim().toLowerCase() === testTitle.trim().toLowerCase();
         if (matchesId || matchesTitle) {
           if (t.testId) matchingDeletedIds.add(t.testId);

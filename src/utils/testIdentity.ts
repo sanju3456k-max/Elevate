@@ -78,6 +78,37 @@ export function getTestHistoryStorageKey(testId: string, paperRevision?: number,
 }
 
 /**
+ * Mint a deterministic batch-scoped test instance ID (`<batchId>__<sourceTestId>`)
+ * so the same Master test published into multiple batches gets an independent
+ * card, attempt history, D1 row, and leaderboard per batch.
+ */
+export function getBatchScopedTestId(batchId: string | null | undefined, sourceTestId: string): string {
+  const cleanSource = String(sourceTestId || '').trim();
+  const cleanBatch = String(batchId || '').trim();
+  if (!cleanBatch || !cleanSource) return cleanSource;
+  const prefix = `${cleanBatch}__`;
+  if (cleanSource.startsWith(prefix)) return cleanSource;
+  return `${prefix}${cleanSource}`;
+}
+
+/**
+ * Resolve the canonical Master/library source test ID from a test or batch card.
+ */
+export function getSourceTestId(
+  test: { id?: string; testId?: string; originalTestId?: string; batchId?: string } | null | undefined
+): string {
+  if (!test) return '';
+  const orig = String(test.originalTestId || '').trim();
+  if (orig) return orig;
+  const rawId = String(test.testId || test.id || '').trim();
+  const cleanBatch = String(test.batchId || '').trim();
+  if (cleanBatch && rawId.startsWith(`${cleanBatch}__`)) {
+    return rawId.slice(cleanBatch.length + 2);
+  }
+  return rawId;
+}
+
+/**
  * Extract math/numeric/template signature tokens (`{...}`, numbers, operators) so any
  * numerical or formula change is immediately detected even if phrasing stays similar.
  */
@@ -423,11 +454,15 @@ export function regradeAttemptFromRevisedTest(
  * Never matches across distinct tests by `testTitle`.
  */
 export function doesAttemptBelongToTestPaper(
-  attempt: Pick<TestAttempt, 'testId' | 'paperRevision' | 'paperSignature'> | null | undefined,
-  test: Pick<MathTest, 'id' | 'paperRevision' | 'paperSignature'> | null | undefined
+  attempt: (Pick<TestAttempt, 'testId' | 'paperRevision' | 'paperSignature'> & { batchId?: string | null }) | null | undefined,
+  test: (Pick<MathTest, 'id' | 'paperRevision' | 'paperSignature'> & { batchId?: string | null }) | null | undefined
 ): boolean {
   if (!attempt || !test || !attempt.testId || !test.id) return false;
   if (String(attempt.testId).trim() !== String(test.id).trim()) return false;
+
+  const testBatch = test.batchId ? String(test.batchId).trim() : '';
+  const attBatch = attempt.batchId ? String(attempt.batchId).trim() : '';
+  if (testBatch && attBatch && testBatch !== attBatch) return false;
 
   const testRev = typeof test.paperRevision === 'number' && test.paperRevision > 0 ? Math.floor(test.paperRevision) : 1;
   const attRev = typeof attempt.paperRevision === 'number' && attempt.paperRevision > 0 ? Math.floor(attempt.paperRevision) : 1;
@@ -476,12 +511,13 @@ export function resolveAttemptsForTest(
   if (histories && typeof histories === 'object') {
     const directCandidate =
       histories[historyKey] ||
-      (isInitialRev ? histories[rawSafeKey] || histories[test.id] : undefined) ||
+      (!testBatchId && isInitialRev ? histories[rawSafeKey] || histories[test.id] : undefined) ||
       (Object.values(histories) as (TestHistoryEntry | undefined)[]).find(
         (entry) =>
           entry &&
           entry.testId === test.id &&
           ((entry.paperRevision || 1) === (test.paperRevision || 1)) &&
+          (!testBatchId || !(entry as any).batchId || (entry as any).batchId === testBatchId) &&
           (!test.paperSignature || !entry.paperSignature || entry.paperSignature === test.paperSignature)
       );
     if (directCandidate) {

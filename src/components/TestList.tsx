@@ -627,8 +627,9 @@ export const TestList: React.FC<TestListProps> = ({
     const list = allCandidates.filter((test) => {
       if (!test || !test.id) return false;
       if (isDeprecatedTest(test)) return false;
-      if (seenIds.has(test.id)) return false;
-      seenIds.add(test.id);
+      const seenKey = (test as any).batchId ? `${(test as any).batchId}::${test.id}` : test.id;
+      if (seenIds.has(seenKey)) return false;
+      seenIds.add(seenKey);
 
       // Remedial personalized tests are student-specific; show if assigned to current user or if master user
       if (isRemedialTest(test)) {

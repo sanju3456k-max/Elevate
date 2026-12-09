@@ -11,7 +11,7 @@ import {
   normalizeQuestions,
   checkIsOptionCorrect
 } from '../types';
-import { doesAttemptBelongToTestPaper, ensureUniqueTestAndQuestionIds } from '../utils/testIdentity';
+import { doesAttemptBelongToTestPaper, ensureUniqueTestAndQuestionIds, getBatchScopedTestId, getSourceTestId } from '../utils/testIdentity';
 import { isOfflineLocalOnlyMode, getScopedKey, loadScopedTests, loadScopedAttempts, getAllDeletedTestIds } from './storage';
 import { secureStorage } from './secureStorage';
 import { SAMPLE_MATH_TESTS } from '../data/sampleTests';
@@ -1290,7 +1290,8 @@ export function mergePublishedMasterTests(
     const folderName = chapterObj?.title || (bt as any).folderName || (bt as any).chapterTitle || null;
     const resolvedChapterId = chapterObj?.id || targetChapterId || null;
 
-    const existing = testMap.get(tid);
+    const mapKey = bt.batchId ? `${bt.batchId}::${tid}` : tid;
+    const existing = testMap.get(mapKey);
     if (existing) {
       if (!existing.batchTitle && batchTitle) {
         existing.batchTitle = batchTitle;
@@ -1326,9 +1327,10 @@ export function mergePublishedMasterTests(
       const count = qLen || bt.questionCount || (bt as any).questionsCount || 20;
       const dur = getTestDurationMinutes(bt) || 25;
 
-      testMap.set(tid, {
+      testMap.set(mapKey, {
         id: tid,
         testId: tid,
+        originalTestId: (bt as any).originalTestId || getSourceTestId({ id: tid, batchId: bt.batchId }),
         batchId: bt.batchId,
         batchTitle,
         folderName: folderName || undefined,
@@ -4359,9 +4361,18 @@ export async function publishTestToBatchCatalog(
   batchId: string,
   rawTest: MathTest
 ): Promise<{ success: boolean; chunkId: string; chunkIndex: number }> {
-  const test = ensureUniqueTestAndQuestionIds(rawTest);
+  const cleanBatchId = batchId.trim() || 'batch_testing_01';
+  const ensured = ensureUniqueTestAndQuestionIds(rawTest);
+  const sourceTestId = getSourceTestId({ ...ensured, batchId: cleanBatchId });
+  const scopedTestId = getBatchScopedTestId(cleanBatchId, sourceTestId);
+  const test: MathTest = {
+    ...ensured,
+    id: scopedTestId,
+    testId: scopedTestId,
+    originalTestId: sourceTestId,
+    batchId: cleanBatchId,
+  } as any;
   try {
-    const cleanBatchId = batchId.trim() || 'batch_testing_01';
     const manifestRef = doc(db, 'batches', cleanBatchId, 'catalog', 'manifest');
     const manifestSnap = await getDoc(manifestRef).catch(() => null);
 
@@ -4435,6 +4446,7 @@ export async function publishTestToBatchCatalog(
       ...(existingCard || {}),
       testId: test.id,
       id: test.id,
+      originalTestId: sourceTestId,
       batchId: cleanBatchId,
       title: test.title,
       topic: test.topic || 'Curriculum Assessment',
