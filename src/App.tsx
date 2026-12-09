@@ -1412,9 +1412,13 @@ export default function App() {
   useEffect(() => {
     const targetUid = currentUser?.uid || cachedUser?.uid || null;
     if (loadedUserIdRef.current === targetUid) {
-      if (areTestsEqual(lastSavedTestsRef.current, tests)) return;
-      lastSavedTestsRef.current = tests;
-      saveScopedTests(targetUid, tests);
+      const isMaster = isMasterUser(currentUser || cachedUser);
+      const testsToPersist = isMaster
+        ? tests
+        : tests.filter((t) => !((t as any).isBatchTest) && !(t.batchId && t.authorId !== targetUid));
+      if (areTestsEqual(lastSavedTestsRef.current, testsToPersist)) return;
+      lastSavedTestsRef.current = testsToPersist;
+      saveScopedTests(targetUid, testsToPersist);
     }
   }, [tests, currentUser?.uid, cachedUser?.uid]);
 

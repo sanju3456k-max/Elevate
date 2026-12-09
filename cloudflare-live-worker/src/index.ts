@@ -2565,6 +2565,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kvCacheTtlSeconds: 3600,
         corsHeaders,
         ctx,
+        bypassCache: url.searchParams.get("fresh") === "1" || url.searchParams.has("_t"),
         kvReader: () => getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV),
         originLoader: async () =>
           (await getPublishedCatalogFromKv(env.ELEVATE_CATALOG_KV)) || {
@@ -2658,6 +2659,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kvCacheTtlSeconds: 300,
         corsHeaders,
         ctx,
+        bypassCache: url.searchParams.get("fresh") === "1" || url.searchParams.has("_t"),
         kvReader: () => getBatchManifestFromKv(env.ELEVATE_CATALOG_KV, batchId),
         kvWriter: (m) => putBatchManifestToKv(env.ELEVATE_CATALOG_KV, m as KvStoredManifestRecord),
         originLoader: () => getBatchManifestFromD1(env.ELEVATE_DB, batchId),
@@ -2707,6 +2709,7 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
         kvCacheTtlSeconds: 600,
         corsHeaders,
         ctx,
+        bypassCache: url.searchParams.get("fresh") === "1" || url.searchParams.has("_t"),
         originLoader: () => getCatalogTestFromD1(env.ELEVATE_DB, testId),
       });
     }
@@ -2777,7 +2780,11 @@ async function fetchYouTubeThumbnail(videoId: string): Promise<Response | null> 
       if (batchId) {
         invalidations.push(
           kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.manifest(batchId)),
-          edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`, { method: "GET" }))
+          kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.curriculum(batchId, false)),
+          kvDeleteKey(env.ELEVATE_CATALOG_KV, CATALOG_KV_KEYS.curriculum(batchId, true)),
+          edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`, { method: "GET" })),
+          edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=0`, { method: "GET" })),
+          edgeCache.delete(new Request(`${url.origin}/api/catalog/batches/${encodeURIComponent(batchId)}/curriculum?guestOnly=1`, { method: "GET" }))
         );
       }
       await Promise.all(invalidations).catch(() => {});

@@ -4307,21 +4307,26 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
                       <div className="pt-2 border-t border-[#f0f4f9] dark:border-[#25282f] flex items-center justify-between gap-2">
                         <button
                           onClick={() => handleTogglePublish(test)}
-                          className={`h-9 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
+                          title={
                             isPublishedInBatch
-                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50 dark:hover:text-rose-300'
+                              ? `Unpublish from ${concreteBatch?.title || 'Batch'}`
+                              : `Publish to ${selectedTargetFolder?.title || concreteBatch?.title || 'Batch'}`
+                          }
+                          className={`h-9 px-4 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-[transform,opacity,background-color,color] cursor-pointer active:scale-95 border-0 outline-none ${
+                            isPublishedInBatch
+                              ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60'
                               : 'bg-[#0b57d0] hover:bg-[#0842a0] text-white shadow-[0_2px_6px_rgba(11,87,208,0.25)]'
                           }`}
                         >
                           {isPublishedInBatch ? (
                             <>
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>Live in Batch (Click to Unpublish)</span>
+                              <CheckCircle2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                              <span>Unpublish</span>
                             </>
                           ) : (
                             <>
                               <Send className="w-3.5 h-3.5" />
-                              <span>Insert into {selectedTargetFolder?.title || 'Batch'}</span>
+                              <span>Publish</span>
                             </>
                           )}
                         </button>

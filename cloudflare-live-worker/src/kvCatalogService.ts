@@ -327,7 +327,9 @@ export async function serveKvBackedJson(options: {
     status: 200,
     headers: {
       "Content-Type": "application/json",
-      "Cache-Control": `public, max-age=${edgeMaxAgeSeconds}, stale-while-revalidate=600`,
+      "Cache-Control": bypassCache
+        ? "no-store"
+        : `public, max-age=${edgeMaxAgeSeconds}, stale-while-revalidate=600`,
       "X-Elevate-Cache": cacheSource,
       ...corsHeaders,
     },

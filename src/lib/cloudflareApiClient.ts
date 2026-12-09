@@ -508,6 +508,9 @@ export async function cfFetchBatchManifest(batchId: string, forceRefresh = false
     }>(posKey, MANIFEST_CACHE_TTL_MS);
     if (cached) return cached;
   }
+  const manifestUrl = forceRefresh
+    ? `/api/catalog/batches/${encodeURIComponent(batchId)}/manifest?fresh=1&_t=${Date.now()}`
+    : `/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`;
   const res = await cfRequest<{
     batchId: string;
     workspaceId: string;
@@ -515,8 +518,8 @@ export async function cfFetchBatchManifest(batchId: string, forceRefresh = false
     tests: any[];
     updatedAt: string;
   }>(
-    `/api/catalog/batches/${encodeURIComponent(batchId)}/manifest`,
-    { method: 'GET' },
+    manifestUrl,
+    { method: 'GET', cache: forceRefresh ? 'no-store' : 'default' },
     { includeAuthIfAvailable: false }
   );
   if (res.status === 404) {
@@ -561,11 +564,14 @@ export async function cfFetchPublishedCatalog(forceRefresh = false): Promise<{
     );
     if (cached) return cached;
   }
+  const pubUrl = forceRefresh
+    ? `/api/catalog/published?fresh=1&_t=${Date.now()}`
+    : '/api/catalog/published';
   const res = await cfRequest<{
     tests: Record<string, any>;
     publishedIds: string[];
     updatedAt: string;
-  }>('/api/catalog/published', { method: 'GET' }, { includeAuthIfAvailable: false, timeoutMs: 8000 });
+  }>(pubUrl, { method: 'GET', cache: forceRefresh ? 'no-store' : 'default' }, { includeAuthIfAvailable: false, timeoutMs: 8000 });
   if (res.ok && res.data && typeof res.data.tests === 'object') {
     writeLocalTtlCache(cacheKey, res.data);
     return res.data;
@@ -626,9 +632,12 @@ export async function cfFetchCatalogTest<T = any>(testId: string, forceRefresh =
     const cached = readLocalTtlCache<T>(cacheKey, TEST_PAYLOAD_CACHE_TTL_MS);
     if (cached) return cached;
   }
+  const testUrl = forceRefresh
+    ? `/api/catalog/tests/${encodeURIComponent(testId)}?fresh=1&_t=${Date.now()}`
+    : `/api/catalog/tests/${encodeURIComponent(testId)}`;
   const res = await cfRequest<T>(
-    `/api/catalog/tests/${encodeURIComponent(testId)}`,
-    { method: 'GET' },
+    testUrl,
+    { method: 'GET', cache: forceRefresh ? 'no-store' : 'default' },
     { includeAuthIfAvailable: false, timeoutMs: 8000 }
   );
   if (res.ok && res.data) {
@@ -662,6 +671,14 @@ export async function cfDeleteCatalogTest(
   workspaceId?: string
 ): Promise<boolean> {
   if (!testId) return false;
+  try {
+    secureStorage.removeItem(`elevate_cf_test_v1_${testId}`);
+    if (batchId) {
+      secureStorage.removeItem(`elevate_cf_manifest_v1_${batchId}`);
+      secureStorage.removeItem(`elevate_cf_curr_v1_${batchId}_0`);
+      secureStorage.removeItem(`elevate_cf_curr_v1_${batchId}_1`);
+    }
+  } catch {}
   const qs = new URLSearchParams();
   if (batchId) qs.set('batchId', batchId);
   if (workspaceId) qs.set('workspaceId', workspaceId);

@@ -1409,12 +1409,14 @@ export async function deleteBatchTestFromFirestore(
       }
     }
 
-    // 4b. Purge deleted test cards & payloads from Cloudflare D1 + Edge Cache
+    // 4b. Purge deleted test cards & payloads from Cloudflare D1 + Edge Cache BEFORE triggering beacon
     if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
       const wsId = getActiveAppInstituteIdOrPrimary();
-      for (const id of allIdsToRemove) {
-        cfDeleteCatalogTest(id, cleanBatchId, wsId).catch(() => {});
-      }
+      await Promise.all(
+        Array.from(allIdsToRemove).map((id) =>
+          cfDeleteCatalogTest(id, cleanBatchId, wsId).catch(() => false)
+        )
+      );
     }
 
     // 5. Invalidate cached vault manifests to prevent stale cache resurrection
@@ -1470,7 +1472,7 @@ export async function fetchBatchTestsFromFirestore(batchId: string, forceRefresh
     // Prefer Cloudflare D1 Edge Cache manifest (avoids Firestore collection scan)
     if (isFeatureEnabled('CLOUDFLARE_CATALOGS_D1') && isCloudflareApiConfigured()) {
       const cfManifest = await cfFetchBatchManifest(batchId, forceRefresh).catch(() => null);
-      if (cfManifest && Array.isArray(cfManifest.tests) && (cfManifest.tests.length > 0 || !forceRefresh)) {
+      if (cfManifest && Array.isArray(cfManifest.tests)) {
         return cfManifest.tests
           .map((t: any) => {
             const tid = t.testId || t.id;

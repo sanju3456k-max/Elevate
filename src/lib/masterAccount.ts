@@ -1383,6 +1383,9 @@ export function mergePublishedMasterTests(
   // 2. Add user's own authored tests (e.g. created via enabled Test Creator / Custom Builder)
   const sampleIds = new Set(SAMPLE_MATH_TESTS.map((s) => s.id));
   const currentUid = currentUser?.uid || null;
+  const liveBatchTestIds = new Set(
+    rawBatchTests.map((bt: any) => bt?.testId || bt?.id).filter(Boolean)
+  );
   userTests.forEach((t) => {
     if (!t || !t.id || isDeprecatedTest(t) || deletedIds.has(t.id)) return;
     if (!isUserMaster) {
@@ -1390,6 +1393,10 @@ export function mergePublishedMasterTests(
       if (sampleIds.has(t.id) || t.id.startsWith('sample-') || t.id.startsWith('math-')) return;
       if (t.batchId && !enrolledBatchIds.has(t.batchId)) return;
       if (!t.batchId && currentUid && t.authorId && t.authorId !== currentUid) return;
+      // Never resurrect unpublished/deleted batch tests from cached scoped userTests
+      if (((t as any).isBatchTest || (t.batchId && t.authorId !== currentUid)) && !liveBatchTestIds.has(t.id)) {
+        return;
+      }
     }
     const existing = testMap.get(t.id);
     const qLen = Array.isArray(t.questions) && t.questions.length > 0
