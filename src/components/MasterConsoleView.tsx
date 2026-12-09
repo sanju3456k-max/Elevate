@@ -2038,7 +2038,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
         </AnimatePresence>
 
         {/* Center Viewport */}
-        <div className="flex-1 overflow-hidden relative">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
           {/* TAB 0: MINIMAL STUDENT DIRECTORY */}
           {activeTab === 'roster' && (
             <div className="w-full h-full overflow-y-auto px-3 sm:px-6 md:px-8 py-3 sm:py-4 space-y-3 sm:space-y-4 [scrollbar-width:thin]">
@@ -4371,7 +4371,7 @@ export const MasterConsoleView: React.FC<MasterConsoleViewProps> = ({
       )}
 
       {activeTab === 'elevate_ai' && (
-        <div className="w-full h-full overflow-hidden px-0 sm:px-3 md:px-5 py-0 sm:py-3">
+        <div className="w-full h-full min-h-0 flex flex-col overflow-hidden p-0">
           <ElevateAiPage
             workspaceId={activeWorkspace.id}
             workspaceName={activeWorkspace.name}
