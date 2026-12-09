@@ -107,7 +107,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
 
                 {primaryLabel && (
                   <span
-                    className={`text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider block truncate ${
+                    className={`text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider block truncate ${
                       !isPublishedInBatch && isPersonalized
                         ? 'text-orange-600 dark:text-orange-400'
                         : 'text-[#0b57d0] dark:text-[#a8c7fa]'
@@ -137,7 +137,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
             <h3
               className={
                 titleClassName ||
-                'web-scalable-card-title text-[17px] sm:text-[17px] font-medium text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words'
+                'web-scalable-card-title font-heading text-[17px] sm:text-[17px] font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words'
               }
             >
               {test.title}
@@ -148,7 +148,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
             <h3
               className={
                 titleClassName ||
-                'web-scalable-card-title text-[17px] sm:text-[17px] font-medium text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words min-w-0'
+                'web-scalable-card-title font-heading text-[17px] sm:text-[17px] font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words min-w-0'
               }
             >
               {test.title}
@@ -187,7 +187,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
         <div className="flex items-center gap-1.5 shrink-0">
           {isPersonalized ? (
             <span
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold tracking-wide uppercase bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shadow-none shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-semibold tracking-wider uppercase bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shadow-none shrink-0"
               title="Personalized Practice Set assigned by Academic Head"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-orange-500 dark:orange-400 shrink-0 inline-block" />
@@ -195,7 +195,7 @@ export const M3TestCard: React.FC<M3TestCardProps> = React.memo(({
             </span>
           ) : isNew ? (
             <span
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold tracking-wide uppercase bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shadow-none shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-semibold tracking-wider uppercase bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shadow-none shrink-0"
               title="New Assessment"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-orange-500 dark:bg-orange-400 shrink-0 inline-block" />

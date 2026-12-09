@@ -952,11 +952,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 {/* Content: Batch Name above Lecture Title Name */}
                 <div className="flex-1 min-w-0 flex flex-col justify-start p-3.5 sm:p-4 space-y-0.5 pointer-events-none">
                   {latestLectureBatchTitle && (
-                    <span className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider block truncate text-[#0b57d0] dark:text-[#a8c7fa]">
+                    <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider block truncate text-[#0b57d0] dark:text-[#a8c7fa]">
                       {latestLectureBatchTitle}
                     </span>
                   )}
-                  <h3 className="text-sm sm:text-base font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug line-clamp-2">
+                  <h3 className="font-heading text-sm sm:text-base font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug line-clamp-2">
                     {latestLecture.title}
                   </h3>
                 </div>
@@ -975,11 +975,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 {/* Row 1: Topic tag above title & Title */}
                 <div className="w-full pointer-events-none space-y-0.5">
                   {latestTest.topic && (
-                    <span className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider block truncate text-[#0b57d0] dark:text-[#a8c7fa]">
+                    <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider block truncate text-[#0b57d0] dark:text-[#a8c7fa]">
                       {latestTest.topic}
                     </span>
                   )}
-                  <h3 className="web-scalable-card-title text-[16px] sm:text-[17px] font-medium text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
+                  <h3 className="web-scalable-card-title font-heading text-[16px] sm:text-[17px] font-medium tracking-[0.008em] text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
                     {latestTest.title}
                   </h3>
                 </div>
@@ -1000,7 +1000,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isTestNew(latestTest) ? (
                       <span
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold tracking-wide uppercase bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shadow-none shrink-0"
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-semibold tracking-wider uppercase bg-orange-500/15 dark:bg-orange-500/25 text-orange-600 dark:text-orange-400 border-0 shadow-none shrink-0"
                         title="New test created within the last 2 days"
                       >
                         <span className="relative flex h-2 w-2 shrink-0">
@@ -1027,7 +1027,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           <div id="coaching-batches-section" className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base sm:text-lg font-bold text-[var(--md-sys-color-on-surface)] tracking-tight flex items-center space-x-2">
+                <h2 className="font-heading text-base sm:text-lg font-medium tracking-[0.01em] text-[var(--md-sys-color-on-surface)] flex items-center space-x-2">
                   <BookOpen className="w-4 h-4 text-[var(--md-sys-color-primary)]" />
                   <span>{activeView === 'my-batches' ? 'My Enrolled Batches' : 'Course Batches'}</span>
                 </h2>
@@ -1041,7 +1041,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenBatches && onOpenBatches(activeView === 'my-batches' ? 'my-batches' : 'all')}
-                className="text-xs font-bold text-[var(--md-sys-color-primary)] hover:underline flex items-center gap-1 cursor-pointer bg-transparent border-0 outline-none"
+                className="text-xs font-semibold tracking-wide text-[var(--md-sys-color-primary)] hover:underline flex items-center gap-1 cursor-pointer bg-transparent border-0 outline-none"
               >
                 <span>All</span>
                 <ArrowRight className="w-3.5 h-3.5" />

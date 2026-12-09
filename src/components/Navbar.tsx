@@ -362,11 +362,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   />
                 </div>
                 <div className="flex flex-col justify-center min-w-0">
-                  <span className="font-black text-base sm:text-lg text-[#0b57d0] dark:text-[#a8c7fa] tracking-tight leading-tight truncate">
+                  <span className="font-heading font-semibold text-base sm:text-lg text-[#0b57d0] dark:text-[#a8c7fa] tracking-wide leading-tight truncate">
                     {APP_BRAND.name}
                   </span>
                   {activeInstituteName && !APP_BRAND.isWhiteLabel && activeInstituteName !== 'Elevate Primary Institute (Sanju)' && activeInstituteName !== 'Elevate' && (
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-zinc-400 truncate max-w-[130px] sm:max-w-[180px] leading-tight">
+                    <span className="text-[10px] font-medium tracking-wide text-slate-500 dark:text-zinc-400 truncate max-w-[130px] sm:max-w-[180px] leading-tight">
                       {activeInstituteName}
                     </span>
                   )}
@@ -380,7 +380,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-home"
                 onClick={() => handleNavClick('home')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium tracking-[0.01em] transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'home'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
@@ -394,7 +394,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-batches"
                 onClick={() => handleNavClick('batches')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium tracking-[0.01em] transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'batches'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
@@ -408,7 +408,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-tests"
                 onClick={() => handleNavClick('tests')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium tracking-[0.01em] transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'tests' || activeTab === 'results' || activeTab === 'create' || activeTab === 'custom-builder'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
@@ -422,7 +422,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 id="header-nav-analytics"
                 onClick={() => handleNavClick('analytics')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium tracking-[0.01em] transition-[transform,background-color,color] duration-150 flex items-center space-x-1.5 border-none outline-none cursor-pointer active:scale-95 ${
                   activeTab === 'analytics'
                     ? 'bg-[#0b57d0] text-white shadow-xs'
                     : 'bg-transparent text-[#5e5e5e] dark:text-[#9aa0a6] hover:text-[#1f1f1f] dark:hover:text-[#e3e3e3] hover:bg-black/5 dark:hover:bg-white/5'
