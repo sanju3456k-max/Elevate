@@ -979,7 +979,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                       {latestTest.topic}
                     </span>
                   )}
-                  <h3 className="web-scalable-card-title text-[16px] sm:text-[17px] font-semibold text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
+                  <h3 className="web-scalable-card-title text-[16px] sm:text-[17px] font-medium text-[#1f1f1f] dark:text-[#e3e3e3] group-hover:text-[#0b57d0] dark:group-hover:text-[#a8c7fa] transition-colors leading-snug break-words">
                     {latestTest.title}
                   </h3>
                 </div>
